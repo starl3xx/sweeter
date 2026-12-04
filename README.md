@@ -1,6 +1,6 @@
 # Sweeter download stats
 
-Updated 2026-12-03 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
+Updated 2026-12-04 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
 
 ## Issues
 
@@ -8,11 +8,11 @@ Updated 2026-12-03 by `.github/workflows/stats.yml` on main. The CSV files here 
 
 ## Downloads
 
-**32** in total (every file of every release, as GitHub counts them, bots and repeats included).
+**34** in total (every file of every release, as GitHub counts them, bots and repeats included).
 
 | Release | File | Downloads |
 |---|---|---:|
-| v0.25.3 | Sweeter-0.25.3.zip | 6 |
+| v0.25.3 | Sweeter-0.25.3.zip | 7 |
 | v0.25.2 | Sweeter-0.25.2.zip | 0 |
 | v0.25.1 | Sweeter-0.25.1.zip | 0 |
 | v0.25.0 | Sweeter-0.25.0.zip | 0 |
@@ -39,7 +39,7 @@ Updated 2026-12-03 by `.github/workflows/stats.yml` on main. The CSV files here 
 | v0.17.3 | Sweeter-0.17.3.zip | 0 |
 | v0.17.2 | Sweeter-0.17.2.zip | 5 |
 | v0.17.1 | Sweeter-0.17.1.zip | 0 |
-| v0.17.0 | Sweeter-0.17.0.zip | 1 |
+| v0.17.0 | Sweeter-0.17.0.zip | 2 |
 
 ## Repo traffic, last 14 days
 

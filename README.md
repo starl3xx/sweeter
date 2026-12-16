@@ -43,4 +43,9 @@ Updated 2026-12-16 by `.github/workflows/stats.yml` on main. The CSV files here 
 
 ## Repo traffic, last 14 days
 
-2 views from 2 unique visitors. History: `views.csv`, `clones.csv`, `referrers.csv`.
+7 views from 5 unique visitors. History: `views.csv`, `clones.csv`, `referrers.csv`.
+
+| Referrer | Views | Unique |
+|---|---:|---:|
+| github.com | 1 | 1 |
+| search.brave.com | 1 | 1 |

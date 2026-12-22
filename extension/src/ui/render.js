@@ -131,7 +131,7 @@
     let box = '';
     if (row) {
       cls = 'media row';
-      box = ' style="padding-bottom:' + row.height + '" role="group" aria-label="' + items.length + ' photos and videos"';
+      box = ' style="padding-bottom:calc(var(--ms,1) * (' + row.height.slice(5, -1) + '))" role="group" aria-label="' + items.length + ' photos and videos"';
     } else if (mode === 'full') cls = 'media full one';
     else if (wide) {
       cls = 'media wide n' + items.length + (items.length > MEDIA_MAX ? ' many' : '');

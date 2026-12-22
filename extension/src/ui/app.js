@@ -14,6 +14,7 @@
     fontSize: 14,
     names: 'both',
     media: 'full', // one image whole, several in a row to swipe, as on x.com
+    mediaSize: 100, // % of that height: 100 is X's own
     autoplayVideo: false,
     autoplayGifs: false, // looping GIFs redraw constantly; on in Settings ▸ Media
     cards: 'medium', // link previews at two-thirds width save vertical space
@@ -382,20 +383,22 @@
   // them (app.js prefRows), and the Mac app’s Settings window draws the
   // same list natively. k: select, check, range, swatches, sep (a divider)
   // or head (a titled group). lbl: the row’s label names a checkbox. app:
-  // the Mac app only. `whole` rows are for the whole app, not one account:
+  // the Mac app only. tiles: a select whose choices are drawings (art.js),
+  // as [value, short name, whole name]; size: a range with a drawing of what
+  // it does. `whole` rows are for the whole app, not one account:
   // with two accounts, the first one's Settings has them (Accounts.swift).
   const PREF_ROWS = {
     general: [
-      { k: 'select', key: 'theme', label: 'Theme', opts: [['classic', 'Classic']].concat(Object.entries(Sweeter.PALETTES || {}).map(([id, p]) => [id, p.name])) },
-      { k: 'select', key: 'skin', label: 'Appearance', opts: [['system', 'Match system'], ['light', 'Light'], ['dark', 'Dark']] },
+      { k: 'tiles', key: 'theme', label: 'Theme', opts: [['classic', 'Classic']].concat(Object.entries(Sweeter.PALETTES || {}).map(([id, p]) => [id, p.name])) },
+      { k: 'tiles', key: 'skin', label: 'Appearance', opts: [['system', 'System', 'Match system'], ['light', 'Light'], ['dark', 'Dark']] },
       { k: 'swatches', key: 'accent', label: 'Accent color', note: 'For the Classic theme; the others bring their own.' },
       { k: 'select', key: 'contrast', label: 'Contrast', opts: [['low', 'Low'], ['standard', 'Standard'], ['high', 'High']] },
       { k: 'check', key: 'pureBlack', label: 'Dark mode', text: 'Pure black background', note: 'For OLED displays and dark rooms.' },
       { k: 'sep' },
       { k: 'range', key: 'fontSize', label: 'Font size', min: 11, max: 21, step: 1, unit: 'pt' },
-      { k: 'select', key: 'density', label: 'Density', opts: [['comfortable', 'Comfortable'], ['compact', 'Compact']] },
+      { k: 'tiles', key: 'density', label: 'Density', opts: [['comfortable', 'Comfortable'], ['compact', 'Compact']] },
       { k: 'range', key: 'colWidth', label: 'Column width', min: 280, max: 520, step: 5, unit: 'px' },
-      { k: 'select', key: 'fit', label: 'Columns', opts: [['fill', 'Fill the window'], ['equal', 'Equal widths, fill the window'], ['fixed', 'Fixed width, scroll sideways'], ['fit2', 'Fit 2 on screen'], ['fit3', 'Fit 3 on screen'], ['fit4', 'Fit 4 on screen'], ['fit5', 'Fit 5 on screen']], note: 'Fit ignores widths set on single columns.' },
+      { k: 'tiles', key: 'fit', label: 'Columns', opts: [['fill', 'Fill', 'Fill the window'], ['equal', 'Equal', 'Equal widths, fill the window'], ['fixed', 'Fixed', 'Fixed width, scroll sideways'], ['fit2', 'Fit 2', 'Two on screen, scroll for the rest'], ['fit3', 'Fit 3', 'Three on screen, scroll for the rest'], ['fit4', 'Fit 4', 'Four on screen, scroll for the rest'], ['fit5', 'Fit 5', 'Five on screen, scroll for the rest']], note: 'Fit ignores widths set on single columns.' },
       { k: 'check', key: 'snap', label: '', text: 'Snap columns into place when scrolling sideways' },
       { k: 'sep' },
       { k: 'select', key: 'names', label: 'Display name', opts: [['full', 'Full name'], ['user', 'Username'], ['both', 'Both']] },
@@ -431,12 +434,13 @@
       { k: 'check', key: 'barOpen', label: '', text: 'Open on x.com', note: 'In a narrow column, Open on x.com, then Copy link, then views step aside, only as many as the room needs: turning one off makes room for the others. The keys work either way: r, t, l, and b.' },
     ],
     media: [
-      { k: 'select', key: 'media', label: 'Images', opts: [['full', 'A row to swipe, like X'], ['cropped', 'Cropped grid'], ['small', 'Small'], ['none', 'None']], note: 'In the row, each photo keeps its own shape, up to 80% of the post’s width; the viewer shows it whole. A photo alone is never cropped.' },
+      { k: 'tiles', key: 'media', label: 'Images', opts: [['full', 'Row', 'A row to swipe, like X'], ['cropped', 'Grid', 'Cropped grid'], ['small', 'Small', 'A thumbnail beside the text'], ['none', 'None', 'No images']], note: 'In the row, each photo keeps its own shape, up to 80% of the post’s width; the viewer shows it whole. A photo alone is never cropped.' },
+      { k: 'size', key: 'mediaSize', label: 'Image size', min: 30, max: 100, step: 5, unit: '%', note: 'Smaller images fit more posts in a column. Full size is as tall as on x.com. A post you open shows them at full size.' },
       { k: 'check', key: 'autoplayVideo', label: 'Videos', text: 'Auto-play in the timeline, muted' },
       { k: 'check', key: 'autoplayGifs', label: 'GIFs', text: 'Auto-play and loop' },
       { k: 'check', key: 'obscureSensitive', label: 'Sensitive media', text: 'Obscure possibly sensitive media' },
       { k: 'sep' },
-      { k: 'select', key: 'cards', label: 'Link previews', opts: [['large', 'Large, full width'], ['medium', 'Medium, two-thirds width'], ['compact', 'Compact'], ['none', 'None']] },
+      { k: 'tiles', key: 'cards', label: 'Link previews', opts: [['large', 'Large', 'Large, full width'], ['medium', 'Medium', 'Medium, two-thirds width'], ['compact', 'Compact'], ['none', 'None']] },
       { k: 'check', key: 'composeWindow', label: 'Compose', text: 'Write posts in a window of their own', note: 'Like Mail’s compose window: it keeps the size and place you give it, shows in Mission Control, and needs no room in the columns.', app: true },
       { k: 'check', key: 'composeNative', label: '', text: 'Make it a Mac window (beta)', note: 'Native text, bold and italic, photos and video, GIFs, polls, scheduling, threads, and a toolbar in the title bar.', app: true },
       { k: 'check', key: 'threadNumbers', label: '', text: 'Number the posts of a split thread (1/3)', note: 'A post over 280 characters offers to split into a thread, cut at sentence ends.' },
@@ -869,6 +873,8 @@
     let lastCovered = true; // the app starts with X Pro covered
     // The Mac compose window hears of a new theme (set by its code below).
     let onLook = null;
+    // Images' height, as a share of what it would be (Settings ▸ Media).
+    const mediaScale = () => Math.min(100, Math.max(30, Number(settings.mediaSize) || 100)) / 100;
     function applySettings() {
       app.dataset.skin = settings.skin;
       // A palette theme (styles.js PALETTES), or Classic: no attribute.
@@ -881,6 +887,7 @@
       app.dataset.links = settings.links;
       app.dataset.actions = settings.actions;
       app.style.setProperty('--fs', settings.fontSize + 'px');
+      app.style.setProperty('--ms', String(mediaScale()));
       app.style.setProperty('--colw', settings.colWidth + 'px');
       app.dataset.fit = settings.fit;
       reportFit();
@@ -2230,7 +2237,7 @@
     // Which way there is more (styles.js shows that arrow).
     function markRow(row) {
       const end = row.scrollWidth - row.clientWidth;
-      row.parentElement.dataset.at = row.scrollLeft <= 2 ? 'start' : row.scrollLeft >= end - 2 ? 'end' : 'mid';
+      row.parentElement.dataset.at = end <= 2 ? 'none' : row.scrollLeft <= 2 ? 'start' : row.scrollLeft >= end - 2 ? 'end' : 'mid';
     }
     function onRowScroll(e) {
       if (e.target.classList && e.target.classList.contains('mrow')) markRow(e.target);
@@ -2296,6 +2303,20 @@
         if (node.offsetTop + node.offsetHeight > st + 1) return node;
       }
       return null;
+    }
+
+    // Where each column is read, and back there once heights have changed. A
+    // column at its top stays at the top.
+    function readingPlaces() {
+      const at = [];
+      for (const c of cols.values()) {
+        const st = c.scroll.scrollTop;
+        const node = st > PIN_SLOP && !modeOf(c.vid) ? firstVisible(c) : null;
+        if (node) at.push([c, node, (st - node.offsetTop) / (node.offsetHeight || 1)]);
+      }
+      return () => {
+        for (const [c, node, part] of at) if (node.isConnected) c.scroll.scrollTop = node.offsetTop + part * node.offsetHeight;
+      };
     }
 
     function renderColumn(c, dataChanged) {
@@ -3247,6 +3268,9 @@
       (e) => {
         const cell = e.target.closest && e.target.closest('.cell[data-id]');
         if (cell) fillActs(cell);
+        // A smaller row (Image size) may hold every photo: no arrow then.
+        const row = cell && e.target.closest('.media.row');
+        if (row) markRow(row.querySelector('.mrow'));
       },
       { passive: true },
     );
@@ -11316,6 +11340,14 @@
       for (const [v, label] of [['fill', 'Fill the Window'], ['equal', 'Equal Widths'], ['fixed', 'Fixed Width'], ['fit2', 'Fit 2'], ['fit3', 'Fit 3'], ['fit4', 'Fit 4'], ['fit5', 'Fit 5']]) add('fit:' + v, 'Column Layout: ' + label + (settings.fit === v ? ' (on)' : ''), 'Sweeter', () => (v === 'equal' ? equalWidths() : setOne('fit', v)));
       add('snap', 'Snap Columns: ' + (settings.snap ? 'Off' : 'On'), 'Sweeter', () => setOne('snap', !settings.snap));
       add('counts', 'Engagement Counts: ' + (settings.counts ? 'Off' : 'On'), 'Sweeter', () => setOne('counts', !settings.counts), { keywords: ['hide show likes reposts replies views numbers'] });
+      if (sizedMode()) {
+        const to = (v) => () => {
+          setOne('mediaSize', v);
+          toast('Image size: ' + (v >= 100 ? 'full' : v + '%'), 'info');
+        };
+        if (settings.mediaSize > 30) add('img-smaller', 'Smaller Images', 'Sweeter', to(Math.max(30, settings.mediaSize - 15)), { icon: 'photo', keywords: ['image size photos row height shorter compact'] });
+        if (settings.mediaSize < 100) add('img-larger', 'Larger Images', 'Sweeter', to(Math.min(100, settings.mediaSize + 15)), { icon: 'photo', keywords: ['image size photos row height taller'] });
+      }
       add('density', 'Density: ' + (settings.density === 'compact' ? 'Comfortable' : 'Compact'), 'Sweeter', () => setOne('density', settings.density === 'compact' ? 'comfortable' : 'compact'));
       for (const [v, label] of [['system', 'Match System'], ['light', 'Light'], ['dark', 'Dark']]) add('skin:' + v, 'Appearance: ' + label + (settings.skin === v ? ' (on)' : ''), 'Sweeter', () => setOne('skin', v));
       for (const [v, label] of [['classic', 'Classic']].concat(Object.entries(Sweeter.PALETTES || {}).map(([id, p]) => [id, p.name]))) add('theme:' + v, 'Theme: ' + label + (settings.theme === v ? ' (on)' : ''), 'Sweeter', () => setOne('theme', v), { keywords: ['color theme'] });
@@ -11748,13 +11780,46 @@
     function check(key, label) {
       return '<label><input type="checkbox" id="set-' + key + '" data-set="' + key + '"' + (settings[key] ? ' checked' : '') + '>' + h(label) + '</label>';
     }
+    // A select drawn as cards (art.js), the chosen one's whole name under them.
+    const optName = (o) => (o ? o[2] || o[1] : '');
+    function tiles(key, options) {
+      const cur = options.find((o) => o[0] === settings[key]) || options[0];
+      return '<div class="tiles' + (Sweeter.ART_COLOR.has(key) ? ' color' : '') + '" role="radiogroup" aria-labelledby="lbl-' + key + '">' +
+        options.map((o) => '<label class="tile" title="' + h(optName(o)) + '"><input type="radio" name="set-' + key + '" data-set="' + key + '" value="' + h(o[0]) + '" aria-label="' + h(optName(o)) + '"' + (o === cur ? ' checked' : '') + '><span class="tart" aria-hidden="true">' + Sweeter.art(key, o[0]) + '</span><span class="tname" aria-hidden="true">' + h(o[1]) + '</span></label>').join('') +
+        '</div>' + (options.some((o) => o[2]) ? '<div class="tfull" data-for="' + key + '">' + h(cur[2] || '') + '</div>' : '');
+    }
+    // A range between a small and a large picture, with a drawing of a
+    // column at that size.
+    const sizeName = (v, unit) => (v >= 100 ? 'Full size' : v + unit);
+    // The rows it changes: Settings' own, or one a column has for itself.
+    const sizedMode = () => [settings.media, ...Object.values(settings.colMedia || {})].find((m) => m === 'full' || m === 'cropped') || '';
+    function sizer(r) {
+      const v = settings[r.key];
+      return '<div class="sizer"><div class="szart" aria-hidden="true">' + Sweeter.sizeArt(v / 100, sizedMode()) + '</div>' +
+        '<div class="szbar"><span class="szs" aria-hidden="true">' + icon('photo') + '</span><input type="range" id="set-' + r.key + '" data-set="' + r.key + '" min="' + r.min + '" max="' + r.max + '" step="' + r.step + '" value="' + v + '" aria-valuetext="' + sizeName(v, r.unit) + '"><span class="szl" aria-hidden="true">' + icon('photo') + '</span><span class="val" data-unit="' + r.unit + '">' + sizeName(v, r.unit) + '</span></div></div>';
+    }
+    // Rows that mean nothing with the other settings as they are.
+    const rowIdle = (r) => r.k === 'size' && !sizedMode();
+    // After a change in the sheet: what depends on it.
+    function paintRows(key) {
+      const row = prefRowList().find((x) => x.key === key);
+      const full = row && row.k === 'tiles' && pbody.querySelector('.tfull[data-for="' + key + '"]');
+      if (full) full.textContent = (row.opts.find((o) => o[0] === settings[key]) || [])[2] || '';
+      for (const r of prefRowList()) {
+        if (r.k !== 'size') continue;
+        for (const el of pbody.querySelectorAll('[data-row="' + r.key + '"]')) el.hidden = rowIdle(r);
+        const art = pbody.querySelector('.szart');
+        if (art && !rowIdle(r)) art.innerHTML = Sweeter.sizeArt(settings[r.key] / 100, sizedMode());
+      }
+    }
     function range(key, min, max, step, unit) {
       return '<input type="range" id="set-' + key + '" data-set="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + settings[key] + '"><span class="val" data-unit="' + unit + '">' + settings[key] + ' ' + unit + '</span>';
     }
     // With `forKey`, the left text is the control’s <label>.
-    function row(label, control, note, forKey) {
-      const l = forKey ? '<label class="pl" for="set-' + forKey + '">' + h(label) + '</label>' : '<div class="pl">' + h(label) + '</div>';
-      return l + '<div class="pc">' + control + (note ? '<div class="note">' + h(note) + '</div>' : '') + '</div>';
+    function row(label, control, note, forKey, r) {
+      const at = r && r.k === 'tiles' ? ' art" id="lbl-' + r.key + '"' : r && r.k === 'size' ? ' art" data-row="' + r.key + '"' + (rowIdle(r) ? ' hidden' : '') : '"';
+      const l = forKey ? '<label class="pl' + at + ' for="set-' + forKey + '">' + h(label) + '</label>' : '<div class="pl' + at + '>' + h(label) + '</div>';
+      return l + '<div class="pc' + (r && r.k === 'size' ? at : '"') + '>' + control + (note ? '<div class="note">' + h(note) + '</div>' : '') + '</div>';
     }
     function expiry(r) {
       if (!r.expires) return 'Forever';
@@ -11849,8 +11914,10 @@
           r.k === 'select' ? select(r.key, r.opts)
           : r.k === 'range' ? range(r.key, r.min, r.max, r.step, r.unit)
           : r.k === 'swatches' ? swatches()
+          : r.k === 'tiles' ? tiles(r.key, r.opts)
+          : r.k === 'size' ? sizer(r)
           : check(r.key, r.text) + (r.btn ? ' <button class="lnk" type="button" data-cmd="' + r.btn[1] + '">' + h(r.btn[0]) + '</button>' : '');
-        out += row(r.label ? r.label + ':' : '', control, r.note || null, r.k === 'select' || r.k === 'range' || r.lbl ? r.key : undefined);
+        out += row(r.label ? r.label + ':' : '', control, r.note || null, r.k === 'select' || r.k === 'range' || r.k === 'size' || r.lbl ? r.key : undefined, r);
       }
       return out + (open ? '</div>' : '');
     }
@@ -12026,8 +12093,15 @@
       }
       // Text size and density pick the avatar size: redraw when it flips.
       const avBefore = R.avatarSmall(settings);
+      // New heights above the post being read would push it away.
+      const places = key === 'mediaSize' ? readingPlaces() : null;
       settings[key] = val;
       applySettings();
+      if (places) {
+        places();
+        // Which rows still have more to see.
+        for (const el of app.querySelectorAll('.media.row[data-at]')) markRow(el.querySelector('.mrow'));
+      }
       persist();
       if (REBUILD.has(key) || R.avatarSmall(settings) !== avBefore) rebuildAll();
       if (key === 'fit' || key === 'snap' || key === 'alertsMuted') reportState();
@@ -12048,12 +12122,18 @@
       if (!el || el.type !== 'range') return;
       setOne(el.dataset.set, Number(el.value));
       const v = el.parentElement.querySelector('.val');
-      if (v) v.textContent = el.value + ' ' + v.dataset.unit;
+      if (el.dataset.set === 'mediaSize') {
+        const name = sizeName(Number(el.value), v.dataset.unit);
+        v.textContent = name;
+        el.setAttribute('aria-valuetext', name);
+        paintRows('mediaSize');
+      } else if (v) v.textContent = el.value + ' ' + v.dataset.unit;
     });
     pbody.addEventListener('change', (e) => {
       const el = e.target.closest('[data-set]');
       if (!el || el.type === 'range') return;
       setOne(el.dataset.set, el.type === 'checkbox' ? el.checked : el.value);
+      paintRows(el.dataset.set);
     });
 
     function addMutes() {
@@ -12143,7 +12223,12 @@
       const values = { muteNotes: !!settings.muteNotes };
       for (const r of prefRowList()) values[r.key] = settings[r.key];
       const n0 = XF.QUICK.length;
-      const keep = (rows) => rows.filter(rowHere);
+      // The Mac window draws the same pictures: a card's comes after its
+      // names, and a size's are one for each step.
+      const keep = (rows) => rows.filter((r) => rowHere(r) && !rowIdle(r)).map((r) =>
+        r.k === 'tiles' ? Object.assign({}, r, { opts: r.opts.map((o) => [o[0], o[1], optName(o), Sweeter.art(r.key, o[0])]), color: Sweeter.ART_COLOR.has(r.key) })
+        : r.k === 'size' ? Object.assign({}, r, { arts: Array.from({ length: Math.round((r.max - r.min) / r.step) + 1 }, (_, i) => Sweeter.sizeArt((r.min + i * r.step) / 100, sizedMode())) })
+        : r);
       return {
         version,
         values,
@@ -12184,8 +12269,8 @@
           if (!r) return no('Unknown setting.');
           let v = a.value;
           if (r.k === 'check') v = !!v;
-          else if (r.k === 'range') v = Math.min(r.max, Math.max(r.min, Math.round(Number(v) / r.step) * r.step));
-          else if (r.k === 'select' && !r.opts.some((o) => o[0] === v)) return no('Unknown value.');
+          else if (r.k === 'range' || r.k === 'size') v = Math.min(r.max, Math.max(r.min, Math.round(Number(v) / r.step) * r.step));
+          else if ((r.k === 'select' || r.k === 'tiles') && !r.opts.some((o) => o[0] === v)) return no('Unknown value.');
           else if (r.k === 'swatches' && !ACCENTS.some((x) => x[0] === v)) return no('Unknown value.');
           else if (r.k === 'browser' && (typeof v !== 'string' || !/^[\w.-]{0,200}$/.test(v))) return no('Unknown value.');
           setOne(a.key, v, 'Settings window');

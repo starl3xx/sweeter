@@ -33,6 +33,53 @@ test('themes: text stays readable (body 7:1, quiet 4:1, links and button labels 
   }
 });
 
+// The CSS's own tokens, with var() and color-mix(in srgb, …) worked out.
+const cssTokens = (body) => Object.fromEntries(Array.from(body.matchAll(/--([\w-]+):\s*([^;]+);/g), (m) => [m[1], m[2].trim()]));
+const solve = (v, t) => {
+  const mix = /^color-mix\(in srgb,\s*(.+?) (\d+)%,\s*(.+)\)$/.exec(v);
+  if (mix) {
+    const [a, b] = [solve(mix[1], t), solve(mix[3], t)].map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+    return '#' + a.map((x, i) => Math.round((x * mix[2] + b[i] * (100 - mix[2])) / 100).toString(16).padStart(2, '0')).join('');
+  }
+  const ref = /^var\(--([\w-]+)\)$/.exec(v);
+  return ref ? solve(t[ref[1]], t) : v;
+};
+
+test('themes: the action row is readable, on a selected post too (icons 3:1, numbers 4.5:1)', () => {
+  const css = globalThis.Sweeter.css;
+  const light = cssTokens(/\.app\{([^}]*)\}/.exec(css)[1]);
+  const dark = Object.assign({}, light, cssTokens(/\.app\[data-skin="dark"\]\{([^}]*)\}/.exec(css)[1]));
+  const icon = (sel) => {
+    const m = css.split('\n').find((l) => l.startsWith(sel + '{'));
+    ok(m, sel);
+    return /[{;]color:(.+?)(?: !important)?[;}]/.exec(m)[1];
+  };
+  const rows = { classic: { light, dark } };
+  for (const [id, p] of Object.entries(P)) {
+    const own = (t) => Object.assign({ 'fav-on': t.fav, 'rt-on': t.rt }, t);
+    rows[id] = { light: Object.assign({}, light, own(p.light)), dark: Object.assign({}, dark, own(p.dark)) };
+  }
+  for (const [id, sides] of Object.entries(rows)) {
+    for (const [side, t] of Object.entries(sides)) {
+      const need = (what, color, least, on) => {
+        for (const bg of on) {
+          const c = contrast(solve(color, t), t[bg]);
+          ok(c >= least, id + ' ' + side + ' ' + what + ' on ' + bg + ' ' + c.toFixed(2));
+        }
+      };
+      const all = ['bg', 'mention', 'sel'];
+      need('number', icon('.acts .cnt'), 4.5, all);
+      need('icon', 'var(--act)', 3, ['bg', 'mention']);
+      need('icon', icon('.cell.sel .acts button,.cell.sel .acts a,.cell.sel .acts .vw'), 3, ['sel']);
+      for (const on of ['like', 'rt', 'bm']) need('pressed ' + on, icon('.acts .on-' + on), 3, all);
+    }
+    // White on the unread pill, which is clear black over the header.
+    const t = sides.light;
+    const a = Number(/^rgba\(0,0,0,([.\d]+)\)$/.exec(t.pill)[1]);
+    ok(contrast(t['pill-fg'], solve('color-mix(in srgb,#000000 ' + Math.round(a * 100) + '%,var(--bg))', t)) >= 4.5, id + ' unread pill');
+  }
+});
+
 test('themes: the CSS draws each theme for light, dark and Match system', () => {
   for (const id of Object.keys(P)) {
     ok(globalThis.Sweeter.css.includes('.app[data-skin="light"][data-palette="' + id + '"]'), id + ' light');

@@ -1003,8 +1003,11 @@
       toastEl.innerHTML = icon(k === 'ok' ? (kind && Sweeter.SYMBOLS && Sweeter.SYMBOLS[kind] ? kind : 'check') : k) + '<span>' + h(msg) + '</span>' + (act ? '<button type="button" data-cmd="toast-act" title="' + h(act.title || act.label) + '">' + h(act.label) + '</button>' : '');
       toastAct = act || null;
       toastEl.classList.toggle('acts', !!act);
+      toastEl.setAttribute('aria-live', k === 'warn' ? 'assertive' : 'polite');
       toastEl.hidden = false;
-      toastFor(act ? 7000 : 1800);
+      // A problem stays long enough to read, by its length.
+      const read = k === 'warn' ? Math.min(10000, Math.max(5000, 2000 + 60 * String(msg).length)) : 1800;
+      toastFor(act ? Math.max(7000, read) : read);
     }
     function toastFor(ms) {
       clearTimeout(toastTimer);
@@ -11033,7 +11036,7 @@
           if (modeOf(vid) === 'hidden') setMode(vid, null);
           setFocus(vid);
           const cc = cols.get(vid);
-          if (cc) cc.el.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+          if (cc) cc.el.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
           break;
         }
         case 'mute-add':

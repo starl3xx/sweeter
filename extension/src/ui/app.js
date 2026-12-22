@@ -102,6 +102,8 @@
   // (reported 2026-10-07: a new post every half second pushed the rest
   // down). New posts wait above, and the count shows how many.
   const follows = (c) => c.key !== 'home-foryou';
+  // A closed window has faded by then (styles.js, [hidden]).
+  const GONE = 200;
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
   const KIND_ICON = { merged: 'decks', home: 'home', notifications: 'bell', list: 'list', search: 'search', user: 'profile', likes: 'like', bookmarks: 'bookmark', conversation: 'reply', community: 'people', people: 'people', placeholder: 'open' };
@@ -993,6 +995,8 @@
     const TOAST_HOLD = 6000;
     // Keys come by way of onWindowKey, which keeps them from X's page.
     for (const ev of ['pointermove', 'focusin']) toastEl.addEventListener(ev, () => (toastUsed = Date.now()));
+    // The check that draws itself once: a post went out.
+    const DRAWN = '<svg class="drawn" viewBox="0 0 16 16" aria-hidden="true"><path pathLength="1" d="M3 8.6 6.6 12 13 4.6"/></svg>';
     function toast(msg, kind, act) {
       const k = kind === 'warn' || kind === 'info' ? kind : 'ok';
       if (k === 'warn') {
@@ -1000,7 +1004,7 @@
         noteProblem(msg);
       }
       toastEl.dataset.kind = k;
-      toastEl.innerHTML = icon(k === 'ok' ? (kind && Sweeter.SYMBOLS && Sweeter.SYMBOLS[kind] ? kind : 'check') : k) + '<span>' + h(msg) + '</span>' + (act ? '<button type="button" data-cmd="toast-act" title="' + h(act.title || act.label) + '">' + h(act.label) + '</button>' : '');
+      toastEl.innerHTML = (kind === 'sent' ? DRAWN : icon(k === 'ok' ? (kind && Sweeter.SYMBOLS && Sweeter.SYMBOLS[kind] ? kind : 'check') : k)) + '<span>' + h(msg) + '</span>' + (act ? '<button type="button" data-cmd="toast-act" title="' + h(act.title || act.label) + '">' + h(act.label) + '</button>' : '');
       toastAct = act || null;
       toastEl.classList.toggle('acts', !!act);
       toastEl.setAttribute('aria-live', k === 'warn' ? 'assertive' : 'polite');
@@ -3352,6 +3356,42 @@
 
     // ---------- selection and focus ----------
 
+    // A click's highlight slides from the old tab to the new one; the keys
+    // (a click without e.detail is one) and Reduce Motion move it at once.
+    // `change` picks the new tab, and may draw the tabs again.
+    let tabMark = null;
+    function slideTo(e, box, sel, change) {
+      const old = e.detail && !reduceMotion.matches ? box.querySelector(sel) : null;
+      const side = box === tabsEl;
+      const a = old && (side && tabMark ? tabMark : old).getBoundingClientRect();
+      change();
+      const now = a && box.querySelector(sel);
+      if (!now) return;
+      const b = now.getBoundingClientRect();
+      if (!b.width || (a.left === b.left && a.top === b.top)) return;
+      if (!side) {
+        now.style.setProperty('--from', a.left - b.left + 'px');
+        now.style.setProperty('--was', a.width + 'px');
+        now.classList.add('slid');
+        setTimeout(() => now.classList.remove('slid'), 200);
+        return;
+      }
+      // The sidebar's tabs are drawn again at any time, so its highlight is
+      // a piece of its own, under them.
+      if (tabMark) tabMark.remove();
+      const m = (tabMark = document.createElement('i'));
+      const at = app.getBoundingClientRect();
+      m.className = 'tabmark';
+      m.style.cssText = 'left:' + (b.left - at.left) + 'px;top:' + (b.top - at.top) + 'px;width:' + b.width + 'px;height:' + b.height + 'px;--from:' + (a.top - b.top) + 'px';
+      tabsEl.before(m);
+      tabsEl.classList.add('sliding');
+      setTimeout(() => {
+        m.remove();
+        if (tabMark !== m) return;
+        tabMark = null;
+        tabsEl.classList.remove('sliding');
+      }, 180);
+    }
     function setFocus(vid) {
       const changed = focusVid !== vid;
       focusVid = vid;
@@ -3735,8 +3775,12 @@
 
     function closeLightbox() {
       lbEl.hidden = true;
-      lbMedia.innerHTML = '';
       lb = null;
+      // A video stops now; a photo goes once the viewer has faded.
+      for (const v of lbMedia.querySelectorAll('video')) v.remove();
+      setTimeout(() => {
+        if (!lb) lbMedia.innerHTML = '';
+      }, GONE);
     }
 
     // ---------- conversations, pushed into the column ----------
@@ -4568,9 +4612,13 @@
       rd = null;
       rdToken++;
       rdBack.hidden = true;
-      // Emptied, so a playing video stops.
-      rdPage.innerHTML = '';
-      rdFoot.innerHTML = '';
+      for (const v of rdPage.querySelectorAll('video')) v.pause();
+      // Emptied once the sheet has faded.
+      setTimeout(() => {
+        if (rd) return;
+        rdPage.innerHTML = '';
+        rdFoot.innerHTML = '';
+      }, GONE);
       (profBack.hidden ? app : profScroll).focus({ preventScroll: true });
     }
 
@@ -7035,8 +7083,26 @@
       navigator.clipboard.writeText(text).then(() => toast(done, ic), () => toast('Copy failed', 'warn'));
     }
 
-    function swapIcon(id, act) {
-      for (const b of shadow.querySelectorAll('.cell[data-id="' + CSS.escape(id) + '"] [data-act="' + act + '"]')) b.classList.add('swap');
+    const actButtons = (id, act) => shadow.querySelectorAll('.cell[data-id="' + CSS.escape(id) + '"] [data-act="' + act + '"]');
+    // The person's own like, repost or bookmark: the post changes at once,
+    // the new icon scales in, and the number rolls up or down, once. Numbers
+    // X sends change without motion.
+    function flipPost(id, act, fn, up) {
+      const old = new Map(Array.from(actButtons(id, act), (b) => [b.closest('.col'), b.querySelector('.cnt')]).filter((x) => x[1]).map(([c, n]) => [c, n.textContent]));
+      updatePost(id, fn);
+      for (const b of actButtons(id, act)) {
+        b.classList.add('swap');
+        const n = b.querySelector('.cnt');
+        const was = old.get(b.closest('.col'));
+        if (!n || was == null || was === n.textContent || reduceMotion.matches) continue;
+        const now = n.textContent;
+        n.className = 'cnt roll' + (up ? '' : ' down');
+        n.innerHTML = '<i aria-hidden="true">' + h(was) + '</i><b>' + h(now) + '</b>';
+        setTimeout(() => {
+          n.className = 'cnt';
+          n.textContent = now;
+        }, 240);
+      }
     }
 
     // The X Pro column a Sweeter column acts through: its own, a view’s or
@@ -7116,8 +7182,7 @@
         q.state.liked = on;
         q.counts.like = Math.max(0, q.counts.like + (on ? 1 : -1));
       };
-      updatePost(id, flip(want));
-      swapIcon(id, 'like');
+      flipPost(id, 'like', flip(want), want);
       const r = await xpro.setLiked(id, target(key).m, want, hintFor(id, key));
       if (!r.ok) {
         updatePost(id, flip(!want));
@@ -7137,8 +7202,7 @@
         q.state.bookmarked = on;
         q.counts.bookmark = Math.max(0, q.counts.bookmark + (on ? 1 : -1));
       };
-      updatePost(id, flip(want));
-      swapIcon(id, 'bookmark');
+      flipPost(id, 'bookmark', flip(want), want);
       holds.add('bookmark');
       let r;
       try {
@@ -7161,8 +7225,7 @@
         q.state.reposted = on;
         q.counts.repost = Math.max(0, q.counts.repost + (on ? 1 : -1));
       };
-      updatePost(id, flip(want));
-      swapIcon(id, 'repost');
+      flipPost(id, 'repost', flip(want), want);
       const r = await xpro.setReposted(id, target(key).m, want, hintFor(id, key));
       if (!r.ok) {
         updatePost(id, flip(!want));
@@ -9022,7 +9085,7 @@
         closeCompose(false);
         if (c.when) return toast('Scheduled for ' + Sweeter.text.whenLabel(c.when, Date.now()), 'schedule');
         if (c.kind === 'edit') return toast('Post updated', 'pencil');
-        toast(c.kind === 'reply' ? (thread ? 'Replies sent' : 'Reply sent') : thread ? 'Thread posted' : 'Posted', 'compose', viewAct(r));
+        toast(c.kind === 'reply' ? (thread ? 'Replies sent' : 'Reply sent') : thread ? 'Thread posted' : 'Posted', 'sent', viewAct(r));
         return;
       }
       // X refused a post partway through a thread: the posts before it are
@@ -11393,7 +11456,10 @@
       if (Date.now() - colDragEnd < 400 && t.closest('.tab')) return;
       const cmd = t.closest('[data-cmd]');
       if (cmd) {
-        run(cmd.dataset.cmd, cmd);
+        const go = () => run(cmd.dataset.cmd, cmd);
+        if (cmd.dataset.cmd === 'col') slideTo(e, tabsEl, '.tab.on', go);
+        else if (cmd.dataset.cmd === 'prof-tab') slideTo(e, cmd.parentNode, '.pf-tab[aria-selected="true"]', go);
+        else go();
         return;
       }
       // A second click on the address or ticker that opened the token card
@@ -11458,8 +11524,10 @@
       if (t.closest('.wc-back') || t.closest('.tip')) return;
       const tab = t.closest('.ptab');
       if (tab) {
-        prefsTab = tab.dataset.tab;
-        renderPrefs();
+        slideTo(e, tab.parentNode, '.ptab[aria-selected="true"]', () => {
+          prefsTab = tab.dataset.tab;
+          renderPrefs();
+        });
         return;
       }
       if (t.closest('.cmp-back') && !t.closest('.cmp') && !t.closest('.emo') && !t.closest('.gifp')) {

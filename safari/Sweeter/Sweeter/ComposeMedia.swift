@@ -200,6 +200,11 @@ final class ComposeMediaTile: NSView {
     // (The window moves by its background, so not from here.)
     override var mouseDownCanMoveWindow: Bool { false }
     override var acceptsFirstResponder: Bool { row != nil }
+    // A press on a label is a press on the picture.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === crop || hit === badge ? self : hit
+    }
     override var focusRingMaskBounds: NSRect { bounds }
     // Inside the picture: the row's edge would cut a ring around it.
     override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 5), xRadius: 6, yRadius: 6).fill() }
@@ -286,6 +291,8 @@ final class ComposeMediaRow: NSView {
         }
         tiles.forEach { $0.removeFromSuperview() }
         tiles = new
+        // Other pictures end a drag of the old ones (its loop sees this).
+        dragging = false
         for (i, t) in new.enumerated() {
             t.row = new.count > 1 ? self : nil
             t.showsWhole = new.count == 1
@@ -336,10 +343,13 @@ final class ComposeMediaRow: NSView {
     }
 
     /// Follows the pointer until it lets go: the others slide aside, the row
-    /// scrolls on at its edges, and Esc puts it back.
+    /// scrolls on at its edges, and Esc puts it back. Other keys wait for the
+    /// end. If the row gets other pictures meanwhile, nothing moves.
     func drag(_ tile: ComposeMediaTile, from event: NSEvent) {
         guard let window, let from = tiles.firstIndex(where: { $0 === tile }) else { return }
-        let spots = tiles.map(\.frame)
+        let mine = tiles
+        let spots = mine.map(\.frame)
+        var keys: [NSEvent] = []
         let start = convert(event.locationInWindow, from: nil).x
         var to = from
         var lifted = false
@@ -348,12 +358,17 @@ final class ComposeMediaRow: NSView {
         NSEvent.startPeriodicEvents(afterDelay: 0.1, withPeriod: 0.03)
         var going = true
         while going, let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .periodic, .keyDown]) {
+            if e.type == .keyDown, e.keyCode != 53 {
+                keys.append(e)
+                continue
+            }
+            guard dragging, window.isVisible else { break }
             switch e.type {
             case .leftMouseUp:
                 going = false
                 continue
             case .keyDown:
-                if e.keyCode == 53 { (to, going) = (from, false) }
+                (to, going) = (from, false)
                 continue
             case .periodic:
                 guard lifted, let clip = enclosingScrollView?.contentView else { continue }
@@ -378,7 +393,7 @@ final class ComposeMediaRow: NSView {
             to = Self.landing(from, by: dx, spots)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16
-                for (i, t) in tiles.enumerated() where i != from {
+                for (i, t) in mine.enumerated() where i != from {
                     let step = spots[from].width + Self.gap
                     let by = i > from && i <= to ? -step : i < from && i >= to ? step : 0
                     t.animator().setFrameOrigin(NSPoint(x: spots[i].minX + by, y: 0))
@@ -386,10 +401,12 @@ final class ComposeMediaRow: NSView {
             }
         }
         NSEvent.stopPeriodicEvents()
+        for e in keys.reversed() { NSApp.postEvent(e, atStart: true) }
+        guard dragging else { return }
         dragging = false
         tile.alphaValue = 1
-        for (i, t) in tiles.enumerated() { t.frame = spots[i] }
-        if to != from { onMove?(from, to) }
+        for (i, t) in mine.enumerated() { t.frame = spots[i] }
+        if to != from, window.isVisible { onMove?(from, to) }
         onDragEnd?(lifted)
     }
 

@@ -393,10 +393,17 @@ test('a Following list Sweeter reads for itself stays out of the columns', () =>
   const g = s.gatherFollowing('me_1');
   s.ingest(page(3, 'c1'));
   eq([g.pages, s.get('following:42').sorted.length], [1, 2]);
-  eq(Array.from(s.followingOf('42').keys()), ['p1', 'p2', 'p3', 'p4'], 'what X Pro had loaded before counts too');
-  s.ingest(page(5));
-  eq(Array.from(s.followingOf('42').keys()), ['p5', 'p6'], 'from the top: afresh');
+  const names = () => Array.from(s.followingOf('42').people.keys());
+  eq(names(), ['p1', 'p2', 'p3', 'p4'], 'what X Pro had loaded before counts too');
+  // X's last page says so with its cursor; a refresh of the top starts over.
+  const last = page(5, 'c2');
+  last.body.data.user.result.timeline.timeline.instructions[0].entries.push({ entryId: 'cursor-bottom-1', sortIndex: '1', content: { entryType: 'TimelineTimelineCursor', cursorType: 'Bottom', value: '0|123' } });
+  s.ingest(last);
+  eq([g.end, s.followingOf('42').end, names().length], [true, true, 6]);
+  s.ingest(page(1));
+  eq([g.end, s.followingOf('42').end, names().length], [false, false, 6], 'and nobody is dropped');
+  s.leaveFollowing('P3');
   s.gatherFollowing(null);
-  s.ingest(page(7, 'c2'));
-  eq([g.pages, s.get('following:42').sorted.length, s.followingOf('42').size, s.followingOf('9').size], [2, 4, 4, 0]);
+  s.ingest(page(7, 'c3'));
+  eq([g.pages, s.get('following:42').sorted.length, names(), s.followingOf('9').people.size], [3, 4, ['p1', 'p2', 'p4', 'p5', 'p6', 'p7', 'p8'], 0]);
 });

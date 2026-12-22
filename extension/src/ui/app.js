@@ -9724,9 +9724,12 @@
     let lastInput = Date.now();
     let followsBusy = false;
     let followsTries = 0;
-    // Unfollowed or blocked in Sweeter this session: a post or a page that
-    // X Pro loaded before still says otherwise.
-    const followsLeft = new Set();
+    // Unfollowed or blocked in Sweeter a moment ago (handle -> when): what
+    // X Pro asked for just before can still say otherwise.
+    const followsLeft = new Map();
+    const FOLLOWS_LEFT = 2 * 6e4;
+    let followsLookAt = 0; // when to look further down for a way in again
+    let followsTryAt = 0; // and at all
     let followsTimer = 0;
 
     function followsMine() {
@@ -9751,7 +9754,7 @@
         if (mine.list.delete(hl)) followsSave();
         return;
       }
-      if (followsLeft.has(hl)) return;
+      if (Date.now() - (followsLeft.get(hl) || 0) < FOLLOWS_LEFT) return;
       const now = Sweeter.people.followed(u);
       if (!now.avatar && old) now.avatar = old.avatar;
       if (old ? JSON.stringify(old) === JSON.stringify(now) : mine.list.size >= Sweeter.people.FOLLOWS_MAX) return;
@@ -9782,7 +9785,11 @@
     // X took a follow, an unfollow or a block made in Sweeter.
     function followChanged(u, on) {
       markFollowing(u, on);
-      followsLeft[on ? 'delete' : 'add'](u.handle.toLowerCase());
+      if (on) followsLeft.delete(u.handle.toLowerCase());
+      else {
+        followsLeft.set(u.handle.toLowerCase(), Date.now());
+        store.leaveFollowing(u.handle);
+      }
       followsSet(u, on);
     }
     function followsSeen() {
@@ -9801,9 +9808,23 @@
       for (const u of store.people()) add(u);
     }
     const followsFree = () => settings.atFollows !== false && !prof && !compose && !macCmp && !rd && !colOp && !passthrough;
+    // Loaded posts that name the reader, by them or to them: X Pro links to
+    // their profile there. One a column, the newest, is enough.
+    function followsNear(me) {
+      const hl = me.toLowerCase();
+      const names = (p) => p && !p.unavailable && (p.author.handle.toLowerCase() === hl || (p.mentions || []).some((x) => String(x).toLowerCase() === hl));
+      const out = [];
+      for (const s of store.all()) {
+        const m = mappingFor(s.key);
+        if (!m) continue;
+        const p = s.sorted.flatMap((b) => (b.kind === 'post' ? [b.post] : b.kind === 'thread' ? b.posts : [])).find(names);
+        if (p) out.push({ id: p.id, mapping: m, hint: hintFor(p.id, s.key) });
+      }
+      return out.slice(0, 3);
+    }
     async function followsRead() {
       const mine = followsMine();
-      if (!mine || followsBusy || Date.now() < mine.next || Date.now() - lastInput < FOLLOWS_IDLE) return;
+      if (!mine || followsBusy || Date.now() < Math.max(mine.next, followsTryAt) || Date.now() - lastInput < FOLLOWS_IDLE) return;
       if (!followsFree() || holds.size || Array.from(cols.values()).some((c) => c.detail)) return;
       const me = viewer.handle;
       const from = lastInput;
@@ -9812,7 +9833,10 @@
       holds.add('follows');
       const known = store.profile(me);
       store.watch(me, known && known.id);
-      const r = await xpro.readFollowing({ handle: me, max: FOLLOWS_PAGES, got: () => got, still: () => lastInput === from && followsFree() });
+      // Scrolling X Pro's columns for a way in takes seconds: now and then.
+      const look = Date.now() > followsLookAt;
+      if (look) followsLookAt = Date.now() + FOLLOWS_AGAIN.closed;
+      const r = await xpro.readFollowing({ handle: me, max: FOLLOWS_PAGES, near: look ? followsNear(me) : [], got: () => got, still: () => lastInput === from && followsFree() });
       store.gatherFollowing(null);
       const pr = store.profile(me);
       if (!prof || prof.handle.toLowerCase() !== me.toLowerCase()) store.unwatch(me, pr && pr.id);
@@ -9823,15 +9847,17 @@
         if (remap(true)) for (const c of cols.values()) renderColumn(c, false);
       }, 900);
       // Nothing on X Pro's page leads to the list yet: look again later.
+      if (r.reason === 'notfound') followsTryAt = Date.now() + 6e4;
       if (r.reason === 'notfound' || settings.atFollows === false) return;
-      // Everyone (X counts a few it doesn't list, such as suspended
-      // accounts): this is the list. Fewer only add to it.
-      const people = pr ? store.followingOf(pr.id) : new Map();
-      const all = r.ok && (people.size >= Sweeter.people.FOLLOWS_MAX || (r.end && pr && pr.followingCount != null && people.size >= pr.followingCount * 0.9));
+      // Up to X's last page, and no page missed (X counts a few it doesn't
+      // list, such as suspended accounts): this is the list. Anything less
+      // only adds to it.
+      const { people, end } = store.followingOf(pr && pr.id);
+      const all = r.ok && (people.size >= Sweeter.people.FOLLOWS_MAX || (end && !!pr && people.size >= (pr.followingCount || 0) * 0.9));
       if (all) mine.list = new Map();
       for (const u of people.values()) followsSet(u, true);
       // A long list takes a few goes: the next goes on from here.
-      const more = r.reason === 'closed' || (r.ok && !r.end && ++followsTries < 3);
+      const more = r.reason === 'closed' || (r.ok && r.capped && ++followsTries < 3);
       mine.next = Date.now() + FOLLOWS_AGAIN[all ? 'read' : more ? 'closed' : r.ok ? 'short' : 'failed'];
       if (all) followsTries = 0;
       followsSave();

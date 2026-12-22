@@ -284,12 +284,9 @@
 
   // Scrolling X Pro’s own column makes X Pro request the next page itself.
   function loadOlder(mapping) {
-    // The reader's Following list lies over a column: away first (the
-    // caller asks again as the scroll goes on).
-    if (reading) {
-      wanted = true;
-      return false;
-    }
+    // The reader's Following list lies over a column, so not now. A redraw
+    // asks too, so this doesn't end the read; a scroll by hand has.
+    if (reading) return false;
     const scope = scopeOf(mapping);
     if (!scope) return false;
     const sc = findScroller(scope.querySelector('[data-testid="multi-column-layout-column-content"]') || scope);
@@ -352,6 +349,9 @@
   // before this: a plain top-down scan needed 32 steps (5 s) for post 80.
   async function reveal(id, mapping, hint) {
     await listAway();
+    return revealNow(id, mapping, hint);
+  }
+  async function revealNow(id, mapping, hint) {
     const scope = scopeOf(mapping);
     if (scope === false) return null; // a delegated column: never press there
     const art = findArticle(id, scope);
@@ -1596,8 +1596,9 @@
   // the list over that (both seen 2026-12-22, and no column is added), and
   // scrolling it loads 50 people at a time. Then both close again. X Pro
   // links to the reader's profile only where a post names them, so there
-  // may be no way in. X Pro keeps what it loaded: opened again, the list
-  // shows that part at once, without asking X. `o.got()` is what has come so far, { people, pages };
+  // may be no way in; `o.near`, posts that name the reader, { id, mapping,
+  // hint }, are scrolled to when none is drawn. X Pro keeps what it loaded: opened again, the list
+  // shows that part at once, without asking X. `o.got()` is what has come so far, { pages, end };
   // `o.still()` turns false when the reader is back, and the list closes.
   // What needs that column (reveal, openProfile) ends it and waits.
   let reading = null;
@@ -1619,7 +1620,15 @@
   async function followingPages(o) {
     const h = String(o.handle).toLowerCase();
     if (viewerHandle() !== h) return { ok: false, reason: 'notfound' };
-    const link = Array.from(document.querySelectorAll('a[href]')).find((a) => hrefHandle(a) === h && wrapOf(a) && allowed(a) && !stackState(wrapOf(a)));
+    const way = (root) => Array.from(root.querySelectorAll('a[href]')).find((a) => hrefHandle(a) === h && wrapOf(a) && allowed(a) && !stackState(wrapOf(a)));
+    let link = way(document);
+    for (const n of link ? [] : o.near || []) {
+      const r = o.still() ? await revealNow(n.id, n.mapping, n.hint) : null;
+      link = r && way(r.art);
+      if (link) break;
+      if (r) r.restore();
+    }
+    if (!o.still()) return { ok: false, reason: 'closed' };
     if (!link) return { ok: false, reason: 'notfound' };
     const id = wrapOf(link).getAttribute('data-rfd-draggable-id');
     const col = () => columnWrap(id);
@@ -1633,7 +1642,7 @@
       const cell = () => col() && col().querySelector('[data-testid="UserCell"]');
       if (!(await soon(cell, 8000))) return { ok: false, reason: o.still() ? 'nolist' : 'closed' };
       let misses = 0;
-      for (let i = 0; o.got().pages < o.max && misses < 2 && i < 3 * o.max; i++) {
+      for (let i = 0; !o.got().end && o.got().pages < o.max && misses < 2 && i < 3 * o.max; i++) {
         // A moment for X Pro to draw what came, and to go easy on X.
         await soon(() => false, 300);
         const n = o.got().pages;
@@ -1649,8 +1658,8 @@
         else if (!o.still()) return { ok: false, reason: 'closed' };
         else misses++;
       }
-      // end: nothing more came, rather than o.max reached.
-      return { ok: true, end: misses >= 2 };
+      // capped: there is more, for another time.
+      return { ok: true, capped: !o.got().end && misses < 2 };
     } finally {
       // X Pro may still be drawing the level just asked for.
       await waitFor(() => stackState(col()), 2500);

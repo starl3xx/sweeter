@@ -180,22 +180,33 @@
     // One captured response from the recorder: { op, vars, body }.
     // Following lists as X Pro has loaded them this session, by user id. X
     // Pro keeps the pages it has, and shows them again without asking X, so
-    // Sweeter must know them from the first time. The last few people's.
+    // Sweeter must know them from the first time: { people, end }, end once
+    // X's last page is in. The last few people's.
     const followings = new Map();
     const FOLLOWINGS_MAX = 4;
     // The reader's own list while Sweeter has X Pro show it (gatherFollowing).
     let gather = null;
     function keepFollowing(msg) {
       const id = String(msg.vars.userId);
-      const list = followings.get(id) || new Map();
+      const list = followings.get(id) || { people: new Map(), end: false };
       const ours = !!gather && profileIds.get(id) === gather.handle;
-      // From the top again: X Pro let its own copy go.
-      if (ours && !msg.vars.cursor) list.clear();
-      for (const ins of N.timeline(msg.body)) if (ins.type === 'add') for (const b of ins.blocks) if (b.kind === 'person' && b.person) list.set(b.person.handle.toLowerCase(), Sweeter.people.followed(b.person));
+      // From the top again: X Pro let its own copy go, so there is an end to
+      // reach once more. (The people stay: a column's refresh asks for the
+      // top alone.)
+      if (!msg.vars.cursor) list.end = false;
+      for (const ins of N.timeline(msg.body)) {
+        if (ins.type !== 'add') continue;
+        for (const b of ins.blocks) if (b.kind === 'person' && b.person) list.people.set(b.person.handle.toLowerCase(), Sweeter.people.followed(b.person));
+        // The last page's own cursor starts with 0| (seen 2026-12-22).
+        if (/^0\|/.test(String(ins.cursors.bottom || ''))) list.end = true;
+      }
       followings.delete(id);
       followings.set(id, list);
       while (followings.size > FOLLOWINGS_MAX) followings.delete(followings.keys().next().value);
-      if (ours) gather.pages++;
+      if (ours) {
+        gather.pages++;
+        gather.end = list.end;
+      }
       return ours;
     }
 
@@ -663,13 +674,21 @@
         else if (handle) expected.add(String(handle).toLowerCase());
       },
       // Counts the pages of this person's Following list from now on, as X
-      // Pro loads them for Sweeter: { handle, pages }. null stops.
+      // Pro loads them for Sweeter: { handle, pages, end }. null stops.
       gatherFollowing(handle) {
-        gather = handle ? { handle: String(handle).toLowerCase(), pages: 0 } : null;
+        const hl = String(handle || '').toLowerCase();
+        const p = profiles.get(hl);
+        const had = p && followings.get(String(p.id));
+        gather = handle ? { handle: hl, pages: 0, end: !!had && had.end } : null;
         return gather;
       },
-      // Who this person follows, as far as X Pro has loaded it (by lowercase handle).
-      followingOf: (id) => followings.get(String(id)) || new Map(),
+      // Who this person follows, as far as X Pro has loaded it: { people (by
+      // lowercase handle), end (that is everyone) }.
+      followingOf: (id) => followings.get(String(id)) || { people: new Map(), end: false },
+      // Unfollowed: X Pro's own copy of the page would still name them.
+      leaveFollowing(handle) {
+        for (const list of followings.values()) list.people.delete(String(handle).toLowerCase());
+      },
       unwatch(handle, id, keep) {
         if (id) {
           watched.delete(String(id));

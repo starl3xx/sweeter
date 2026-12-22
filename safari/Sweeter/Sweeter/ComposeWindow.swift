@@ -576,7 +576,12 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         textView.acceptPromises()
         mediaRow.onMove = { [weak self] from, to in self?.moveMedia(from, to) }
-        mediaRow.onDragEnd = { [weak self] in self?.askRow() }
+        mediaRow.onDragEnd = { [weak self] dragged in
+            guard let self else { return }
+            self.askRow()
+            // After a drag, on with the writing.
+            if dragged { self.window?.makeFirstResponder(self.textView) }
+        }
         // Wider than the window: the row scrolls sideways.
         mediaScroll.documentView = mediaRow
         mediaScroll.hasHorizontalScroller = false
@@ -1675,7 +1680,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             }
             tiles.append(tile)
         }
+        // A photo that has the keyboard leaves with its tile: the text gets it
+        // (a move by the keys gives it back to the photo).
+        let had = (window?.firstResponder as? NSView)?.isDescendant(of: mediaRow) == true
         mediaRow.show(tiles)
+        if had { window?.makeFirstResponder(textView) }
         for t in tiles { t.onAspect = { [weak self] in self?.askRow() } }
         mediaScroll.isHidden = tiles.isEmpty
         askRow()

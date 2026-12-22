@@ -259,9 +259,10 @@ final class ComposeMediaRow: NSView {
     private(set) var tiles: [ComposeMediaTile] = []
     var layoutOfX: ComposeRowLayout?
     var onMove: ((Int, Int) -> Void)?
-    /// A drag is under way: what would draw the row again waits for its end.
+    /// A drag is under way: what would draw the row again waits for its end
+    /// (true: something was dragged, not only clicked).
     private(set) var dragging = false
-    var onDragEnd: (() -> Void)?
+    var onDragEnd: ((Bool) -> Void)?
 
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -373,7 +374,7 @@ final class ComposeMediaRow: NSView {
         tile.alphaValue = 1
         for (i, t) in tiles.enumerated() { t.frame = spots[i] }
         if to != from { onMove?(from, to) }
-        onDragEnd?()
+        onDragEnd?(lifted)
     }
 
     /// The place whose middle the dragged one has passed.

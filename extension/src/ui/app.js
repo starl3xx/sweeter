@@ -7851,6 +7851,9 @@
       const row = files.length > 1 ? Sweeter.carousel(files.map((f) => f.__shape || null)) : null;
       const was = cmpMedia.querySelector('.cm-row');
       const at = was ? was.scrollLeft : 0;
+      // The keyboard stays with the photo that had it, or goes to the text.
+      const held = cmpMedia.getRootNode().activeElement;
+      const had = held && cmpMedia.contains(held) ? held.closest('.cm') : null;
       const tiles = files.map((f, i) => {
         const video = /^video\//.test(f.type);
         const preview = video ? '<video src="' + h(f.__url) + '" muted playsinline></video><span class="kind">VIDEO</span>' : '<img draggable="false" src="' + h(f.__url) + '" alt="' + h(f.__alt || '') + '">' + (f.type === 'image/gif' ? '<span class="kind">GIF</span>' : '');
@@ -7863,7 +7866,14 @@
       cmpMedia.innerHTML = (row ? '<div class="cm-view" style="--k:' + row.k.toFixed(4) + '"><div class="cm-box" style="padding-bottom:' + row.height + '"><div class="cm-row">' + tiles + '</div></div></div>' : tiles) +
         (g ? '<div class="cm" title="' + h(g.alt) + '"><img src="' + h(g.url) + '" alt="' + h(g.alt) + '"><span class="kind">GIF</span><button type="button" data-cmd="cmp-ungif" title="Remove" aria-label="Remove the GIF">' + icon('x') + '</button></div>' : '');
       const now = cmpMedia.querySelector('.cm-row');
-      if (now) now.scrollLeft = at;
+      if (now) {
+        now.scrollLeft = at;
+        Array.from(now.children).forEach((t, i) => (t.__file = files[i]));
+      }
+      if (had) {
+        const same = now && Array.from(now.children).find((t) => t.__file === had.__file);
+        (same || cmpText).focus({ preventScroll: true });
+      }
       files.forEach(measure);
     }
     // A photo's shape, once: the row waits for none (an unknown one is
@@ -7950,6 +7960,8 @@
         for (const t of tiles) t.style.transform = '';
         const same = compose === c && c.files.length === tiles.length && row.isConnected;
         if (!(lifted && ev.type === 'pointerup' && same && moveMedia(from, to)) && drag.late && compose) renderMedia();
+        // After a drag, on with the writing.
+        if (lifted && same) cmpText.focus({ preventScroll: true });
       };
       tile.setPointerCapture(e.pointerId);
       tile.addEventListener('pointermove', move);

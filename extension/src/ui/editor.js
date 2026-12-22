@@ -300,6 +300,19 @@
       }
       if (mode === 'select') select(a, a + t.length);
     };
+    // Where the text from a to b is on screen (its first line).
+    el.rectOf = (a, b) => {
+      const p = pointAt(a);
+      const q = pointAt(b);
+      const r = doc().createRange();
+      try {
+        r.setStart(p.node, p.offset);
+        r.setEnd(q.node, q.offset);
+      } catch (e) {
+        return el.getBoundingClientRect();
+      }
+      return r.getClientRects()[0] || el.getBoundingClientRect();
+    };
     el.renderStyles = render;
     el.syncStyles = sync;
     el.underline = underline;

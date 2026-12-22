@@ -197,6 +197,10 @@ final class ComposeOutline: NSView {
 final class ComposeMiniAvatar: NSView {
     private let picture = CALayer()
     private let letter = NSTextField(labelWithString: "")
+    /// An organization's picture: a rounded square.
+    var square = false {
+        didSet { needsLayout = true }
+    }
 
     init(size: CGFloat) {
         super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
@@ -236,9 +240,10 @@ final class ComposeMiniAvatar: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let r = bounds.width * (square ? 0.2 : 0.5)
         picture.frame = bounds
-        picture.cornerRadius = bounds.width / 2
-        layer?.cornerRadius = bounds.width / 2
+        picture.cornerRadius = r
+        layer?.cornerRadius = r
         CATransaction.commit()
     }
 

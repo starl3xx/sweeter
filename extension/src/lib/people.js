@@ -1,0 +1,73 @@
+// @handle suggestions for the compose window: the handle being typed, and
+// the people Sweeter has seen who match it, best first. The people come
+// from posts and notifications X Pro already loaded; nothing is asked of X.
+(function (root) {
+  'use strict';
+  const Sweeter = root.Sweeter || (root.Sweeter = {});
+
+  // The @handle the caret is in: where it starts (its @), where it ends,
+  // and what is typed up to the caret. null when there is none: an email
+  // address or a link's /@name is not a mention, and X's handles are up to
+  // 15 letters, digits and underscores.
+  function handleAt(text, caret) {
+    const m = /(^|[^\w@./:=&+-])@(\w{0,15})$/.exec(text.slice(Math.max(0, caret - 17), caret));
+    if (!m) return null;
+    const rest = /^\w*/.exec(text.slice(caret))[0].length;
+    if (m[2].length + rest > 15) return null;
+    // The cut at 17 may hide what comes before the @.
+    const start = caret - m[2].length - 1;
+    if (start > 0 && /[\w@./:=&+-]/.test(text[start - 1])) return null;
+    return { start, end: caret + rest, q: m[2] };
+  }
+
+  const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  // How well a person matches: 4 the handle itself, 3 the start of the
+  // handle or the name, 2 the start of a later word in the name, 1 inside
+  // the handle, 0 not at all.
+  function match(p, q) {
+    if (!q) return 3;
+    const hl = p.handle.toLowerCase();
+    if (hl === q) return 4;
+    const words = fold(p.name).split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+    if (hl.startsWith(q) || (words[0] || '').startsWith(q)) return 3;
+    if (words.some((w) => w.startsWith(q))) return 2;
+    return q.length > 1 && hl.includes(q) ? 1 : 0;
+  }
+
+  // The people who match, best first. Each is { handle, name, following,
+  // followedBy, … }. o.here: handles in the post being answered, nearest
+  // first; o.recent: handles mentioned before, newest first; o.me: the
+  // reader's own handle, left out; o.seen: handle -> how often seen.
+  function suggest(people, q, o) {
+    o = o || {};
+    const ql = String(q || '').toLowerCase();
+    const at = (list) => new Map((list || []).map((x, i) => [String(x).toLowerCase(), i]));
+    const here = at(o.here);
+    const recent = at(o.recent);
+    const me = String(o.me || '').toLowerCase();
+    const rows = [];
+    for (const p of people) {
+      const hl = p.handle.toLowerCase();
+      if (hl === me) continue;
+      const m = match(p, ql);
+      if (!m) continue;
+      const seen = (o.seen && o.seen.get(hl)) || 0;
+      const near = here.has(hl) ? 1000 - here.get(hl) : 0;
+      const used = recent.has(hl) ? 200 - recent.get(hl) : 0;
+      rows.push({ p, m, near, used, tie: (p.following ? 40 : 0) + (p.followedBy ? 20 : 0) + Math.min(19, seen) });
+    }
+    rows.sort((a, b) => b.m - a.m || b.near - a.near || b.used - a.used || b.tie - a.tie || a.p.handle.length - b.p.handle.length || (a.p.handle.toLowerCase() < b.p.handle.toLowerCase() ? -1 : 1));
+    return rows.slice(0, o.max || 6).map((r) => r.p);
+  }
+
+  // The handles a post's text mentions, once each, as written.
+  function handlesIn(text) {
+    const out = new Map();
+    for (const m of String(text || '').matchAll(/(^|[^\w@./:=&+-])@(\w{1,15})(?!\w)/g)) if (!out.has(m[2].toLowerCase())) out.set(m[2].toLowerCase(), m[2]);
+    return Array.from(out.values());
+  }
+
+  Sweeter.people = { handleAt, suggest, handlesIn };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.people;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

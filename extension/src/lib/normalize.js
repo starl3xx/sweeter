@@ -568,6 +568,8 @@
       // Web links in the text (the quote permalink and article link are not).
       links: (entities.urls || []).filter((u) => !hideUrls.includes(u.url)).map((u) => u.expanded_url || u.url),
       mentions: (entities.user_mentions || []).map((m) => String(m.screen_name).toLowerCase()),
+      // The same people as X names them, for @handle suggestions.
+      tagged: (entities.user_mentions || []).filter((m) => m.screen_name).map((m) => ({ handle: String(m.screen_name), name: String(m.name || m.screen_name) })),
       counts: {
         reply: legacy.reply_count || 0,
         repost: legacy.retweet_count || 0,

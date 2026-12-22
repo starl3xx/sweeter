@@ -1,0 +1,45 @@
+const P = globalThis.Sweeter.people;
+const who = (handle, name, o) => Object.assign({ handle, name: name || handle, following: false, followedBy: false }, o);
+const names = (list) => list.map((p) => p.handle);
+// The caret is at the |.
+const at = (s) => P.handleAt(s.replace('|', ''), s.indexOf('|'));
+
+test('people: the handle the caret is in', () => {
+  eq(at('@|'), { start: 0, end: 1, q: '' });
+  eq(at('gm @ja|'), { start: 3, end: 6, q: 'ja' });
+  eq(at('gm @ja|ke ok'), { start: 3, end: 8, q: 'ja' });
+  eq(at('(@ja|)'), { start: 1, end: 4, q: 'ja' });
+  eq(at('a\n@ja|'), { start: 2, end: 5, q: 'ja' });
+  eq(at('é @ja|'), { start: 2, end: 5, q: 'ja' });
+});
+
+test('people: not an email, a link, a plain word, or a name too long', () => {
+  for (const s of ['jake@ja|', 'x.com/@ja|', '@@ja|', 'ja|', '@ja |', '|@ja', 'a.b@ja|', '@abcdefghijklmnop|', '@abcdefgh|ijklmnop', 'verylongmailbox@abcdefghijklmno|']) eq(at(s), null, s);
+  eq(at('x @abcdefghijklmno|').q, 'abcdefghijklmno');
+});
+
+test('people: matches the handle or any word of the name, accents aside', () => {
+  const all = [who('zed', 'José Álvarez'), who('jacko', 'Zed'), who('ninja_1', 'N'), who('bob', 'Bob')];
+  eq(names(P.suggest(all, 'jo')), ['zed']);
+  eq(names(P.suggest(all, 'AL')), ['zed']);
+  eq(names(P.suggest(all, 'ja')), ['jacko', 'ninja_1']);
+  eq(names(P.suggest(all, 'j')), ['zed', 'jacko']);
+  eq(P.suggest(all, 'qq'), []);
+  eq(names(P.suggest([who('irongang', 'Iron Paw', { following: true }), who('pangram')], 'pa')), ['pangram', 'irongang']);
+});
+
+test('people: the exact handle, then this conversation, used before, followed, seen often', () => {
+  const all = [who('sam_often'), who('sam_follow', '', { following: true }), who('sam_used'), who('sam_here'), who('sam')];
+  eq(names(P.suggest(all, 'sam', { here: ['SAM_here'], recent: ['sam_used'], seen: new Map([['sam_often', 9]]) })), ['sam', 'sam_here', 'sam_used', 'sam_follow', 'sam_often']);
+});
+
+test('people: leaves the reader out and keeps to the most', () => {
+  const all = Array.from({ length: 20 }, (_, i) => who('a' + i)).concat(who('Me'));
+  eq(P.suggest(all, '', { me: 'me' }).length, 6);
+  eq(P.suggest([who('Me')], 'm', { me: '@me'.slice(1) }), []);
+});
+
+test('people: the handles in a post', () => {
+  eq(P.handlesIn('hi @Bob and (@amy) @bob mail a@b.co x.com/@no'), ['Bob', 'amy']);
+  eq(P.handlesIn(''), []);
+});

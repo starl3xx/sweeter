@@ -825,6 +825,19 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cmp-dr-n{font-variant-numeric:tabular-nums}
 .cmp-dl{position:absolute;z-index:6;left:8px;top:40px;width:min(320px,calc(100% - 16px));max-height:min(340px,calc(100% - 52px));overflow:auto;background:var(--sheet);color:var(--t1);border-radius:10px;box-shadow:0 12px 32px var(--shadow),0 0 0 1px var(--div);padding:6px}
 .cmp-dl[hidden]{display:none}
+/* @handle suggestions (atUpdate), under the @ being typed. */
+.cmp-at{position:absolute;z-index:7;width:min(300px,calc(100% - 16px));box-sizing:border-box;overflow:auto;background:var(--sheet);color:var(--t1);border-radius:10px;box-shadow:0 12px 32px var(--shadow),0 0 0 1px var(--div);padding:5px;text-align:left}
+.cmp-at[hidden]{display:none}
+.at-row{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:7px;cursor:pointer}
+.at-row[aria-selected="true"]{background:var(--sel)}
+.at-av{flex:0 0 auto;position:relative;width:28px;height:28px;border-radius:50%;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;overflow:hidden}
+.at-av.sq{border-radius:6px}
+.at-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.at-t{flex:1 1 auto;min-width:0;line-height:1.25}
+.at-n{display:flex;align-items:center;gap:3px;font-size:13px;font-weight:600}
+.at-n>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.at-h{font-size:12px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.at-f{flex:0 0 auto;font-size:11px;color:var(--t2)}
 .dl-row{display:flex;align-items:center;border-radius:7px}
 .dl-row:hover,.dl-row:focus-within{background:var(--sel)}
 .dl-open{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border:0;background:none;text-align:left;cursor:pointer;color:var(--t1);font:inherit}

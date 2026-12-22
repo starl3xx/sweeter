@@ -86,6 +86,7 @@
     { id: 'groups', text: 'Groups show a few columns at a time. Make one from a column’s … menu ▸ Groups, then switch with {⌃⌘1} to {⌃⌘9}. {⌃⌘0} shows every column.', act: ['Open Column Menu', 'colMenu'] },
     { id: 'customFilters', text: 'Make your own filters from words, link domains, and rules such as media, replies, or people you follow.', act: ['Open Filters', 'prefs:filters'] },
     { id: 'merge', text: 'Merge up to five columns into one: a column’s … menu ▸ Merge With.', act: ['Open Column Menu', 'colMenu'] },
+    { id: 'handles', text: 'Type {@} and a few letters in a post, and Sweeter suggests people from your columns. {↑} and {↓} choose, and {Return} or {Tab} picks.' },
     { id: 'quote', text: '{t} asks whether to repost or quote, and {⌥T} goes straight to a quote.' },
     { id: 'alerts', where: 'app', text: 'Get a banner, or a banner and a sound, for new posts in a column: its … menu ▸ Alerts.', act: ['Open Column Menu', 'colMenu'] },
     { id: 'seen', text: 'Seeing the same post in two columns? Settings ▸ General ▸ Seen elsewhere can dim or hide the second copy.', act: ['Open Settings', 'prefs:general'] },

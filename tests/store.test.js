@@ -407,3 +407,30 @@ test('a Following list Sweeter reads for itself stays out of the columns', () =>
   s.ingest(page(7, 'c3'));
   eq([g.pages, s.get('following:42').sorted.length, names(), s.followingOf('9').people.size], [3, 4, ['p1', 'p2', 'p4', 'p5', 'p6', 'p7', 'p8'], 0]);
 });
+
+test('a complete read of a Following list drops who isn’t followed any more; a part of one doesn’t', () => {
+  const s = createStore({});
+  const user = (n) => ({ __typename: 'User', rest_id: String(100 + n), core: { name: 'P' + n, screen_name: 'p' + n }, avatar: { image_url: '' } });
+  const page = (cursor, people, bottom) =>
+    s.ingest({ op: 'Following', vars: Object.assign({ userId: '42' }, cursor ? { cursor } : {}), body: { data: { user: { result: { timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries: people.map((n) => ({ entryId: 'user-' + n, sortIndex: String(900 - n), content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineUser', user_results: { result: user(n) } } } })).concat([{ entryId: 'cursor-bottom', sortIndex: '1', content: { entryType: 'TimelineTimelineCursor', cursorType: 'Bottom', value: bottom } }]) }] } } } } } } });
+  const now = () => [Array.from(s.followingOf('42').people.keys()).map((x) => +x.slice(1)).sort((a, b) => a - b), !!s.followingOf('42').whole];
+  page('', [1, 2], 'a1');
+  page('a1', [3, 4], 'a2');
+  eq(now(), [[1, 2, 3, 4], false], 'not all of it yet');
+  page('a2', [5], '0|9');
+  eq(now(), [[1, 2, 3, 4, 5], true]);
+  // Read again: 2 and 4 are gone, but only the end shows it.
+  page('', [1], 'b1');
+  page('b1', [3], 'b2');
+  eq(now()[0], [1, 2, 3, 4, 5]);
+  // The top alone, asked for again meanwhile, has someone new.
+  page('', [6, 1], 'c1');
+  page('b2', [5], '0|9');
+  eq(now(), [[1, 3, 5, 6], true]);
+  // A page of the newer read, after that end, is no end.
+  page('c1', [3], 'c2');
+  eq(now()[0], [1, 3, 5, 6]);
+  // The end of a read whose start is unknown only adds.
+  page('zz', [8], '0|9');
+  eq(now()[0], [1, 3, 5, 6, 8]);
+});

@@ -9849,12 +9849,13 @@
       // Nothing on X Pro's page leads to the list yet: look again later.
       if (r.reason === 'notfound') followsTryAt = Date.now() + 6e4;
       if (r.reason === 'notfound' || settings.atFollows === false) return;
-      // Up to X's last page, and no page missed (X counts a few it doesn't
-      // list, such as suspended accounts): this is the list. Anything less
-      // only adds to it.
-      const { people, end } = store.followingOf(pr && pr.id);
-      const all = r.ok && (people.size >= Sweeter.people.FOLLOWS_MAX || (end && !!pr && people.size >= (pr.followingCount || 0) * 0.9));
-      if (all) mine.list = new Map();
+      // From X's first page to its last, and none missed (X counts a few it
+      // doesn't list, such as suspended accounts): this is the list, and
+      // who isn't on it is followed no more. Anything less only adds to it,
+      // and so does a read of days ago, which X Pro shows again as it was.
+      const { people, whole } = store.followingOf(pr && pr.id);
+      const all = r.ok && !!whole && (people.size >= Sweeter.people.FOLLOWS_MAX || (!!pr && people.size >= (pr.followingCount || 0) * 0.9));
+      if (all && Date.now() - whole < 864e5) mine.list = new Map();
       for (const u of people.values()) followsSet(u, true);
       // A long list takes a few goes: the next goes on from here.
       const more = r.reason === 'closed' || (r.ok && r.capped && ++followsTries < 3);

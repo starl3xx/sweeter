@@ -351,7 +351,8 @@
     await listAway();
     return revealNow(id, mapping, hint);
   }
-  async function revealNow(id, mapping, hint) {
+  // `still` (optional): false ends the search, and the column goes back.
+  async function revealNow(id, mapping, hint, still) {
     const scope = scopeOf(mapping);
     if (scope === false) return null; // a delegated column: never press there
     const art = findArticle(id, scope);
@@ -365,7 +366,9 @@
         sc.scrollTop = start;
       };
       const step = Math.round(sc.clientHeight * 0.8);
+      const off = () => !!still && !still();
       const at = async (top) => {
+        if (off()) return null;
         sc.scrollTop = Math.max(0, Math.min(top, sc.scrollHeight - sc.clientHeight));
         await wait(90);
         return findArticle(id, scope);
@@ -374,18 +377,19 @@
       if (typeof hint === 'number' && isFinite(hint)) {
         const center = hint * sc.scrollHeight - sc.clientHeight / 2;
         found = await at(center);
-        for (let i = 1; !found && i <= 12; i++) {
+        for (let i = 1; !found && !off() && i <= 12; i++) {
           found = (await at(center + i * step)) || (await at(center - i * step));
         }
       }
       if (!found) {
         found = await at(0);
-        for (let i = 0; !found && i < 40 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2; i++) {
+        for (let i = 0; !found && !off() && i < 40 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2; i++) {
           found = await at(sc.scrollTop + step);
         }
       }
-      if (found) return { art: found, restore };
+      if (found) return { art: found, restore, top: start };
       restore();
+      if (off()) return null;
     }
     return null;
   }
@@ -1622,13 +1626,18 @@
     if (viewerHandle() !== h) return { ok: false, reason: 'notfound' };
     const way = (root) => Array.from(root.querySelectorAll('a[href]')).find((a) => hrefHandle(a) === h && wrapOf(a) && allowed(a) && !stackState(wrapOf(a)));
     let link = way(document);
+    let from = null; // where the column was, if it was searched
     for (const n of link ? [] : o.near || []) {
-      const r = o.still() ? await revealNow(n.id, n.mapping, n.hint) : null;
+      const r = o.still() ? await revealNow(n.id, n.mapping, n.hint, o.still) : null;
       link = r && way(r.art);
+      if (link && r.top != null) from = r;
       if (link) break;
       if (r) r.restore();
     }
-    if (!o.still()) return { ok: false, reason: 'closed' };
+    if (!o.still()) {
+      if (from) from.restore();
+      return { ok: false, reason: 'closed' };
+    }
     if (!link) return { ok: false, reason: 'notfound' };
     const id = wrapOf(link).getAttribute('data-rfd-draggable-id');
     const col = () => columnWrap(id);
@@ -1666,6 +1675,9 @@
       await popStack({ id }, true);
       await wait(150);
       if (stackState(col())) await popStack({ id }, true);
+      // X Pro may have drawn the column anew: its scroller of now.
+      const sc = from && col() && findScroller(col().querySelector('[data-testid="multi-column-layout-column-content"]') || col());
+      if (sc && !stackState(col())) sc.scrollTop = from.top;
     }
   }
 

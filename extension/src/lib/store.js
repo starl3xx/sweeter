@@ -658,6 +658,8 @@
       listName: (id) => listNames.get(id),
       // Who made the list, by handle, once X Pro has loaded it.
       listOwner: (id) => listOwners.get(id) || null,
+      // Every person whose profile X Pro has loaded.
+      people: () => Array.from(profiles.values()),
       // The id of a person X Pro has shown, by handle.
       userId: (handle) => {
         const pr = profiles.get(String(handle).toLowerCase());

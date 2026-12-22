@@ -1286,6 +1286,119 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         normalizeLooks()
         scheduleSync()
         fitSoon()
+        findPeople()
+    }
+
+    // MARK: @handle suggestions
+
+    private lazy var people: ComposePeoplePanel = {
+        let p = ComposePeoplePanel()
+        p.onPick = { [weak self] in self?.pickPerson($0) }
+        return p
+    }()
+    /// Each question to the page; only the last one's answer counts.
+    private var peopleRun = 0
+    /// The @ whose list Escape closed; it stays closed for that one.
+    private var peopleOff = -1
+
+    private func hidePeople() {
+        peopleRun += 1
+        if people.shown != nil { people.hide() }
+    }
+
+    /// Asks the page who matches the @handle at the caret.
+    private func findPeople(again: Bool = false) {
+        peopleRun += 1
+        let run = peopleRun
+        let caret = textView.selectedRange()
+        let text = textView.string as NSString
+        let from = max(0, caret.location - 16)
+        // An @ close enough before the caret, or there is nothing to ask.
+        let near = text.substring(with: NSRange(location: from, length: caret.location - from))
+        guard isOpen, !busy, !uploading, let deck, caret.length == 0, !textView.hasMarkedText(), near.contains("@") else {
+            peopleOff = -1
+            return hidePeople()
+        }
+        let asked = textView.string
+        deck.composeOp("people", ["text": asked, "caret": caret.location]) { [weak self] reply in
+            guard let self, self.peopleRun == run, self.isOpen, self.textView.string == asked, self.textView.selectedRange() == caret else { return }
+            guard let json = (reply as? String)?.data(using: .utf8), let list = try? JSONDecoder().decode(ComposePeople.self, from: json), !list.people.isEmpty,
+                  let window = self.window, window.firstResponder === self.textView, list.start >= 0, list.end <= (asked as NSString).length, list.start < list.end else {
+                self.peopleOff = -1
+                return self.hidePeople()
+            }
+            if self.peopleOff == list.start { return }
+            self.peopleOff = -1
+            let at = self.textView.firstRect(forCharacterRange: NSRange(location: list.start, length: 1), actualRange: nil)
+            self.inOwnColors { self.people.show(list, at: at, over: window) }
+            // Once more for pictures that were still loading.
+            if !again, list.people.contains(where: \.waits) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    guard let self, self.peopleRun == run, self.people.shown != nil else { return }
+                    self.findPeople(again: true)
+                }
+            }
+        }
+    }
+
+    private func pickPerson(_ p: ComposePeople.Person) {
+        guard let list = people.shown else { return }
+        hidePeople()
+        let text = textView.string as NSString
+        guard list.end <= text.length else { return }
+        // One space after it, unless something already follows.
+        let next = list.end < text.length ? text.substring(with: NSRange(location: list.end, length: 1)) : ""
+        let follows = !next.isEmpty && next.rangeOfCharacter(from: CharacterSet(charactersIn: ".,;:!?)]'’”").union(.whitespacesAndNewlines)) != nil
+        window?.makeFirstResponder(textView)
+        // One step to undo, apart from the typing around it.
+        textView.breakUndoCoalescing()
+        textView.insertText("@" + p.handle + (follows ? "" : " "), replacementRange: NSRange(location: list.start, length: list.end - list.start))
+        textView.breakUndoCoalescing()
+        deck?.composeOp("people", ["picked": p.handle]) { _ in }
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        // The caret moved: the list follows its handle, or closes.
+        if people.shown != nil { findPeople() }
+    }
+
+    func textDidEndEditing(_ notification: Notification) {
+        hidePeople()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        hidePeople()
+    }
+
+    /// The Mac's autocorrection leaves handles alone: a corrected one is
+    /// another account (it made “@zoe” “@Zoe”, and “@teh…” would be worse).
+    func textView(_ view: NSTextView, didCheckTextIn range: NSRange, types: NSTextCheckingTypes, options: [NSSpellChecker.OptionKey: Any], results: [NSTextCheckingResult], orthography: NSOrthography, wordCount: Int) -> [NSTextCheckingResult] {
+        guard view === textView, !results.isEmpty, let handle = Self.handle else { return results }
+        let text = view.string
+        let handles = handle.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map(\.range)
+        let kinds: NSTextCheckingResult.CheckingType = [.correction, .replacement, .spelling]
+        return results.filter { r in !kinds.contains(r.resultType) || !handles.contains { NSIntersectionRange($0, r.range).length > 0 } }
+    }
+    private static let handle = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_@])@[A-Za-z0-9_]{1,15}")
+
+    /// The keys the open list takes.
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard textView === self.textView, let list = people.shown else { return false }
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)):
+            people.step(1)
+        case #selector(NSResponder.moveUp(_:)):
+            people.step(-1)
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
+            guard let p = people.chosen else { return false }
+            pickPerson(p)
+        case #selector(NSResponder.cancelOperation(_:)):
+            peopleOff = list.start
+            hidePeople()
+        default:
+            return false
+        }
+        return true
     }
 
     // MARK: The window's height
@@ -1454,6 +1567,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     /// Post i into the text view, the media row and the poll.
     private func load(_ i: Int) {
+        hidePeople()
         at = max(0, min(thread.count - 1, i))
         let p = thread[at]
         setText(p.text)
@@ -2014,6 +2128,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     func windowWillClose(_ notification: Notification) {
+        hidePeople()
         endUpload()
         isOpen = false
         closingFromPage = false

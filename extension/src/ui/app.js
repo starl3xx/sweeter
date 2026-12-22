@@ -88,6 +88,7 @@
     articleReader: true, // an X Article opens in Sweeter’s reader (⌘-click: x.com)
     readerSize: 18, // the reader’s text size, in px (READER_SIZES)
     readerFont: 'sans', // the reader’s typeface (READER_FONTS)
+    atRecent: [], // people mentioned in posts written here, newest first, for @handle suggestions
     emojiRecent: [], // the emoji picker’s Frequently used, newest first (no skin tone)
     emojiTone: 0, // the emoji picker’s skin tone: 0 (none) to 5 (dark)
   };
@@ -706,6 +707,7 @@
       '<div class="cmp-grip" title="Drag for a taller text box. Double-click to reset." aria-hidden="true"></div>' +
       '</div>' +
       // The emoji picker sits beside the compose window, so the window never clips it.
+      '<div class="cmp-at" id="cmp-at" hidden role="listbox" aria-label="People"></div>' +
       '<div class="emo" hidden role="dialog" aria-label="Emoji">' +
       '<div class="emo-top"><input id="emo-q" type="text" placeholder="Search emoji" autocomplete="off" spellcheck="false" aria-label="Search emoji">' +
       '<button class="emo-tone" type="button" title="Skin tone" aria-label="Skin tone" aria-expanded="false"></button></div>' +
@@ -802,6 +804,7 @@
     const cmpDr = shadow.querySelector('.cmp-dr');
     const cmpDrN = shadow.querySelector('.cmp-dr-n');
     const cmpDl = shadow.querySelector('.cmp-dl');
+    const atEl = shadow.querySelector('.cmp-at');
     const cmpPost = shadow.querySelector('.cmp-post');
     const cmpBox = shadow.querySelector('.cmp');
     const cmpMedia = shadow.querySelector('.cmp-media');
@@ -7678,6 +7681,7 @@
       c.gif = p.gif || null;
       c.poll = p.poll && !(c.kind === 'quote' && i === 0) ? draftPoll(p.poll) : null;
       cmpText.removeAttribute('aria-invalid');
+      atClose();
       emoEl.hidden = true;
       closeGifs(false);
       renderMedia();
@@ -8707,6 +8711,7 @@
       cmpReply.value = draft.reply;
       syncWho();
       cmpReply.closest('.cmp-who').hidden = kind === 'reply' || kind === 'edit';
+      atClose();
       emoEl.hidden = true;
       closeGifs(false);
       closeDesc(false);
@@ -8849,6 +8854,8 @@
       let handled = false;
       if (e.key === 'Escape' && mediaDragCancel()) {
         handled = true;
+      } else if (t.id === 'cmp-text' && atKey(e)) {
+        handled = true;
       } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.id === 'cmp-text') {
         submitCompose();
         handled = true;
@@ -8891,6 +8898,7 @@
           for (const p of compose.thread || []) if (p.files !== compose.files) dropFiles(p.files);
         }
       }
+      atClose();
       emoEl.hidden = true;
       closeGifs(false);
       closeDesc(false);
@@ -8996,6 +9004,7 @@
       posting = false;
       if (r.ok) {
         const thread = r.ids && r.ids.length > 1;
+        atKeep(Sweeter.people.handlesIn((c.thread || []).map((p) => p.text).join('\n')).slice(0, 20));
         closeCompose(false);
         if (c.when) return toast('Scheduled for ' + Sweeter.text.whenLabel(c.when, Date.now()), 'schedule');
         if (c.kind === 'edit') return toast('Post updated', 'pencil');
@@ -9153,21 +9162,27 @@
     const macPics = new Map(); // url → data: URL ('' when it failed); null while loading
     let macCtxPic = '';
     let macCtxPicSent = null;
-    function macCtxAvatar(p) {
-      const url = p && p.author && p.author.avatar ? safeUrl(p.author.avatar.replace(/_(normal|mini|x96)\./, '_bigger.')) : '';
-      if (!url || url === '#') return (macCtxPic = '');
-      if (macPics.has(url)) return (macCtxPic = macPics.get(url) || '');
+    const macPicUrl = (avatar) => {
+      const url = avatar ? safeUrl(avatar.replace(/_(normal|mini|x96)\./, '_bigger.')) : '';
+      return url === '#' ? '' : url;
+    };
+    const macPicWaits = (avatar) => macPics.get(macPicUrl(avatar)) === null;
+    const macPicReady = new Map(); // url → who waits for it
+    // The picture, or '' while it loads (then tells `ready`) or when it can't.
+    function macPic(avatar, ready) {
+      const url = macPicUrl(avatar);
+      if (!url) return '';
+      if (macPics.get(url) != null) return macPics.get(url);
+      if (ready) macPicReady.set(url, ready);
+      if (macPics.has(url)) return '';
       macPics.set(url, null);
-      macCtxPic = '';
       const img = new Image();
       img.crossOrigin = 'anonymous';
       const done = (data) => {
         macPics.set(url, data);
-        const c = compose;
-        const now = c && c.id ? findPost(c.id, c.kind === 'edit') : null;
-        if (!now || !now.author || safeUrl(now.author.avatar.replace(/_(normal|mini|x96)\./, '_bigger.')) !== url) return;
-        macCtxPic = data;
-        if (macCmp && native && native.composeState) native.composeState(macState());
+        const tell = macPicReady.get(url);
+        macPicReady.delete(url);
+        if (tell) tell(data, url);
       };
       img.onload = () => {
         try {
@@ -9181,7 +9196,16 @@
       };
       img.onerror = () => done('');
       img.src = url;
-      return macCtxPic;
+      return '';
+    }
+    function macCtxAvatar(p) {
+      return (macCtxPic = macPic(p && p.author && p.author.avatar, (data, url) => {
+        const c = compose;
+        const now = c && c.id ? findPost(c.id, c.kind === 'edit') : null;
+        if (!now || !now.author || macPicUrl(now.author.avatar) !== url) return;
+        macCtxPic = data;
+        if (macCmp && native && native.composeState) native.composeState(macState());
+      }));
     }
     function macAvatar() {
       const url = viewer && viewer.avatar ? viewer.avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.') : '';
@@ -9453,6 +9477,7 @@
       if (op === 'file') return macFile(arg);
       // How X will lay the open post's photos out: their shapes in.
       if (op === 'row') return JSON.stringify(Sweeter.photoRow((Array.isArray(arg) ? arg : []).slice(0, 4).map((a) => Number(a) || null), 4));
+      if (op === 'people') return macPeople(arg);
       if (op === 'gifs') return macGifSearch(String((arg && arg.q) || '').trim());
       if (op === 'gifsClose') {
         macGifsClose();
@@ -9579,6 +9604,7 @@
     cmpReply.addEventListener('change', draftSoon);
 
     cmpText.addEventListener('input', updateCount);
+    atWire();
     // A pasted image arrives as a file; keep it out of the text.
     cmpText.addEventListener('paste', (e) => {
       const files = Array.from((e.clipboardData && e.clipboardData.files) || []);
@@ -9606,6 +9632,194 @@
       addFiles(cmpFile.files);
       cmpFile.value = '';
     });
+    // ---------- @handle suggestions ----------
+    // Typing @ in a post lists people Sweeter has seen (lib/people.js): in
+    // the post being answered and its conversation, mentioned before, then
+    // followed. Sweeter asks X for nothing, so someone it hasn't seen isn't
+    // listed; a handle typed in full posts as ever, and is remembered.
+    let at = null; // the open list: { start, end, q, list, sel }
+    let atOff = -1; // the @ whose list Esc closed
+    let atKnown = null; // knownPeople(), kept while a handle is typed
+    const AT_KEEP = 60;
+
+    function knownPeople() {
+      const all = new Map();
+      const seen = new Map();
+      // The fullest copy: one with a picture, and with who follows whom.
+      const add = (u, weak) => {
+        if (!u || !/^\w{1,15}$/.test(u.handle || '')) return;
+        const hl = u.handle.toLowerCase();
+        if (!weak) seen.set(hl, (seen.get(hl) || 0) + 1);
+        const old = all.get(hl);
+        if (!old || (!old.avatar && u.avatar) || (!weak && u.following && !old.following)) all.set(hl, u);
+      };
+      eachPost((p) => {
+        if (p.unavailable) return;
+        add(p.author);
+        add(p.repostedBy);
+        for (const u of p.tagged || []) add(u);
+      });
+      for (const s of store.all()) {
+        for (const b of s.sorted) {
+          if (b.kind === 'notification' && b.n) for (const u of b.n.users || []) add(u);
+          else if (b.kind === 'person') add(b.person);
+        }
+      }
+      for (const u of store.people()) add(u);
+      for (const u of settings.atRecent || []) add(u, true);
+      return { all: Array.from(all.values()), seen };
+    }
+    // The people in what this post answers, nearest first.
+    function atHere() {
+      const p = compose && compose.id ? findPost(compose.id) : null;
+      if (!p || p.unavailable) return [];
+      const out = [p.author.handle].concat(p.mentions || []);
+      const d = store.detail(p.conversationId || p.id) || store.detail(p.id);
+      for (const b of d ? d.blocks : []) for (const q of b.kind === 'post' ? [b.post] : b.kind === 'thread' ? b.posts : []) if (q && !q.unavailable) out.push(q.author.handle);
+      return Array.from(new Set(out.map((x) => x.toLowerCase())));
+    }
+    // What to list for the caret's place in this text; null for nothing.
+    function atFind(text, caret) {
+      const f = Sweeter.people.handleAt(text, caret);
+      if (!f) {
+        atKnown = null;
+        return null;
+      }
+      atKnown = atKnown || knownPeople();
+      f.list = Sweeter.people.suggest(atKnown.all, f.q, { here: atHere(), recent: (settings.atRecent || []).map((u) => u.handle), me: viewer && viewer.handle, seen: atKnown.seen });
+      // Nothing is chosen until a letter is typed: Return is still a new line.
+      f.sel = f.q ? 0 : -1;
+      return f.list.length ? f : null;
+    }
+    function atKeep(handles) {
+      const known = handles.length ? atKnown || knownPeople() : null;
+      for (const x of handles) {
+        const hl = x.toLowerCase();
+        const u = known.all.find((k) => k.handle.toLowerCase() === hl) || { handle: x, name: x };
+        const kept = { handle: u.handle, name: u.name || u.handle, avatar: u.avatar || '', badge: u.badge || null, square: !!u.square, following: !!u.following, followedBy: !!u.followedBy };
+        settings.atRecent = [kept].concat((settings.atRecent || []).filter((k) => k.handle.toLowerCase() !== hl)).slice(0, AT_KEEP);
+      }
+      if (handles.length) persist();
+    }
+    const atNote = (u) => (u.following ? 'Following' : u.followedBy ? 'Follows you' : '');
+
+    function atClose() {
+      if (!at && atEl.hidden) return;
+      at = null;
+      atEl.hidden = true;
+      atEl.innerHTML = '';
+      cmpText.removeAttribute('aria-activedescendant');
+      cmpText.removeAttribute('aria-controls');
+    }
+    function atUpdate() {
+      const a = cmpText.selectionStart;
+      const f = compose && !macCmp && a === cmpText.selectionEnd ? atFind(cmpText.value, a) : null;
+      if (!f || f.start !== atOff) atOff = -1;
+      if (!f || atOff >= 0) return atClose();
+      // The same person stays chosen while the list only narrows.
+      const was = at && at.start === f.start && at.q === f.q && at.sel >= 0 ? at.list[at.sel] : null;
+      if (was) f.sel = Math.max(f.sel, f.list.findIndex((u) => u.handle === was.handle));
+      at = f;
+      atEl.innerHTML = f.list
+        .map((u, i) => {
+          const src = u.avatar ? R.avatar(u.avatar, true) : '';
+          return '<div class="at-row" role="option" id="cmp-at-' + i + '" data-i="' + i + '"><span class="at-av' + (u.square ? ' sq' : '') + '">' + h(u.handle[0].toUpperCase()) + (src ? '<img src="' + h(src) + '" alt="">' : '') + '</span>' +
+            '<span class="at-t"><span class="at-n"><span>' + h(u.name || u.handle) + '</span>' + R.badges(u, { settings }) + '</span><span class="at-h">@' + h(u.handle) + '</span></span>' +
+            (atNote(u) ? '<span class="at-f">' + atNote(u) + '</span>' : '') + '</div>';
+        })
+        .join('');
+      // A picture that doesn't load leaves the letter.
+      for (const img of atEl.querySelectorAll('.at-av img')) img.addEventListener('error', () => img.remove());
+      atEl.hidden = false;
+      cmpText.setAttribute('aria-controls', 'cmp-at');
+      atChoose(f.sel);
+      atPlace();
+    }
+    function atChoose(i) {
+      at.sel = i;
+      Array.from(atEl.children).forEach((row, k) => row.setAttribute('aria-selected', String(k === i)));
+      const row = atEl.children[i];
+      if (row) {
+        row.scrollIntoView({ block: 'nearest' });
+        cmpText.setAttribute('aria-activedescendant', row.id);
+      } else cmpText.removeAttribute('aria-activedescendant');
+    }
+    // Under the @, or above it where there is more room.
+    function atPlace() {
+      if (!at) return;
+      atEl.style.maxHeight = '';
+      const b = cmpBack.getBoundingClientRect();
+      const r = cmpText.rectOf(at.start, at.start + 1);
+      const below = b.bottom - r.bottom - 12;
+      const above = r.top - b.top - 12;
+      const up = atEl.offsetHeight > below && above > below;
+      atEl.style.maxHeight = Math.max(48, up ? above : below) + 'px';
+      const hh = atEl.offsetHeight;
+      atEl.style.left = Math.round(Math.max(8, Math.min(b.width - atEl.offsetWidth - 8, r.left - b.left - 14))) + 'px';
+      atEl.style.top = Math.round(up ? r.top - b.top - hh - 4 : r.bottom - b.top + 4) + 'px';
+    }
+    function atPick(i) {
+      const f = at;
+      const u = f && f.list[i];
+      if (!u) return;
+      atClose();
+      // One space after it, unless something already follows.
+      const next = cmpText.value[f.end];
+      const text = '@' + u.handle + (next && /[\s.,;:!?)\]'’”]/.test(next) ? '' : ' ');
+      cmpText.setRangeText(text, f.start, f.end, 'end');
+      atKeep([u.handle]);
+      updateCount();
+    }
+    // Keys while the list is open. True when handled.
+    function atKey(e) {
+      if (!at || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return false;
+      const n = at.list.length;
+      if (e.key === 'ArrowDown' && !e.shiftKey) return atChoose((at.sel + 1) % n), true;
+      if (e.key === 'ArrowUp' && !e.shiftKey) return atChoose(at.sel <= 0 ? n - 1 : at.sel - 1), true;
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && at.sel >= 0) return atPick(at.sel), true;
+      if (e.key === 'Escape') {
+        atOff = at.start;
+        atClose();
+        return true;
+      }
+      return false;
+    }
+    function atWire() {
+      cmpText.addEventListener('input', (e) => {
+        if (!e.isComposing) atUpdate();
+      });
+      cmpText.addEventListener('compositionend', () => atUpdate());
+      // The caret moved: the list follows its handle, or closes.
+      const moved = () => at && atUpdate();
+      cmpText.addEventListener('keyup', (e) => /^(Arrow(Left|Right)|Home|End)$/.test(e.key) && moved());
+      cmpText.addEventListener('click', moved);
+      cmpText.addEventListener('scroll', atPlace, { passive: true });
+      cmpText.addEventListener('blur', atClose);
+      // A press keeps the caret in the text.
+      atEl.addEventListener('mousedown', (e) => e.preventDefault());
+      const rowOf = (e) => e.target.closest && e.target.closest('.at-row');
+      atEl.addEventListener('mousemove', (e) => {
+        const row = rowOf(e);
+        if (row && at && at.sel !== Number(row.dataset.i)) atChoose(Number(row.dataset.i));
+      });
+      atEl.addEventListener('click', (e) => {
+        const row = rowOf(e);
+        e.stopPropagation();
+        if (row) atPick(Number(row.dataset.i));
+      });
+    }
+    // The Mac window's list: { text, caret } in, the people out, or the
+    // handle picked there.
+    function macPeople(arg) {
+      if (arg && typeof arg.picked === 'string') {
+        if (/^\w{1,15}$/.test(arg.picked)) atKeep([arg.picked]);
+        return null;
+      }
+      const f = arg && typeof arg.text === 'string' ? atFind(arg.text, Number(arg.caret) || 0) : null;
+      if (!f) return '';
+      return JSON.stringify({ start: f.start, end: f.end, sel: f.sel, people: f.list.map((u) => ({ handle: u.handle, name: u.name || u.handle, note: atNote(u), badge: (settings.badges && u.badge) || '', square: !!u.square, picture: macPic(u.avatar), waits: macPicWaits(u.avatar) })) });
+    }
+
     // ---------- the emoji picker ----------
     // Every emoji (emoji.js: Unicode’s list, CLDR’s names and keywords), by
     // category or by search, Frequently used first, in the chosen skin tone.
@@ -13196,6 +13410,8 @@
             handled = true;
           } else if (e.key === 'Enter' && t.id === 'mute-in') {
             addMutes();
+            handled = true;
+          } else if (t.id === 'cmp-text' && atKey(e)) {
             handled = true;
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.id === 'cmp-text') {
             submitCompose();

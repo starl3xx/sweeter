@@ -33,6 +33,7 @@
         "src/lib/mutes.js",
         "src/lib/filters.js",
         "src/lib/decks.js",
+        "src/lib/people.js",
         "src/lib/store.js",
         "src/content/xpro.js",
         "src/ui/symbols.js",

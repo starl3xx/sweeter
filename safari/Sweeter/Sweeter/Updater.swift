@@ -29,7 +29,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "SweeterUpdaterStarted") {
             defaults.set(true, forKey: "SweeterUpdaterStarted")
-            let settings = NativeStorage().get(["settings"])["settings"] as? [String: Any] ?? [:]
+            let settings = NativeStorage.shared.get(["settings"])["settings"] as? [String: Any] ?? [:]
             if settings["updateCheck"] as? Bool == false { updater.automaticallyChecksForUpdates = false }
         }
         controller.startUpdater()

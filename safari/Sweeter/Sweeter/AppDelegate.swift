@@ -129,7 +129,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         statusItem = status
         refreshLoginState()
         // Settings ▸ General ▸ Menu bar (the page's menuBar setting).
-        let settings = NativeStorage().get(["settings"])["settings"] as? [String: Any] ?? [:]
+        let settings = NativeStorage.shared.get(["settings"])["settings"] as? [String: Any] ?? [:]
         setMenuBarVisible(settings["menuBar"] as? Bool != false)
     }
 
@@ -667,7 +667,7 @@ enum Telemetry {
 
     /// At launch, unless the saved settings turned it off.
     static func start() {
-        let settings = NativeStorage().get(["settings"])["settings"] as? [String: Any] ?? [:]
+        let settings = NativeStorage.shared.get(["settings"])["settings"] as? [String: Any] ?? [:]
         noteLook(settings)
         setEnabled(settings["telemetry"] as? Bool != false)
     }

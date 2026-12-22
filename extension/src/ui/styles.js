@@ -998,6 +998,10 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 /* A problem never looks like a success: the dark HUD, an amber sign. */
 .toast[data-kind="warn"]{background:rgba(28,28,30,.94);box-shadow:0 8px 26px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.14)}
 .toast[data-kind="warn"] svg{color:#FFB340}
+.toast.acts{pointer-events:auto;padding:6px 6px 6px 11px}
+.toast button{flex:none;border:0;border-radius:7px;padding:4px 10px;font:inherit;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.22);color:inherit;cursor:pointer}
+.toast button:hover{background:rgba(255,255,255,.32)}
+.toast button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .toast[hidden]{display:none}
 /* Undo toast and confirm bar: the toast rises above it when both show. */
 .utoast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100% - 32px);background:rgba(28,28,30,.93);color:#fff;border-radius:10px;padding:7px 7px 7px 14px;font-size:13px;z-index:7;box-shadow:0 10px 30px rgba(0,0,0,.3)}

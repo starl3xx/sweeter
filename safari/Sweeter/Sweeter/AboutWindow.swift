@@ -310,6 +310,10 @@ struct AboutView: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
             .padding(.top, 26)
+            Button("Acknowledgments") { NoticesWindowController.shared.show() }
+                .buttonStyle(.link)
+                .font(.footnote)
+                .padding(.top, 6)
         }
         .padding(.horizontal, 32)
         .padding(.top, 40)
@@ -324,5 +328,38 @@ struct AboutView: View {
             }
             .ignoresSafeArea()
         }
+    }
+}
+
+/// About ▸ Acknowledgments: the licenses of the work Sweeter includes
+/// (THIRD-PARTY-NOTICES.txt), which they ask to go with every copy.
+final class NoticesWindowController: NSWindowController {
+    static let shared = NoticesWindowController()
+
+    private init() {
+        let scroll = NSTextView.scrollableTextView()
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            text.textContainerInset = NSSize(width: 14, height: 14)
+            text.string = Bundle.main.url(forResource: "THIRD-PARTY-NOTICES", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "The licenses are at https://github.com/starl3xx/sweeter/blob/main/THIRD-PARTY-NOTICES.txt"
+            text.textColor = .textColor
+            text.setAccessibilityLabel("Acknowledgments")
+        }
+        // Wide enough that only Sparkle’s few longest lines wrap.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 520), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.contentView = scroll
+        window.title = "Acknowledgments"
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 420, height: 260)
+        window.center()
+        super.init(window: window)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func show() {
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
     }
 }

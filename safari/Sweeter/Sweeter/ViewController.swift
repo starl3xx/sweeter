@@ -32,7 +32,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     /// Sweeter’s scripts run in their own world, like a Safari content script.
     let world = WKContentWorld.world(name: "Sweeter")
-    let storage = NativeStorage()
+    let storage = NativeStorage.shared
     private var cover: LaunchCover?
     /// The web view's top: the window's top edge while Sweeter covers X Pro
     /// (its sidebar leaves the window buttons room), or below the title bar
@@ -200,6 +200,25 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             window.center()
         }
         window.setFrameAutosaveName("SweeterMain")
+        // Once the window is up: a sheet needs it on screen.
+        if let problem = storage.takeProblem() {
+            DispatchQueue.main.async { [weak self] in self?.tellUnreadableSettings(problem.file, saves: problem.saves) }
+        }
+    }
+
+    /// The settings file couldn't be read, so Sweeter started without it.
+    private func tellUnreadableSettings(_ file: URL, saves: Bool) {
+        guard let window = view.window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Sweeter couldn’t read its settings"
+        alert.informativeText = "Sweeter opened with its default settings, without your filters, mutes, and reading positions. Your X account and columns aren’t affected. "
+            + (saves ? "The old file is kept as “\(file.lastPathComponent)”." : "The old file is still in its place, so changes you make now won’t be saved.")
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Show in Finder")
+        alert.beginSheetModal(for: window) { answer in
+            if answer == .alertSecondButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+        }
     }
 
     /// X sees the same browser as Safari on this Mac.
@@ -1397,17 +1416,38 @@ enum LinkOpener {
 
 /// Sweeter’s settings, mutes and reading positions (browser.storage.local in
 /// the Safari extension), kept as one JSON file in the app’s container.
+///
+/// A file that is there but can't be read is never written over: it is
+/// renamed and kept, Sweeter starts with its defaults, and `setAside` says
+/// where it went. If it can't be renamed either, nothing is saved this time.
 final class NativeStorage {
+    static let shared = NativeStorage(folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Sweeter", isDirectory: true))
+
     private var data: [String: Any] = [:]
     private let url: URL
+    private var writable = true
+    /// The unreadable file under its new name, or where it still is.
+    private(set) var setAside: URL?
 
-    init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Sweeter", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        url = dir.appendingPathComponent("storage.json")
+    init(folder: URL) {
+        let files = FileManager.default
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        url = folder.appendingPathComponent("storage.json")
+        guard files.fileExists(atPath: url.path) else { return }
         if let d = try? Data(contentsOf: url), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
             data = o
+            return
         }
+        // A name of its own each time: an earlier kept file may be the good one.
+        let kept = folder.appendingPathComponent("storage-unreadable-\(Int(Date.now.timeIntervalSince1970 * 1000)).json")
+        do {
+            try files.moveItem(at: url, to: kept)
+            setAside = kept
+        } catch {
+            writable = false
+            setAside = url
+        }
+        Log.write("settings file unreadable: \(writable ? "kept as \(kept.lastPathComponent)" : "left in place, nothing is saved")")
     }
 
     func get(_ keys: [String]) -> [String: Any] {
@@ -1419,9 +1459,17 @@ final class NativeStorage {
     func set(json: String) {
         guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         for (k, v) in o { data[k] = v }
+        guard writable else { return }
         if let out = try? JSONSerialization.data(withJSONObject: data) {
             try? out.write(to: url, options: .atomic)
         }
+    }
+
+    /// What to tell the person, once.
+    func takeProblem() -> (file: URL, saves: Bool)? {
+        guard let file = setAside else { return nil }
+        setAside = nil
+        return (file, writable)
     }
 }
 

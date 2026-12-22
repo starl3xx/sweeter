@@ -114,7 +114,7 @@
     { id: 'views', text: 'Duplicate as View, in a column’s … menu, shows the same timeline twice, each copy with its own filters.', act: ['Open Column Menu', 'colMenu'] },
     { id: 'moveKeys', text: '{]} and {[} move between columns, and {Space} pages down.' },
     { id: 'theme', text: 'Try the Sweeter, Catppuccin, Nord, or Dracula theme, each in light and dark: Settings ▸ General ▸ Theme.', act: ['Open Settings', 'prefs:general'] },
-    { id: 'secondAccount', where: 'app', text: 'Have a second X account with X Pro? File ▸ Accounts opens it in a window of its own.' },
+    { id: 'secondAccount', where: 'app', text: 'Have a second X account with X Pro? File ▸ Accounts opens it in a window of its own. {⌃⌘A}, or its picture in the sidebar, switches between the two.' },
     { id: 'clearAll', text: '{⌥⌘K} clears every column in Sweeter. X Pro keeps its posts.' },
     { id: 'login', where: 'app', text: 'To start Sweeter when you log in, choose Sweeter ▸ Open at Login.' },
     { id: 'moveColumn', text: 'Drag a column by its title, or its icon in the sidebar, to move it, or press {⌥⌘←} and {⌥⌘→}. X Pro keeps the new order on all your devices.' },

@@ -151,6 +151,11 @@ img{display:block}
 .app.native .tx a,.app.native .rtop a,.app.native .meta a,.app.native .atx a{cursor:pointer}
 .side{flex:0 0 76px;background:var(--side);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:4px;border-right:1px solid #000}
 .me{flex:none;border:0;padding:0;cursor:pointer;width:40px;height:40px;border-radius:50%;background:#555 center/cover no-repeat;margin-bottom:10px;box-shadow:0 0 0 2px rgba(255,255,255,.15);display:grid;place-items:center;color:#fff;font-weight:700}
+.me.other{position:relative;width:28px;height:28px;margin:-4px 0 10px;font-size:12px;opacity:.72;transition:opacity .15s ease-out,transform .15s ease-out}
+.me.other[hidden]{display:none}
+.me.other:hover,.me.other:focus-visible{opacity:1}
+.me.other:active{transform:scale(.94)}
+.me.other .num{position:absolute;right:-9px;top:-5px;font-size:10px;font-weight:700;color:var(--on-accent);background:var(--accent-solid);border-radius:8px;padding:0 4px;line-height:14px}
 .tab{position:relative;width:44px;height:38px;display:grid;place-items:center;background:none;border:0;border-radius:8px;color:var(--side-fg);cursor:pointer}
 .tab svg{width:22px;height:22px}
 .tab.on{color:var(--side-on);background:rgba(255,255,255,.08)}
@@ -1053,12 +1058,13 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .utoast button:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .utoast:not([hidden]) ~ .toast{bottom:68px}
 /* The Add Column sheet. */
-.nocols{flex:1 1 auto;display:grid;place-items:center;padding:24px;color:var(--t3);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px}
+.nocols{flex:1 1 auto;display:grid;place-items:center;padding:24px;color:var(--t2);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px}
 .nocols[hidden]{display:none}
 .nocols-in{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;max-width:320px}
 .nocols-in b{color:var(--t1);font-size:15px;font-weight:600}
 .nocols-b{display:flex;gap:8px;margin-top:10px}
 .nocols-b button{font:inherit;border:0;border-radius:7px;padding:6px 12px;background:var(--chip,rgba(127,127,127,.14));color:var(--t2);cursor:pointer}
+.nocols-b button[hidden]{display:none}
 .nocols-b button.done{background:var(--accent-solid);color:var(--on-accent)}
 .add-back{position:absolute;inset:0;background:rgba(0,0,0,.28);display:grid;place-items:center;z-index:5;padding:24px}
 .add-back[hidden]{display:none}

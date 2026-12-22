@@ -317,6 +317,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             dex: (a) => post({ type: 'dex', address: String(a || '') }),
             chain: (c, op, a) => post({ type: 'chain', chain: String(c || ''), op: String(op || ''), addresses: String(a || '') }),
             updates: (what, o) => post(Object.assign({ type: 'updates', do: String(what || '') }, o || {})),
+            accounts: (what, id) => post({ type: 'accounts', do: String(what || ''), id: String(id || '') }),
             dexLogo: (u) => post({ type: 'dexLogo', url: String(u || '') }),
             geckoLogo: (n, a) => post({ type: 'geckoLogo', network: String(n || ''), address: String(a || '') }),
             linkCard: (u) => post({ type: 'linkCard', url: String(u || '') }),
@@ -388,7 +389,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 let before = pageState["columns"] as? [String]
                 pageState = o
                 if account.isFirst { Telemetry.noteLook(o) }
-                Accounts.named(self, o["handle"] as? String ?? "")
+                Accounts.named(self, o["handle"] as? String ?? "", avatar: o["avatar"] as? String ?? "")
                 NotificationCenter.default.post(name: .sweeterState, object: nil)
                 // Shortcuts and Spotlight list the columns (Open Column).
                 if (o["columns"] as? [String]) != before, Accounts.front === self { SweeterShortcuts.updateAppShortcutParameters() }
@@ -483,6 +484,16 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             default: break
             }
             replyHandler(Updater.shared.state, nil)
+        // The accounts, for the sidebar and the palette: the page reads them,
+        // and asks for the other's window or for a second account.
+        case "accounts":
+            let id = body["id"] as? String ?? ""
+            switch body["do"] as? String {
+            case "show": Accounts.with(id: id)?.showWindow()
+            case "add": DispatchQueue.main.async { Accounts.add() }
+            default: break
+            }
+            replyHandler(Accounts.list(for: self), nil)
         // A token logo from DexScreener's image server, as a data: URL (X's
         // page allows no other image host). Only https on dexscreener.com,
         // images only, small.

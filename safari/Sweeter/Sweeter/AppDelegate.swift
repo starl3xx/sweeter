@@ -109,6 +109,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let account = note.userInfo?["account"] as? String ?? ""
         columnCounts[account] = note.userInfo?["columns"] as? [[String: Any]] ?? []
         noteCounts[account] = note.userInfo?["notifications"] as? Int ?? 0
+        Accounts.noted(account, noteCounts[account] ?? 0)
         let notes = noteCounts.values.reduce(0, +)
         // Only a change reaches the Dock and the menu bar.
         let label: String? = notes > 0 ? String(notes) : nil
@@ -217,6 +218,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         file.addItem(menuItem("New Post", "newPost", "n", [.command], "square.and.pencil"))
         file.addItem(.separator())
         file.addItem(accountsItem())
+        let other = NSMenuItem(title: Self.switchTitle, action: #selector(switchAccount), keyEquivalent: "a")
+        other.keyEquivalentModifierMask = [.control, .command]
+        other.target = self
+        other.image = NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: nil)
+        file.addItem(other)
         file.addItem(.separator())
         let close = NSMenuItem(title: "Close", action: #selector(closeFront(_:)), keyEquivalent: "w")
         close.target = self
@@ -432,6 +438,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         (sender.representedObject as? String).flatMap { Accounts.with(id: $0) }?.showWindow()
     }
 
+    private static let switchTitle = "Switch Account"
+    @objc private func switchAccount() { Accounts.switchOver() }
     @objc private func addAccount() { Accounts.add() }
     @objc private func removeAccount() { Accounts.remove() }
 
@@ -511,6 +519,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// Theme checkmarks follow what the page reports.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(checkForUpdates) { return Updater.shared.canCheck }
+        if item.action == #selector(switchAccount) {
+            item.title = Accounts.other.map { "Switch to " + $0.account.name } ?? Self.switchTitle
+            return Accounts.other != nil
+        }
         if item.action == #selector(toggleLogin) { item.state = SMAppService.mainApp.status == .enabled ? .on : .off }
         if item.tag == 1, let command = item.representedObject as? String {
             let skin = ViewController.shared?.pageState["skin"] as? String

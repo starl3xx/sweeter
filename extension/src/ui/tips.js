@@ -1,5 +1,5 @@
-// The welcome (first open) and the tip that shows when Sweeter opens. The
-// words and the rules for when they show live here, without a DOM, so node
+// The welcome (first open), the tip that shows when Sweeter opens, and the
+// card that asks for a star on GitHub. The words and the rules for when they show live here, without a DOM, so node
 // tests can reach them; app.js draws them.
 //
 // In a tip or a slide, {…} is a key (drawn as <kbd>). `where` limits an
@@ -161,12 +161,36 @@
     return settings.tips !== false && !!settings.welcomed && now - (settings.tipAt || 0) >= TIP_GAP;
   }
 
+  // The card that asks for a star on GitHub, by the rules T3 Code's uses:
+  // only of someone who keeps coming back (after five days with Sweeter),
+  // only once they pause, once a launch, and never again after an answer.
+  const STAR = {
+    title: 'Enjoying Sweeter?',
+    text: 'Give it a star on GitHub. It helps more people find it.',
+    url: 'https://github.com/starl3xx/sweeter',
+  };
+  const STAR_DAYS = 5;
+  const STAR_IDLE = 30e3; // ms without a key, click or scroll
+
+  const starDue = (settings) => !settings.starClosed && (settings.starDays || 0) > STAR_DAYS;
+
+  // Counts today as a day with Sweeter; true when that changed something to
+  // save. Days are the Mac's own, and the count stops once it is enough.
+  function countDay(settings, now) {
+    if (settings.starClosed || starDue(settings)) return false;
+    const day = new Date(now).toDateString();
+    if (settings.starDay === day) return false;
+    settings.starDay = day;
+    settings.starDays = (settings.starDays || 0) + 1;
+    return true;
+  }
+
   // Text with {keys} as HTML: everything escaped, each key a <kbd>.
   function markup(text) {
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     return String(text).split(/(\{[^{}]+\})/).map((part) => (/^\{[^{}]+\}$/.test(part) ? '<kbd>' + esc(part.slice(1, -1)) + '</kbd>' : esc(part))).join('');
   }
 
-  Sweeter.tips = { DEVELOPER, SLIDES, TIPS, TIP_GAP, slides, tipsFor, nextTip, welcomeState, tipDue, markup };
+  Sweeter.tips = { DEVELOPER, SLIDES, TIPS, TIP_GAP, slides, tipsFor, nextTip, welcomeState, tipDue, STAR, STAR_DAYS, STAR_IDLE, starDue, countDay, markup };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.tips;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

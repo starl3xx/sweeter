@@ -355,9 +355,10 @@ nonisolated enum ComposePicture {
         return draw(img, x: 0, w: w, tall: max(h, (w / shape).rounded(.up)), pad: edge(img) ?? CGColor(gray: dark ? 0 : 1, alpha: 1), png: png)
     }
 
-    static func pieces(_ data: Data, png: Bool, parts: [Part]) -> [Made]? {
+    static func pieces(_ data: Data, png: Bool, webp: Bool, parts: [Part]) -> [Made]? {
         guard let img = open(data) else { return nil }
         let w = Double(img.width)
+        let png = png || (webp && seeThrough(img))
         var made: [Made] = []
         for p in parts {
             let x = (p.x * w).rounded()
@@ -385,11 +386,35 @@ nonisolated enum ComposePicture {
         g.draw(img, in: CGRect(x: -x * s, y: ((Double(height) - high) / 2).rounded(), width: Double(img.width) * s, height: high))
         guard let out = g.makeImage() else { return nil }
         if png, let data = encode(out, .png, 1), data.count <= heaviest { return Made(data: data, png: true) }
+        // A JPEG has nothing to see through: that is white.
+        var flat = out
+        if alpha == .premultipliedLast {
+            g.setBlendMode(.destinationOver)
+            g.setFillColor(CGColor(gray: 1, alpha: 1))
+            g.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            flat = g.makeImage() ?? out
+        }
         for q in [0.92, 0.85, 0.75, 0.6] {
-            guard let data = encode(out, .jpeg, q) else { return nil }
+            guard let data = encode(flat, .jpeg, q) else { return nil }
             if data.count <= heaviest || q == 0.6 { return Made(data: data, png: false) }
         }
         return nil
+    }
+
+    private static func seeThrough(_ img: CGImage) -> Bool {
+        guard let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let g = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        g.draw(img, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+        guard let bytes = g.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return (0 ..< 4096).contains { bytes[$0 * 4 + 3] < 250 }
+    }
+
+    /// A piece's description: the photo's, with room for which part it is
+    /// (X counts UTF-16 units).
+    static func partAlt(_ alt: String, _ k: Int, of n: Int) -> String {
+        var cut = alt
+        while cut.utf16.count > 975 { cut.removeLast() }
+        return cut + " (part \(k) of \(n))"
     }
 
     private static func encode(_ img: CGImage, _ type: UTType, _ quality: Double) -> Data? {

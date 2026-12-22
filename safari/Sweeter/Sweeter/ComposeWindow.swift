@@ -402,9 +402,14 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var uploading = false
     /// The page is deciding on new media.
     private var adding = false
-    /// A photo is being fitted or split: Post waits for it.
+    /// A photo is being fitted or split: what sends or saves the photos, or
+    /// adds more, waits for it. A failed change stops what would send them.
     private var changing = false
-    private var afterChange: (() -> Void)?
+    private var afterChange: [(sends: Bool, then: () -> Void)] = []
+    private func waits(sends: Bool, _ then: @escaping () -> Void) -> Bool {
+        if changing { afterChange.append((sends, then)) }
+        return changing
+    }
     /// Each upload's run: a close or another draft ends the one under way.
     private var uploadRun = 0
     /// The page closed the window: it needs no word back.
@@ -1522,7 +1527,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     @objc private func post() {
         guard isOpen, !busy else { return }
-        if changing { return afterChange = { [weak self] in self?.post() } }
+        if waits(sends: true, { [weak self] in self?.post() }) { return }
         withMedia("post", draft())
     }
 
@@ -1626,6 +1631,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// New media, as far as X allows (the page decides: app.js mediaCheck).
     private func add(urls: [URL], png: Data?) {
         guard isOpen, !busy, !adding else { return NSSound.beep() }
+        if waits(sends: false, { [weak self] in self?.add(urls: urls, png: png) }) { return }
         var items = urls.compactMap { ComposeMedia(url: $0) }
         if let png { items.append(ComposeMedia(png: png)) }
         guard !items.isEmpty else { return }
@@ -1740,7 +1746,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         guard shape != nil || parts != nil else { return }
         // One fitted before, and cropped again in a new order: from the original.
         let source = m.from ?? m
-        let png = source.type == "image/png"
+        let png = source.type == "image/png", webp = source.type == "image/webp"
         let dark = window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let key = self.key
         changing = true
@@ -1749,24 +1755,33 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             let made = await Task.detached(priority: .userInitiated) { () -> [ComposePicture.Made]? in
                 guard let data else { return nil }
                 if let shape { return ComposePicture.fitted(data, png: png, shape: shape, dark: dark).map { [$0] } }
-                return ComposePicture.pieces(data, png: png, parts: parts ?? [])
+                return ComposePicture.pieces(data, png: png, webp: webp, parts: parts ?? [])
             }.value
             guard let self else { return }
             self.changing = false
             let after = self.afterChange
-            self.afterChange = nil
-            // Gone, or another post is open: nothing changes.
-            if self.isOpen, !self.busy, self.key == key, let at = self.media.firstIndex(where: { $0 === m }) {
-                guard let made else { return self.say("Sweeter couldn’t change this photo.") }
+            self.afterChange = []
+            // Another draft is open, or none.
+            guard self.isOpen, self.key == key else { return }
+            guard let made else {
+                self.say("Sweeter couldn’t change this photo." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
+                return after.forEach { if !$0.sends { $0.then() } }
+            }
+            // In its own post of the thread, which need not be the open one
+            // by now; unless it was removed.
+            self.stash()
+            if !self.busy, let post = self.thread.first(where: { $0.media.contains { $0 === m } }), let at = post.media.firstIndex(where: { $0 === m }) {
                 let new = made.enumerated().map { k, one in
                     let c = fit ? ComposeMedia(made: one, from: source, tag: "fit") : ComposeMedia(made: one, from: source, tag: "\(k + 1)of\(made.count)", piece: (k + 1, made.count))
-                    if !m.alt.isEmpty { c.alt = fit ? m.alt : m.alt.prefix(975) + " (part \(k + 1) of \(made.count))" }
+                    if !m.alt.isEmpty { c.alt = fit ? m.alt : ComposePicture.partAlt(m.alt, k + 1, of: made.count) }
                     return c
                 }
-                self.media.replaceSubrange(at ... at, with: new)
+                post.media.replaceSubrange(at ... at, with: new)
+                self.media = self.thread[self.at].media
+                self.rebuildRows()
                 self.mediaChanged()
             }
-            after?()
+            after.forEach { $0.then() }
         }
     }
 
@@ -1948,6 +1963,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func withBytes(_ then: @escaping () -> Void) {
         // A Save while the bytes go: after them, in turn.
         if uploading { return afterBytes.append(then) }
+        if waits(sends: false, { [weak self] in self?.withBytes(then) }) { return }
         let all = thread.flatMap(\.media)
         guard !all.isEmpty else { return then() }
         uploading = true
@@ -2182,7 +2198,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     @objc private func xpro(_ sender: NSMenuItem) {
         guard !busy, let tool = sender.representedObject as? String else { return }
-        if changing { return afterChange = { [weak self] in self?.xpro(sender) } }
+        if waits(sends: true, { [weak self] in self?.xpro(sender) }) { return }
         var d = draft()
         d["tool"] = tool
         withMedia("xpro", d)

@@ -7411,6 +7411,7 @@
     // ⌘S: the open post is kept now, and the window says so.
     function saveDraftNow() {
       if (!compose) return;
+      if (photoWork) return afterPhoto(false, saveDraftNow);
       keepDraft(compose);
       cmpStatus.textContent = 'Draft saved';
       saveToX(draftKey(compose));
@@ -7920,9 +7921,24 @@
     // Each makes new files here, on this Mac, and keeps the original with
     // them (f.__from) for Undo. After Post Preview for X.
     const STILL = ['image/jpeg', 'image/png', 'image/webp'];
+    const MOST = 4; // photos in a post
     const LONGEST = 4096; // px: X keeps no more of a photo
     const HEAVIEST = 5 * 1024 * 1024; // bytes, X's limit for a photo
-    let photoWork = null; // posting waits for it
+    // What would send or save the photos waits for it: true once it is done,
+    // false when the photo couldn't be changed.
+    let photoWork = null;
+    const PHOTO_FAIL = 'Sweeter couldn’t change this photo.';
+    // Does `then` once no photo is being changed, if the same post is still
+    // open; a failed change stops what would send it (`sends`).
+    function afterPhoto(sends, then) {
+      const c = compose;
+      if (!photoWork) return then();
+      photoWork.then((ok) => {
+        if (compose !== c || posting) return;
+        if (ok || !sends) then();
+        else toast(PHOTO_FAIL + ' Nothing was sent.', 'warn');
+      });
+    }
     const canFit = (f) => STILL.includes(f.type) && f.__made !== 'split';
     // Not a screenshot (one flat color along its edges): its lines of text
     // would be cut.
@@ -7941,6 +7957,13 @@
       } catch (e) {
         return '';
       }
+    }
+    function seeThrough(c) {
+      const s = document.createElement('canvas');
+      s.width = s.height = 64;
+      const g = s.getContext('2d', { willReadFrequently: true });
+      g.drawImage(c, 0, 0, 64, 64);
+      return g.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v < 250);
     }
     async function photoImage(f) {
       const img = new Image();
@@ -7969,7 +7992,13 @@
       const tall = part.h * s;
       g.drawImage(img, part.x, 0, part.w, part.h, 0, Math.round((c.height - tall) / 2), c.width, tall);
       const blob = (type, q) => new Promise((done, fail) => c.toBlob((b) => (b ? done(b) : fail(new Error('no image'))), type, q));
-      let out = f.type === 'image/png' ? await blob('image/png') : null;
+      // What shows through stays so, but for a JPEG, which is over white.
+      let out = f.type === 'image/png' || (f.type === 'image/webp' && seeThrough(c)) ? await blob('image/png') : null;
+      if (!out || out.size > HEAVIEST) {
+        g.globalCompositeOperation = 'destination-over';
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+      }
       for (const q of [0.92, 0.85, 0.75, 0.6]) if (!out || out.size > HEAVIEST) out = await blob('image/jpeg', q);
       const base = String(f.name || 'photo').replace(/\.\w+$/, '');
       const made = new File([out], base + '-' + tag + (out.type === 'image/png' ? '.png' : '.jpg'), { type: out.type });
@@ -7979,7 +8008,8 @@
       made.__measured = true;
       return made;
     }
-    // Photo f of the open post becomes what `make` returns.
+    // Photo f becomes what `make` returns, in its own post of the thread,
+    // which need not be the open one by then.
     function changePhoto(f, make) {
       const c = compose;
       if (!c || posting || photoWork || cmDrag || !f) return;
@@ -7987,19 +8017,31 @@
         let made = [];
         try {
           made = await make();
-          const i = compose === c && !posting ? c.files.indexOf(f) : -1;
-          // Gone, or another post is open: nothing changes.
-          if (i < 0) return dropFiles(made);
+          if (compose === c) stashPost();
+          const p = compose === c && !posting ? c.thread.find((x) => x.files && x.files.includes(f)) : null;
+          // Gone, or the window is closed: nothing changes.
+          if (!p) return dropFiles(made), true;
+          // Photos were added meanwhile.
+          if (p.files.length - 1 + made.length > MOST) {
+            dropFiles(made);
+            toast('A post can have up to four photos, so this one wasn’t split.', 'warn');
+            return true;
+          }
           if (f === descFile) closeDesc(false);
-          c.files = c.files.slice(0, i).concat(made, c.files.slice(i + 1));
+          const i = p.files.indexOf(f);
+          p.files = p.files.slice(0, i).concat(made, p.files.slice(i + 1));
           dropFiles([f]);
           f.__url = '';
+          if (p === c.thread[c.at]) c.files = p.files;
+          else renderThread();
           renderMedia();
           fitCompose();
           updateCount();
+          return true;
         } catch (e) {
           dropFiles(made);
-          toast('Sweeter couldn’t change this photo.', 'warn');
+          toast(PHOTO_FAIL, 'warn');
+          return false;
         } finally {
           photoWork = null;
         }
@@ -8007,7 +8049,7 @@
     }
     function fitPhoto(i) {
       const f = compose && compose.files[i];
-      const shape = f && canFit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), 4).fits[i];
+      const shape = f && canFit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).fits[i];
       if (!shape) return;
       // One fitted before, and cropped again in a new order: from the original.
       const from = f.__from || f;
@@ -8021,7 +8063,7 @@
     }
     function splitPhoto(i) {
       const f = compose && compose.files[i];
-      const parts = f && canSplit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), 4).splits[i];
+      const parts = f && canSplit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).splits[i];
       if (!parts) return;
       changePhoto(f, async () => {
         const img = await photoImage(f);
@@ -8031,7 +8073,7 @@
           const x = Math.round(parts[k].x * w);
           const pw = Math.min(Math.round(parts[k].w * w), w - x);
           const one = await photoFile(f, img, { x, w: pw, h }, pw, h, '', k + 1 + 'of' + parts.length);
-          const alt = f.__alt ? f.__alt.slice(0, 975) + ' (part ' + (k + 1) + ' of ' + parts.length + ')' : '';
+          const alt = f.__alt ? f.__alt.slice(0, 975).replace(/[\ud800-\udbff]$/, '') + ' (part ' + (k + 1) + ' of ' + parts.length + ')' : '';
           made.push(Object.assign(one, { __from: f, __made: 'split', __part: k + 1, __parts: parts.length, __alt: alt }));
         }
         return made;
@@ -8675,10 +8717,7 @@
       if (!compose || posting) return;
       const c = compose;
       // A photo being fitted or split: post what it becomes.
-      if (photoWork) {
-        await photoWork;
-        if (compose !== c || posting) return;
-      }
+      if (photoWork) return afterPhoto(true, submitCompose);
       // Every post as it is now, styles with their text: typing while X Pro
       // opens would move them against a text that is no longer the one sent.
       // Empty posts in a thread are left out, as X Pro leaves them out.
@@ -10181,6 +10220,7 @@
           askClose();
           break;
         case 'cmp-save-keep': {
+          if (photoWork) return afterPhoto(false, () => run(cmd, el));
           const k = compose && draftKey(compose);
           closeCompose(true);
           saveToX(k);
@@ -10222,6 +10262,7 @@
         case 'cmp-xpro':
         case 'cmp-location':
         case 'cmp-grok': {
+          if (photoWork) return afterPhoto(true, () => run(cmd, el));
           const c = compose;
           if (c) stashPost();
           // The thread's filled posts (or the one post, even empty), each

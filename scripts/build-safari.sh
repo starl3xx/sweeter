@@ -29,7 +29,9 @@ node "$ROOT/tests/run.js"
 if [ -n "${SWEETER_TEAM:-}" ]; then
   SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$SWEETER_TEAM" PROVISIONING_PROFILE_SPECIFIER="")
 else
-  SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="")
+  # Ad hoc, macOS lets the app load Sparkle.framework only with library
+  # validation off (scripts/release.sh).
+  SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION=YES)
 fi
 xcodebuild -project "$PROJ" -scheme Sweeter -configuration Release MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
   -destination 'platform=macOS' -derivedDataPath "$DD" "${SIGN[@]}" \

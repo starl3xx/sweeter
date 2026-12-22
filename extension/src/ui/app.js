@@ -36,6 +36,7 @@
     tokenLookup: true, // a click on a contract address shows DexScreener's numbers
     tickerPrices: true, // ticker cards on screen show DexScreener's price
     updateCheck: true, // look for a newer release on GitHub once a day
+    updateInstall: false, // Mac app: and install it when Sweeter quits (Sparkle keeps this one: showUpdates)
     tips: true, // a tip when Sweeter opens (at most every few hours: tips.js)
     telemetry: true, // Mac app: anonymous usage counts through TelemetryDeck
     menuBar: true, // Mac app: the bird in the menu bar
@@ -408,7 +409,8 @@
       // one option is what '' means.
       { k: 'browser', key: 'linkBrowser', label: 'Open links in', opts: [['', 'Default browser']], app: true },
       { k: 'browser', key: 'xLinkBrowser', label: 'Open X links in', opts: [['', 'Same as other links']], note: 'Links to x.com and twitter.com, such as a post opened on x.com.', app: true },
-      { k: 'check', key: 'updateCheck', label: 'Updates', text: 'Check for updates once a day', btn: ['Check Now', 'check-updates'], note: 'Asks GitHub for the latest release. Nothing is downloaded until you choose Download.', lbl: true },
+      { k: 'check', key: 'updateCheck', label: 'Updates', text: 'Check for updates once a day', btn: ['Check Now', 'check-updates'], note: 'Asks GitHub for the latest release.', lbl: true },
+      { k: 'check', key: 'updateInstall', text: 'Install updates automatically', note: 'Downloads a new version when a check finds one, and installs it when you quit Sweeter. Off: Sweeter asks first.', app: true },
       { k: 'check', key: 'tips', label: 'Tips', text: 'Show a tip when Sweeter opens', btn: ['Show One Now', 'tip-show'], lbl: true },
       { k: 'check', key: 'telemetry', label: 'Usage data', text: 'Send anonymous usage counts', note: 'Anonymous counts, through TelemetryDeck, of opens, the welcome and its Follow button, tips turned off, and the warnings Sweeter shows (without names or links), with the Sweeter version, the theme and appearance you use, and facts about the Mac such as its macOS version, model, and language. Never anything from X.', lbl: true, app: true },
       { k: 'check', key: 'badges', label: 'Checkmarks', text: 'Show verified checkmarks and organization badges' },
@@ -5473,9 +5475,11 @@
       app.focus({ preventScroll: true });
     }
     // ---------- updates ----------
-    // Until the builds are notarized, Sweeter can't replace itself: it
-    // looks for a newer release on GitHub (once a day, or when asked) and
-    // offers the download. Nothing is downloaded until the reader chooses.
+    // The Mac app updates itself, through Sparkle (Updater.swift): it checks,
+    // shows its own windows and keeps the two settings; here are only the
+    // settings' boxes and the sidebar's button. An extension can't replace
+    // its app: in Safari, Sweeter looks for a newer release on GitHub (once
+    // a day, or when asked) and offers the download.
     const isNewer = (a, b) => {
       const pa = String(a).replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
       const pb = String(b).replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
@@ -5487,8 +5491,25 @@
     // scroll in their box (a fixed cut once split a line in half); release
     // notes lead with a short summary, so the window shows that.
     const releaseNotes = (rel) => String(rel.notes || '').split('\n### ')[0].replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+    // The Mac app's answer: { checks, installs, latest }; no `latest` before
+    // this launch's first check.
+    function showUpdates(u) {
+      if (!u) return;
+      const was = [settings.updateCheck, settings.updateInstall, settings.updateLatest || ''].join();
+      settings.updateCheck = u.checks !== false;
+      settings.updateInstall = !!u.installs;
+      if (typeof u.latest === 'string') {
+        if (u.latest) settings.updateLatest = u.latest;
+        else delete settings.updateLatest;
+      }
+      if ([settings.updateCheck, settings.updateInstall, settings.updateLatest || ''].join() === was) return;
+      persist();
+      paintUpdate();
+    }
+    const askUpdates = (what, o) => Promise.resolve(native.updates(what, o)).then(showUpdates, () => {});
     async function checkUpdates(manual) {
-      const get = native && native.latestRelease ? native.latestRelease : opts.latestRelease;
+      if (native && native.updates) return void askUpdates(manual ? 'check' : '');
+      const get = opts.latestRelease;
       if (!get) return manual && toast('Updates can’t be checked from here.', 'info');
       let rel = null;
       try {
@@ -5513,20 +5534,6 @@
       // An automatic check offers each version once (Not Now).
       if (!manual && settings.updateSkip === latest) return;
       upRel = Object.assign({}, rel, { latest });
-      const a = macAlert({ title: 'Sweeter ' + latest + ' is available', text: 'You have ' + version + '. Download it, unzip it, and drag Sweeter to Applications, replacing this one.', notes: releaseNotes(rel), buttons: ['Download', 'Release Notes', 'Not Now'] });
-      if (a) {
-        const u = upRel;
-        a.then((r) => {
-          app.focus({ preventScroll: true });
-          if (r.button === 0) openUrl(u.zip || u.page);
-          else if (r.button === 1) openUrl(u.page || 'https://github.com/starl3xx/sweeter/releases/latest');
-          else {
-            settings.updateSkip = u.latest;
-            persist();
-          }
-        });
-        return;
-      }
       upBack.querySelector('.nt-ic').innerHTML = icon('open');
       upBack.querySelector('.ask-t').textContent = 'Sweeter ' + latest + ' is available';
       upBack.querySelector('.nt-b').textContent = 'You have ' + version + '.';
@@ -5563,6 +5570,7 @@
     }
     paintUpdate();
     function autoCheckUpdates() {
+      if (native && native.updates) return void checkUpdates(false);
       if (settings.updateCheck === false || Date.now() - (settings.updateCheckedAt || 0) < 864e5) return;
       // One sheet at a time: the welcome goes first.
       if (!wcBack.hidden) return void setTimeout(autoCheckUpdates, 20000);
@@ -11655,6 +11663,8 @@
       if (key === 'tips' && !val) signal('tipsOff');
       if (key === 'telemetry' && native && native.telemetry) native.telemetry(!!val);
       if (key === 'menuBar' && native && native.menuBar) native.menuBar(!!val);
+      if (key === 'updateCheck' && native && native.updates) askUpdates('set', { checks: !!val });
+      if (key === 'updateInstall' && native && native.updates) askUpdates('set', { installs: !!val });
       if (key === 'composeCards') queueCard();
       if (key === 'xDrafts') {
         remap(true);
@@ -12537,8 +12547,8 @@
             return arg ? openPrefsTab(arg) : openPrefs();
           case 'report':
             return openReport();
-          case 'checkUpdates':
-            return checkUpdates(true);
+          case 'updates':
+            return showUpdates(JSON.parse(arg));
           // About ▸ @starl3xx: the profile in front. What sits above it
           // closes (closeTop’s order; a draft is kept), and the welcome
           // steps aside and comes back, as for its own Follow.

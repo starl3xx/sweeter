@@ -285,8 +285,7 @@ struct AboutView: View {
                 .padding(.top, 10)
             HStack(spacing: 8) {
                 Button("Check for Updates…") {
-                    ViewController.shared?.showWindow()
-                    ViewController.shared?.command("checkUpdates")
+                    Updater.shared.check()
                 }
                 Button("Release Notes") {
                     NSWorkspace.shared.open(URL(string: "https://github.com/starl3xx/sweeter/releases")!)

@@ -107,34 +107,46 @@
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
 
-  // Images: “full” keeps each image’s own shape (nothing cropped),
+  // Images: “full” shows several in one row to swipe, as x.com does
+  // (lib/carousel.js), and one whole, in its own shape;
   // “cropped” is the classic grid, “small” is Tweetbot’s small square.
   // `wide`: a post with no text in “small” mode. A thumbnail beside an
   // empty text line says nothing, so the media shows at two-thirds width.
+  // X takes up to 20 photos and videos in a post (four until 2026-11-12).
+  // The row holds them all. The grid draws the first four, the last with
+  // “+N” for the rest (a click opens the viewer there, which holds them
+  // all), and all of them in an opened post.
+  const MEDIA_MAX = 4;
   function media(list, sensitive, ctx, handle, wide) {
     if (!list || !list.length) return '';
     const mode = ctx.settings.media;
     if (mode === 'none') return '';
-    const items = list.slice(0, 4);
+    const row = mode === 'full' && list.length > 1 ? Sweeter.carousel(list.map((m) => (m.w && m.h ? m.w / m.h : null)), ctx.settings.density === 'compact') : null;
+    const items = row || (ctx.focal && (mode !== 'small' || wide)) ? list : list.slice(0, MEDIA_MAX);
+    const rest = list.length - items.length;
+    const more = (i) => (rest && i === items.length - 1 ? '<span class="mmore" title="' + rest + ' more">+' + rest + '</span>' : '');
     const first = items[0];
     const obscure = sensitive && ctx.settings.obscureSensitive ? ' sensitive' : '';
     let cls;
     let box = '';
-    if (mode === 'full') cls = 'media full' + (items.length === 1 ? ' one' : '');
+    if (row) {
+      cls = 'media row';
+      box = ' style="padding-bottom:' + row.height + '" role="group" aria-label="' + items.length + ' photos and videos"';
+    } else if (mode === 'full') cls = 'media full one';
     else if (wide) {
-      cls = 'media wide n' + items.length;
+      cls = 'media wide n' + items.length + (items.length > MEDIA_MAX ? ' many' : '');
       if (items.length === 1 && first.w && first.h) box = ' style="--r:' + (first.w / first.h).toFixed(4) + '"';
     } else {
       const tall = items.length === 1 && first.w && first.h && first.h / first.w > 1.05;
-      cls = 'media n' + items.length + (tall ? ' tall' : '');
+      cls = 'media n' + items.length + (tall ? ' tall' : '') + (items.length > MEDIA_MAX ? ' many' : '');
     }
-    let out = '<div class="' + cls + obscure + '"' + box + '>';
+    let out = '<div class="' + cls + obscure + '"' + box + '>' + (row ? '<div class="mrow">' : '');
     for (let i = 0; i < items.length; i++) {
       const m = items[i];
-      const ratio = m.w && m.h ? m.w / m.h : 16 / 9;
+      const ratio = row ? row.shapes[i] : m.w && m.h ? m.w / m.h : 16 / 9;
       const shape = mode === 'full' ? ' style="--r:' + ratio.toFixed(4) + '"' : '';
       if (m.type === 'photo') {
-        out += '<div class="m"' + shape + ' data-i="' + i + '" data-photo="' + h(mediaUrl(m.url, 'orig')) + '"><img src="' + h(mediaUrl(m.url, mode === 'full' && items.length === 1 ? 'medium' : 'small')) + '" alt="' + h(m.alt || 'Image from @' + handle) + '" loading="lazy" decoding="async"></div>';
+        out += '<div class="m"' + shape + ' data-i="' + i + '" data-photo="' + h(mediaUrl(m.url, 'orig')) + '"><img src="' + h(mediaUrl(m.url, mode === 'full' && items.length === 1 ? 'medium' : 'small')) + '" alt="' + h(m.alt || 'Image from @' + handle) + '" loading="lazy" decoding="async">' + more(i) + '</div>';
         continue;
       }
       const gif = m.type === 'gif';
@@ -143,14 +155,17 @@
       if (auto && video !== '#' && !obscure) {
         out += '<div class="m"' + shape + ' data-i="' + i + '" data-auto="' + (gif ? 'gif' : 'video') + '" data-video="' + h(video) + '" data-gif="' + (gif ? '1' : '') + '">' +
           '<video muted playsinline loop preload="none" poster="' + h(mediaUrl(m.url, 'small')) + '" src="' + h(video) + '"></video>' +
-          (gif ? '<span class="gif">GIF</span>' : '<span class="dur">' + duration(m.durationMs) + '</span>') + '</div>';
+          (gif ? '<span class="gif">GIF</span>' : '<span class="dur">' + duration(m.durationMs) + '</span>') + more(i) + '</div>';
         continue;
       }
       out += '<div class="m"' + shape + ' data-i="' + i + '" data-video="' + h(video) + '" data-gif="' + (gif ? '1' : '') + '"><img src="' + h(mediaUrl(m.url, 'small')) + '" alt="' + h(m.alt || (gif ? 'GIF' : 'Video') + ' from @' + handle) + '" loading="lazy" decoding="async">' +
-        '<div class="play"><i>' + icon('play') + '</i></div>' + (gif ? '<span class="gif">GIF</span>' : m.durationMs ? '<span class="dur">' + duration(m.durationMs) + '</span>' : '') + '</div>';
+        '<div class="play"><i>' + icon('play') + '</i></div>' + (gif ? '<span class="gif">GIF</span>' : m.durationMs ? '<span class="dur">' + duration(m.durationMs) + '</span>' : '') + more(i) + '</div>';
     }
+    // The row's arrows, for a mouse (app.js stepRow): shown on hover, and
+    // only the way there is more to see (data-at).
+    if (row) return out + '</div>' + (row.scrolls ? ['prev', 'next'].map((d) => '<button type="button" class="mnav ' + d + '" data-mnav="' + d + '" tabindex="-1" aria-label="' + (d === 'prev' ? 'Previous' : 'Next') + ' photos">' + icon('chevron') + '</button>').join('') : '') + '</div>';
     // Small thumbnails show one image: say how many there are.
-    if (items.length > 1) out += '<span class="mcount" title="' + items.length + ' items">' + icon('photo') + items.length + '</span>';
+    if (items.length > 1) out += '<span class="mcount" title="' + list.length + ' items">' + icon('photo') + list.length + '</span>';
     return out + '</div>';
   }
 
@@ -223,11 +238,16 @@
   }
 
   // X Article: cover, “Article” label, title and a short preview, like X.
+  // With the cover's color known, the cover fades into a card of that color
+  // (.tone, styles.js), as on x.com; a compact card stays plain.
   function articleCard(a, ctx) {
     if (!a) return '';
     const compact = ctx.settings.cards === 'compact' || ctx.settings.cards === 'none';
-    return '<a class="card article' + (compact ? ' summary' : ctx.settings.cards === 'medium' ? ' medium' : '') + '" href="' + h(safeUrl(a.url)) + '" target="_blank" rel="noopener noreferrer">' +
-      (a.image && ctx.settings.cards !== 'none' ? '<img src="' + h(mediaUrl(a.image, compact ? 'small' : 'medium')) + '" alt="" loading="lazy" decoding="async">' : '') +
+    const pic = a.image && ctx.settings.cards !== 'none' ? '<img src="' + h(mediaUrl(a.image, compact ? 'small' : 'medium')) + '" alt="" loading="lazy" decoding="async">' : '';
+    const t = !compact && pic && a.tone;
+    return '<a class="card article' + (t ? ' tone' : '') + (compact ? ' summary' : ctx.settings.cards === 'medium' ? ' medium' : '') + '" href="' + h(safeUrl(a.url)) + '" target="_blank" rel="noopener noreferrer"' +
+      (t ? ' style="--tl:' + h(t.light.bg) + ';--tli:' + h(t.light.ink) + ';--td:' + h(t.dark.bg) + ';--tdi:' + h(t.dark.ink) + '"' : '') + '>' +
+      (t ? '<span class="cov">' + pic + '</span>' : pic) +
       '<div class="cb"><div class="cdom">' + icon('news') + 'Article</div><div class="ctt">' + h(a.title) + '</div>' +
       (a.preview ? '<div class="cpv">' + h(a.preview) + '</div>' : '') + '</div></a>';
   }
@@ -384,8 +404,14 @@
       '<button class="more" type="button" data-act="more-text">' + (open ? 'Show less' : 'Show more') + '</button>';
   }
 
+  // The engagement counts under a post (Settings ▸ General ▸ Engagement
+  // counts). Off, a column's posts keep their buttons without numbers, and
+  // an opened post (ctx.focal) still shows them, as on X.
+  function showsCounts(ctx) {
+    return !!(ctx.settings.counts || ctx.focal);
+  }
   function count(n, ctx) {
-    return ctx.settings.counts && n ? '<span class="cnt">' + compactCount(n) + '</span>' : '';
+    return showsCounts(ctx) && n ? '<span class="cnt">' + compactCount(n) + '</span>' : '';
   }
 
   // A post's action bar. In the default hover mode it is hidden until the
@@ -407,7 +433,7 @@
       (on('barReply') ? '<button type="button" data-act="reply"' + (noReply ? ' class="off" aria-disabled="true"' : '') + ' title="' + h(replyTitle) + '" aria-label="Reply" tabindex="-1">' + icon('reply') + count(p.counts.reply, ctx) + '</button>' : '') +
       (on('barRepost') ? '<button type="button" data-act="repost" class="' + (p.state.reposted ? 'on-rt' : '') + '" title="' + (p.state.reposted ? 'Undo repost or quote (t)' : 'Repost or quote (t)') + '" aria-label="' + (p.state.reposted ? 'Reposted. Undo repost or quote' : 'Repost or quote') + '" aria-pressed="' + !!p.state.reposted + '" tabindex="-1">' + icon(p.state.reposted ? 'repostOn' : 'repost') + count(p.counts.repost, ctx) + '</button>' : '') +
       (on('barLike') ? '<button type="button" data-act="like" class="' + (p.state.liked ? 'on-like' : '') + '" title="' + (p.state.liked ? 'Unlike (l)' : 'Like (l)') + '" aria-label="Like" aria-pressed="' + !!p.state.liked + '" tabindex="-1">' + icon(p.state.liked ? 'likeOn' : 'like') + count(p.counts.like, ctx) + '</button>' : '') +
-      (on('barViews') && s.counts && views ? '<span class="vw" title="' + h(views.toLocaleString('en-US')) + (views === 1 ? ' view' : ' views') + '">' + icon('chartbar') + count(views, ctx) + '</span>' : '') +
+      (on('barViews') && showsCounts(ctx) && views ? '<span class="vw" title="' + h(views.toLocaleString('en-US')) + (views === 1 ? ' view' : ' views') + '">' + icon('chartbar') + count(views, ctx) + '</span>' : '') +
       (on('barBookmark') ? '<button type="button" data-act="bookmark" class="' + (p.state.bookmarked ? 'on-bm' : '') + '" title="' + (p.state.bookmarked ? 'Remove bookmark (b)' : 'Bookmark (b)') + '" aria-label="Bookmark" aria-pressed="' + !!p.state.bookmarked + '" tabindex="-1">' + icon(p.state.bookmarked ? 'bookmarkOn' : 'bookmark') + '</button>' : '') +
       // X Pro's More and Share menus, read when pressed (app.js showPostXMenu).
       (on('barMore') ? '<button type="button" data-act="xmenu" title="More: X Pro’s menu for this post" aria-label="More" aria-haspopup="menu" tabindex="-1">' + icon('more') + '</button>' : '') +

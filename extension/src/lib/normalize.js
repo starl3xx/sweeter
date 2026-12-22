@@ -240,6 +240,8 @@
       h: cover ? cover.original_img_height : null,
       url: 'https://x.com/i/article/' + (a.rest_id || a.id),
     };
+    const tone = Sweeter.util.articleTone(cover && cover.color_info && cover.color_info.palette);
+    if (tone) out.tone = tone; // the card's color, from the cover's
     const body = articleBody(a);
     if (body) out.body = body;
     return out;

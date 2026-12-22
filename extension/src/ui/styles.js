@@ -50,6 +50,9 @@
     // A column’s own color: the light or the dark shade of it.
     light(' .col[data-tint]', '--ctint:var(--cl)'),
     dark(' .col[data-tint]', '--ctint:var(--cd)'),
+    // An article card in its cover's color (util.js articleTone).
+    light(' .card.tone', '--tone:var(--tl);--tink:var(--tli)'),
+    dark(' .card.tone', '--tone:var(--td);--tink:var(--tdi)'),
     light(' .ip[data-tint]', '--ipc:var(--cl)'),
     dark(' .ip[data-tint]', '--ipc:var(--cd)'),
     light(' .ipsw', '--sw:var(--cl)'),
@@ -329,12 +332,34 @@ img{display:block}
 .media .play svg{width:18px;height:18px;color:#fff;margin-left:3px}
 .media .dur{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;border-radius:4px;padding:1px 5px;font-variant-numeric:tabular-nums}
 .media .gif{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px}
-/* whole images: each thumbnail keeps its own shape, nothing is cropped */
-.media.full{display:flex;flex-wrap:wrap;gap:4px;height:auto;background:none;border-radius:0;overflow:visible}
+/* one image, whole, in its own shape */
+.media.full{display:flex;gap:4px;height:auto;background:none;border-radius:0;overflow:visible}
 .media.full .m{aspect-ratio:var(--r);height:calc(var(--fs) * 9.5);width:auto;max-width:100%;flex:0 0 auto;border-radius:6px;overflow:hidden;background:var(--sub)}
 .media.full.one .m{height:auto;width:min(100%, calc(var(--fs) * 24 * var(--r)))}
 .media.full img,.media.full video{object-fit:contain}
 .media.full.sensitive::after{border-radius:6px}
+/* several images: one row to swipe, as on x.com (lib/carousel.js sets its
+   height, a share of the text's width, and each photo's shape). It runs
+   under the post's own padding on both sides, so photos leave at the
+   column's edge rather than at the text's. */
+.cell{--px:12px;--cgap:10px}
+.app[data-density="compact"] .cell{--px:10px;--cgap:8px}
+.app .main .media.row{display:block;height:0;background:none;border-radius:0;overflow:visible;z-index:1}
+.mrow{--in:calc(var(--px) + var(--av) + var(--cgap));position:absolute;inset:0 calc(-1 * var(--px)) 0 calc(-1 * var(--in));padding:0 var(--px) 0 var(--in);display:flex;gap:4px;overflow:auto hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding:0 var(--px) 0 var(--in);scrollbar-width:none}
+.mrow::-webkit-scrollbar{display:none;width:0;height:0}
+.mrow > .m{flex:none;height:100%;aspect-ratio:var(--r);border-radius:6px;scroll-snap-align:start}
+.media.row.sensitive .mrow{overflow:hidden}
+.media.row.sensitive::after{border-radius:6px}
+.mnav{position:absolute;top:50%;z-index:1;width:28px;height:28px;margin-top:-14px;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .15s;cursor:pointer}
+.mnav svg{width:13px;height:13px}
+.mnav.prev{left:6px}.mnav.prev svg{transform:rotate(90deg)}
+.mnav.next{right:0}.mnav.next svg{transform:rotate(-90deg)}
+.media.row:is([data-at="mid"],[data-at="end"]):hover .mnav.prev,.media.row:not([data-at="end"],.sensitive):hover .mnav.next{opacity:1;pointer-events:auto}
+/* more than four, in an opened post: rows of two, an odd last one across
+   both (the count badge is the box's last child) */
+.media.many{height:auto;aspect-ratio:auto;grid-auto-rows:calc(var(--fs) * 7)}
+.media.many .m:nth-last-child(2):nth-child(odd){grid-column:span 2}
+.mmore{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.5);color:#fff;font-size:calc(var(--fs) * 1.5);font-weight:600;font-variant-numeric:tabular-nums}
 .media video{display:block;width:100%;height:100%;object-fit:cover;background:#000}
 .m[data-auto]{cursor:pointer}
 /* Small: the thumbnail gets its own column beside the text, so a short post
@@ -373,6 +398,19 @@ img{display:block}
 .card.article .cpv{margin-top:2px;color:var(--t3);font-size:.86em;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card.article img{aspect-ratio:2.5/1}
 .card.article.summary img{aspect-ratio:1}
+/* An article's cover fades into a card of the cover's own color, and the
+   label sits on the fade, as on x.com (measured there 2026-12-22: the fade
+   is the cover's lower 60%, the words start 12.4% of the width up). */
+.card.tone{background:var(--tone);color:var(--tink)}
+.card.tone .cov{position:relative;display:block;flex:0 0 auto}
+.card.tone .cov img{display:block;outline:none}
+.card.tone .cov::after{content:"";position:absolute;inset:40% 0 -1px;background:linear-gradient(to top in oklab,var(--tone) 30%,transparent);-webkit-mask-image:linear-gradient(to top,#000 50%,transparent);mask-image:linear-gradient(to top,#000 50%,transparent)}
+.card.tone .cb{position:relative;margin-top:-12.4%;padding:7px 11px 10px}
+.card.tone .cdom{color:color-mix(in srgb,var(--tink) 70%,transparent)}
+.card.tone .ctt{color:inherit;margin-top:3px;-webkit-line-clamp:3;text-wrap:balance}
+.card.tone:not(.medium) .ctt{font-size:1.2em}
+.card.tone .cpv{color:color-mix(in srgb,var(--tink) 75%,transparent);margin-top:4px}
+.app[data-contrast="high"] .card.tone :is(.cdom,.cpv){color:var(--tink)}
 .card .cim{position:relative;display:block;flex:0 0 auto}
 .card .cim img{display:block}
 .card.summary .cim{width:calc(var(--fs) * 5)}
@@ -479,7 +517,6 @@ img{display:block}
 .pop kbd{margin-left:auto;padding-left:18px;font:inherit;font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums}
 .pop .psep{height:1px;background:var(--div);margin:4px 6px}
 .pop button[disabled]{color:var(--t3);cursor:default}
-.app[data-counts="false"] .acts .cnt{display:none}
 
 /* activity */
 .act-ic{width:calc(var(--av));display:flex;justify-content:flex-end;padding-top:2px}

@@ -42,3 +42,98 @@ test('a person row: name, bio, followers, and how they relate to you', () => {
   ok(html.includes('<div class="tx">Maps.</div>'), 'bio');
   ok(html.includes('<b>12K</b> followers · Follows you · You follow them') || html.includes('<b>12.3K</b> followers · Follows you · You follow them'), 'stats');
 });
+
+test('engagement counts: on, every count shows; off, a column keeps the buttons and an opened post keeps the counts', () => {
+  const p = N.post(F.tweet({ text: 'counted' }), 0);
+  const on = ctx();
+  const off = ctx({ settings: Object.assign({}, on.settings, { counts: false }) });
+  const cnt = (html) => (html.match(/class="cnt"/g) || []).length;
+  eq(cnt(R.post(p, on)), 3, 'repost, like and views (no replies yet)');
+  const html = R.post(p, off);
+  eq(cnt(html), 0, 'no numbers in a column');
+  ok(!html.includes('class="vw"'), 'no view count');
+  for (const a of ['reply', 'repost', 'like', 'bookmark']) ok(html.includes('data-act="' + a + '"'), a + ' button stays');
+  const open = R.post(p, Object.assign({}, off, { focal: true }));
+  eq(cnt(open), 3, 'opened post');
+  ok(open.includes('class="fcounts"'), 'opened post, in words');
+});
+
+test('up to 20 photos and videos: a row holds them all, the grid shows four and +N', () => {
+  const tiles = (html) => (html.match(/class="m"/g) || []).length;
+  const of = (n) => N.post(F.tweet({ text: 'album', media: Array.from({ length: n }, (_, i) => F.media(i === 3 ? 'video' : 'photo')) }), 0);
+  const as = (media, extra) => ctx(Object.assign({ settings: Object.assign({}, ctx().settings, { media }) }, extra));
+  eq(of(20).media.length, 20, 'every item is kept');
+  const row = R.post(of(20), as('full'));
+  eq(tiles(row), 20, 'row');
+  ok(row.includes('class="media row" style="padding-bottom:calc(') && row.includes('aria-label="20 photos and videos"'), 'row markup');
+  ok(row.includes('data-mnav="next"') && !row.includes('mmore'), 'arrows, no +N');
+  ok(R.post(of(1), as('full')).includes('class="media full one"'), 'one photo stays whole');
+  const grid = R.post(of(20), as('cropped'));
+  eq(tiles(grid), 4, 'grid');
+  ok(/data-i="3"(?:(?!class="m").)*<span class="mmore" title="16 more">\+16<\/span>/.test(grid), '+16 on the fourth');
+  const open = R.post(of(20), as('cropped', { focal: true }));
+  eq(tiles(open), 20, 'grid, opened');
+  ok(!open.includes('mmore'), 'grid, opened: no +N');
+  ok(!R.post(of(4), as('cropped')).includes('mmore'), 'four fit');
+  ok(!R.post(of(4), as('cropped', { focal: true })).includes(' many'), 'four keep the usual grid');
+  ok(R.post(of(20), as('small')).includes('title="20 items"'), 'the small thumbnail counts them all');
+});
+
+test('the row is sized as x.com sizes it', () => {
+  const C = globalThis.Sweeter.carousel;
+  const at = (shapes, w) => { const c = C(shapes); return { h: c.k * w + c.px, w: c.shapes.map((s) => s * (c.k * w + c.px)) }; };
+  const near = (a, b, msg) => ok(Math.abs(a - b) <= 1.5, msg + ': ' + a.toFixed(1) + ' for ' + b);
+  // Measured on x.com, 2026-12-22, in a 516 px text column.
+  const wide = at(Array(20).fill(4 / 3), 516);
+  near(wide.h, 350.2, 'twenty 4:3, height');
+  near(wide.w[0], 412.4, 'twenty 4:3, held at 80%');
+  const mixed = at([3 / 4, 600 / 242, 4 / 3, 0.48], 516);
+  near(mixed.h, 350.2, 'mixed, height');
+  near(mixed.w[0], 262.2, 'mixed, a tall photo keeps its shape');
+  near(mixed.w[3], 168.1, 'mixed, the tallest');
+  // Two that fit share the width exactly, with the gap.
+  const two = at([1, 1], 516);
+  near(two.w[0] + two.w[1] + 4, 516, 'two squares');
+  // One of the two held at 80%: still no space left over, at any width.
+  for (const pair of [[2.37, 0.24], [0.24, 2.37]]) for (const w of [280, 351, 516]) {
+    const { w: [x, y] } = at(pair, w);
+    ok(!C(pair).scrolls && Math.abs(x + y + 4 - w) < 0.01, 'held pair at ' + w + ': ' + (x + y + 4).toFixed(2));
+  }
+  // Read off x.com's own script: a photo of unknown shape caps the height.
+  eq(C([0.29, null, 0.21]).height, 'calc(80% - 0px)', 'unknown among tall ones');
+  ok(!C([1, 1]).scrolls && C(Array(5).fill(1)).scrolls, 'scrolls only when it must');
+  eq(C([null, null]).shapes, [1, 1], 'unknown shapes count as square');
+});
+
+test('an article card takes its color from the cover, as x.com does', () => {
+  const U = globalThis.Sweeter.util;
+  const pal = (...list) => list.map(([percentage, red, green, blue]) => ({ percentage, rgb: { red, green, blue } }));
+  // Pairs read off x.com on 2026-12-22 (--article-tone, --article-tone-dark).
+  const live = (r, g, b) => { const t = U.articleTone(pal([60, r, g, b])); return [t.light.bg, t.dark.bg]; };
+  eq(live(242, 235, 222), ['rgb(242,235,222)', 'rgb(242,235,222)'], 'a light cover stays');
+  eq(live(5, 5, 5), ['rgb(5,5,5)', 'rgb(5,5,5)'], 'a black one too');
+  eq(live(55, 55, 55), ['rgb(55,55,55)', 'rgb(41,41,41)'], 'a dark gray goes darker in Dark');
+  // The most common color wins, wherever it is in the list.
+  eq(U.articleTone(pal([10, 255, 0, 0], [70, 250, 250, 250])).light, { bg: 'rgb(250,250,250)', ink: '#000' });
+  // Whatever the cover, the quietest words (70% ink) read at 4.5:1.
+  for (let r = 0; r <= 255; r += 51) for (let g = 0; g <= 255; g += 51) for (let b = 0; b <= 255; b += 51) {
+    const t = U.articleTone(pal([50, r, g, b]));
+    for (const x of [t.light, t.dark]) {
+      const bg = x.bg.match(/\d+/g).map(Number);
+      const ink = x.ink === '#fff' ? 255 : 0;
+      const c = U.contrast(bg, bg.map((v) => ink * 0.7 + v * 0.3));
+      ok(c >= 4.5, [r, g, b] + ' on ' + x.bg + ': ' + c.toFixed(2));
+    }
+  }
+  for (const bad of [undefined, null, [], [{}], [{ percentage: 1, rgb: { red: 'x' } }]]) eq(U.articleTone(bad), null);
+
+  const t = F.tweet({ text: 'read' });
+  const info = { original_img_url: 'https://pbs.twimg.com/media/c.jpg', original_img_width: 1200, original_img_height: 480, color_info: { palette: pal([57, 12, 15, 6]) } };
+  t.article = { article_results: { result: { rest_id: '2104', title: 'T', preview_text: 'P', cover_media: { media_info: info } } } };
+  const as = (cards) => R.post(N.post(t, 0), ctx({ settings: Object.assign({}, ctx().settings, { cards }) }));
+  ok(as('medium').includes('class="card article tone medium"') && as('medium').includes('--tl:rgb(12,15,6);--tli:#fff;'), 'medium');
+  ok(as('large').includes('class="card article tone"'), 'large');
+  ok(!as('compact').includes('tone') && !as('none').includes('tone'), 'compact and none stay plain');
+  delete info.color_info;
+  ok(!as('large').includes('tone') && as('large').includes('<img src='), 'no palette: the plain card');
+});

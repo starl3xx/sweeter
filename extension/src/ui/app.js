@@ -13,7 +13,7 @@
     skin: 'light', // the appearance: 'system' | 'light' | 'dark'
     fontSize: 14,
     names: 'both',
-    media: 'full', // whole images, nothing cropped
+    media: 'full', // one image whole, several in a row to swipe, as on x.com
     autoplayVideo: false,
     autoplayGifs: false, // looping GIFs redraw constantly; on in Settings ▸ Media
     cards: 'medium', // link previews at two-thirds width save vertical space
@@ -41,7 +41,7 @@
     menuBar: true, // Mac app: the bird in the menu bar
     dateFormat: 'relative',
     pinToTop: true,
-    counts: true,
+    counts: true, // engagement counts in columns (an opened post always has them)
     obscureSensitive: true,
     visible: true,
     colWidth: 345,
@@ -412,7 +412,7 @@
       { k: 'check', key: 'tips', label: 'Tips', text: 'Show a tip when Sweeter opens', btn: ['Show One Now', 'tip-show'], lbl: true },
       { k: 'check', key: 'telemetry', label: 'Usage data', text: 'Send anonymous usage counts', note: 'Anonymous counts, through TelemetryDeck, of opens, the welcome and its Follow button, tips turned off, and the warnings Sweeter shows (without names or links), with the Sweeter version, the theme and appearance you use, and facts about the Mac such as its macOS version, model, and language. Never anything from X.', lbl: true, app: true },
       { k: 'check', key: 'badges', label: 'Checkmarks', text: 'Show verified checkmarks and organization badges' },
-      { k: 'check', key: 'counts', label: 'Counts', text: 'Show reply, repost and like counts' },
+      { k: 'check', key: 'counts', label: 'Engagement counts', text: 'Show counts in columns', note: 'Replies, reposts, likes, and views under each post, and followers in a list of people. Off, the buttons stay, and a post you open still shows its counts.' },
       { k: 'check', key: 'pinToTop', label: 'Timeline', text: 'Pin timeline to top when at top', note: 'Clicking a column header also jumps to the newest post and keeps it pinned. For You never pins: X adds to it all the time.' },
       { k: 'check', key: 'pauseOnHover', label: '', text: 'Hold a pinned column still under the pointer', note: 'New posts wait above; the count shows how many.' },
       { k: 'select', key: 'dedupe', label: 'Seen elsewhere', opts: [['off', 'Show every post as usual'], ['dim', 'Dim posts you saw earlier in another column'], ['hide', 'Hide them']], note: 'A post counts as seen after a second on screen. Two copies on screen together are never dimmed.' },
@@ -421,14 +421,14 @@
       { k: 'check', key: 'barReply', label: 'Show', text: 'Reply' },
       { k: 'check', key: 'barRepost', label: '', text: 'Repost' },
       { k: 'check', key: 'barLike', label: '', text: 'Like' },
-      { k: 'check', key: 'barViews', label: '', text: 'Views', note: 'How many times X counted the post seen. Shown with the other counts.' },
+      { k: 'check', key: 'barViews', label: '', text: 'Views', note: 'How many times X counted the post seen. Needs Engagement counts on, except in a post you open.' },
       { k: 'check', key: 'barBookmark', label: '', text: 'Bookmark' },
       { k: 'check', key: 'barMore', label: '', text: 'More: X Pro’s menu for the post' },
       { k: 'check', key: 'barCopy', label: '', text: 'Copy link' },
       { k: 'check', key: 'barOpen', label: '', text: 'Open on x.com', note: 'In a narrow column, Open on x.com, then Copy link, then views step aside, only as many as the room needs: turning one off makes room for the others. The keys work either way: r, t, l, and b.' },
     ],
     media: [
-      { k: 'select', key: 'media', label: 'Images', opts: [['full', 'Full thumbnails'], ['cropped', 'Cropped grid'], ['small', 'Small'], ['none', 'None']], note: 'Full thumbnails keep each image’s own shape, so nothing is cropped.' },
+      { k: 'select', key: 'media', label: 'Images', opts: [['full', 'A row to swipe, like X'], ['cropped', 'Cropped grid'], ['small', 'Small'], ['none', 'None']], note: 'In the row, each photo keeps its own shape, up to 80% of the post’s width; the viewer shows it whole. A photo alone is never cropped.' },
       { k: 'check', key: 'autoplayVideo', label: 'Videos', text: 'Auto-play in the timeline, muted' },
       { k: 'check', key: 'autoplayGifs', label: 'GIFs', text: 'Auto-play and loop' },
       { k: 'check', key: 'obscureSensitive', label: 'Sensitive media', text: 'Obscure possibly sensitive media' },
@@ -487,7 +487,7 @@
   ];
   // What a layout holds: Sweeter’s own arrangement, never X Pro’s decks.
   const LAYOUT_KEYS = ['colDigest', 'colFilters', 'colWidths', 'colTitles', 'colIcons', 'colTints', 'colModes', 'colAlerts', 'colMedia', 'colGrid', 'views', 'merges', 'groups', 'group', 'fit', 'snap', 'density'];
-  const REBUILD = new Set(['barReply', 'barRepost', 'barLike', 'barViews', 'barBookmark', 'barMore', 'barCopy', 'barOpen', 'actions', 'tickerPrices', 'muteNotes', 'dedupe', 'repostLabel', 'longPosts', 'badges', 'dateFormat', 'counts', 'obscureSensitive', 'media', 'autoplayVideo', 'autoplayGifs', 'cards', 'quoteMedia']);
+  const REBUILD = new Set(['density', 'barReply', 'barRepost', 'barLike', 'barViews', 'barBookmark', 'barMore', 'barCopy', 'barOpen', 'actions', 'tickerPrices', 'muteNotes', 'dedupe', 'repostLabel', 'longPosts', 'badges', 'dateFormat', 'counts', 'obscureSensitive', 'media', 'autoplayVideo', 'autoplayGifs', 'cards', 'quoteMedia']);
   const REPLY_OPTIONS = ['Everyone', 'Accounts you follow', 'Accounts you follow and who they follow', 'Only accounts you mention', 'Verified accounts'];
   // The picker’s categories (emoji-test.txt’s groups), each with its symbol.
   const EMO_TABS = [['recent', 'clock', 'Frequently used'], ['Smileys & Emotion', 'emoji'], ['People & Body', 'people'], ['Animals & Nature', 'paw'], ['Food & Drink', 'fork'], ['Travel & Places', 'plane'], ['Activities', 'football'], ['Objects', 'bulb'], ['Symbols', 'hash'], ['Flags', 'flag']];
@@ -872,7 +872,6 @@
       app.dataset.density = settings.density;
       app.dataset.links = settings.links;
       app.dataset.actions = settings.actions;
-      app.dataset.counts = String(settings.counts);
       app.style.setProperty('--fs', settings.fontSize + 'px');
       app.style.setProperty('--colw', settings.colWidth + 'px');
       app.dataset.fit = settings.fit;
@@ -2206,6 +2205,49 @@
       }
     }
 
+    // ---------- a post's row of photos ----------
+    // Which way there is more (styles.js shows that arrow).
+    function markRow(row) {
+      const end = row.scrollWidth - row.clientWidth;
+      row.parentElement.dataset.at = row.scrollLeft <= 2 ? 'start' : row.scrollLeft >= end - 2 ? 'end' : 'mid';
+    }
+    function onRowScroll(e) {
+      if (e.target.classList && e.target.classList.contains('mrow')) markRow(e.target);
+    }
+    function stepRow(btn) {
+      const row = btn.parentElement.querySelector('.mrow');
+      const kids = Array.from(row.children);
+      const x = kids.map((k) => k.offsetLeft - kids[0].offsetLeft); // each photo's place in the row
+      const room = btn.parentElement.clientWidth;
+      const first = Math.max(0, x.findIndex((v) => v >= row.scrollLeft - 2));
+      let to;
+      if (btn.dataset.mnav === 'next') {
+        // The first photo the edge cuts, past the one in front.
+        to = kids.findIndex((k, i) => i > first && x[i] + k.offsetWidth > row.scrollLeft + room + 2);
+        if (to < 0) to = kids.length - 1;
+      } else {
+        // As far back as still shows the photo before the one in front.
+        to = Math.max(0, first - 1);
+        while (to > 0 && x[first] - x[to - 1] <= room) to--;
+      }
+      row.scrollTo({ left: x[to], behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+    }
+    // A post drawn again (X counted another like) keeps its row's place.
+    function rowsAt(el) {
+      const at = new Map();
+      for (const row of el.querySelectorAll('.mrow')) if (row.scrollLeft > 0) at.set(row.closest('.cell').dataset.id, row.scrollLeft);
+      return at;
+    }
+    function rowsTo(el, at) {
+      if (!at.size) return;
+      for (const row of el.querySelectorAll('.mrow')) {
+        const x = at.get(row.closest('.cell').dataset.id);
+        if (!x) continue;
+        row.scrollLeft = x;
+        markRow(row);
+      }
+    }
+
     function dropNode(node) {
       if (io) for (const v of node.querySelectorAll('video[data-obs]')) io.unobserve(v);
       if (seenIO && node.__seenObs) {
@@ -2323,8 +2365,10 @@
         if (!node || c.full || node.__b !== b || (posts && node.__n !== posts.length)) {
           const fresh = build(b, posts, ctx);
           if (node) {
+            const at = rowsAt(node);
             dropNode(node);
             node.replaceWith(fresh);
+            rowsTo(fresh, at);
           }
           node = fresh;
           c.nodes.set(b.key, node);
@@ -3003,10 +3047,16 @@
       for (const c of cols.values()) {
         c.full = true;
         renderColumn(c, false);
+        if (c.detail) renderDetail(c, false);
       }
       for (const rec of popouts.values()) {
         rec.full = true;
         drawPop(rec);
+      }
+      // Its list is compared by length alone, which a setting can leave as is.
+      if (prof) {
+        profList.dataset.sig = '';
+        renderProfile();
       }
     }
 
@@ -3590,7 +3640,9 @@
       }
       const keep = c.dscroll.scrollTop;
       const sel = d.selId;
+      const at = rowsAt(c.dlist);
       c.dlist.innerHTML = html;
+      rowsTo(c.dlist, at);
       watchTickers(c.dlist);
       c.dfoot.dataset.reason = d.failed || '';
       // An author's run of replies to themselves reads as one page.
@@ -4241,7 +4293,7 @@
     function renderReaderBar() {
       if (!rd) return;
       const p = findPost(rd.id) || rd.post;
-      rdFoot.innerHTML = '<div class="cell rd-cell" data-id="' + h(p.id) + '" data-url="' + h(safeUrl(p.url)) + '" data-vid="' + h(rd.key || '') + '">' + R.acts(p, { settings }) + '</div>';
+      rdFoot.innerHTML = '<div class="cell rd-cell" data-id="' + h(p.id) + '" data-url="' + h(safeUrl(p.url)) + '" data-vid="' + h(rd.key || '') + '">' + R.acts(p, { settings, focal: true }) + '</div>';
     }
 
     // Whether the page can draw a font: text in it measures differently
@@ -4410,7 +4462,9 @@
         : '';
       const l = profileList(p, pr);
       if (profList.dataset.sig !== p.tab + '|' + l.html.length + '|' + (pr ? pr.id : '')) {
+        const at = rowsAt(profList);
         profList.innerHTML = l.html;
+        rowsTo(profList, at);
         profList.dataset.sig = p.tab + '|' + l.html.length + '|' + (pr ? pr.id : '');
       }
       profFoot.textContent = l.foot;
@@ -4765,7 +4819,7 @@
         { separator: true },
         { id: 'width', title: 'Width', symbol: 'arrow.left.and.right', children: WIDTHS.map(([n, label]) => ({ id: 'w:' + n, title: label, checked: w === n })).concat([{ separator: true }, { id: 'w:0', title: 'Default Width', checked: !w }, { id: 'equal', title: 'Make All Columns Equal', checked: settings.fit === 'equal' && !Object.keys(settings.colWidths || {}).length }]) },
         { id: 'look', title: 'Icon & Color…', symbol: 'paintpalette' },
-        { id: 'media', title: 'Media', symbol: 'photo', children: [['', 'As in Settings'], ['full', 'Full Thumbnails'], ['cropped', 'Cropped Grid'], ['small', 'Small'], ['none', 'None']].map(([v, label]) => ({ id: 'm:' + v, title: label, checked: ((settings.colMedia || {})[c.vid] || '') === v })) },
+        { id: 'media', title: 'Media', symbol: 'photo', children: [['', 'As in Settings'], ['full', 'A Row, Like X'], ['cropped', 'Cropped Grid'], ['small', 'Small'], ['none', 'None']].map(([v, label]) => ({ id: 'm:' + v, title: label, checked: ((settings.colMedia || {})[c.vid] || '') === v })) },
         s && s.kind === 'notifications' ? { id: 'digest', title: 'Digest Likes and Reposts', symbol: 'square.stack.3d.up', checked: !!(settings.colDigest || {})[c.vid] } : null,
         s && s.kind !== 'notifications' && s.kind !== 'people' ? { id: 'grid', title: (settings.colGrid || {})[c.vid] ? 'Show as Posts' : 'Show as Media Grid', symbol: 'square.grid.3x3' } : null,
         { id: 'rename', title: 'Rename…', symbol: 'pencil' },
@@ -10126,8 +10180,11 @@
       }
     }
 
+    app.addEventListener('scroll', onRowScroll, { capture: true, passive: true });
     app.addEventListener('click', (e) => {
       const t = e.target;
+      const nav = t.closest('.mnav');
+      if (nav) return stepRow(nav);
       const cmd = t.closest('[data-cmd]');
       if (cmd) {
         run(cmd.dataset.cmd, cmd);
@@ -10830,6 +10887,7 @@
       add('equal', 'Make All Columns Equal', 'Sweeter', equalWidths);
       for (const [v, label] of [['fill', 'Fill the Window'], ['equal', 'Equal Widths'], ['fixed', 'Fixed Width'], ['fit2', 'Fit 2'], ['fit3', 'Fit 3'], ['fit4', 'Fit 4'], ['fit5', 'Fit 5']]) add('fit:' + v, 'Column Layout: ' + label + (settings.fit === v ? ' (on)' : ''), 'Sweeter', () => (v === 'equal' ? equalWidths() : setOne('fit', v)));
       add('snap', 'Snap Columns: ' + (settings.snap ? 'Off' : 'On'), 'Sweeter', () => setOne('snap', !settings.snap));
+      add('counts', 'Engagement Counts: ' + (settings.counts ? 'Off' : 'On'), 'Sweeter', () => setOne('counts', !settings.counts), { keywords: ['hide show likes reposts replies views numbers'] });
       add('density', 'Density: ' + (settings.density === 'compact' ? 'Comfortable' : 'Compact'), 'Sweeter', () => setOne('density', settings.density === 'compact' ? 'comfortable' : 'compact'));
       for (const [v, label] of [['system', 'Match System'], ['light', 'Light'], ['dark', 'Dark']]) add('skin:' + v, 'Appearance: ' + label + (settings.skin === v ? ' (on)' : ''), 'Sweeter', () => setOne('skin', v));
       for (const [v, label] of [['classic', 'Classic']].concat(Object.entries(Sweeter.PALETTES || {}).map(([id, p]) => [id, p.name]))) add('theme:' + v, 'Theme: ' + label + (settings.theme === v ? ' (on)' : ''), 'Sweeter', () => setOne('theme', v), { keywords: ['color theme'] });
@@ -10894,6 +10952,7 @@
       root.innerHTML = '<section class="col focus"><header class="ch"><span class="cic" hidden></span><span class="ct"></span><span class="cs"></span></header><div class="scroll"><div class="list"></div><div class="foot"></div></div></section>';
       const rec = { w, c, root, list: root.querySelector('.list'), scroll: root.querySelector('.scroll'), title: root.querySelector('.ct'), sub: root.querySelector('.cs'), cic: root.querySelector('.cic'), col: root.querySelector('.col') };
       popouts.set(c.vid, rec);
+      root.addEventListener('scroll', onRowScroll, { capture: true, passive: true });
       root.addEventListener('click', (e) => popClick(rec, e));
       root.addEventListener(
         'pointerover',
@@ -10916,7 +10975,7 @@
     }
     // The look follows the main window (skin, accent, size, density).
     function popLook(rec) {
-      for (const k of ['skin', 'palette', 'round', 'names', 'media', 'links', 'actions', 'counts', 'accent', 'contrast', 'black', 'density']) {
+      for (const k of ['skin', 'palette', 'round', 'names', 'media', 'links', 'actions', 'accent', 'contrast', 'black', 'density']) {
         if (app.dataset[k] != null) rec.root.dataset[k] = app.dataset[k];
         else delete rec.root.dataset[k];
       }
@@ -11005,7 +11064,11 @@
           fresh.__b = b;
           fresh.__n = n;
           if (peek) markPeek(fresh);
-          if (node) node.replaceWith(fresh);
+          if (node) {
+            const at = rowsAt(node);
+            node.replaceWith(fresh);
+            rowsTo(fresh, at);
+          }
           node = fresh;
           rec.nodes.set(b.key, node);
         }
@@ -11055,6 +11118,8 @@
     }
     function popClick(rec, e) {
       const t = e.target;
+      const nav = t.closest('.mnav');
+      if (nav) return stepRow(nav);
       const ref = rec.c.vid;
       const menu = rec.root.querySelector('.pop');
       const pc = t.closest('[data-pcmd]');

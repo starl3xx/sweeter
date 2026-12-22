@@ -3263,14 +3263,17 @@
       t.innerHTML = R.acts(p, { settings: c ? colSettings(c) : settings, now: Date.now(), viewer, expanded });
       box.replaceWith(t.content.firstElementChild);
     }
+    function overCell(cell, at) {
+      fillActs(cell);
+      // A smaller row (Image size) may hold every photo: no arrow then.
+      const row = at.closest('.media.row');
+      if (row) markRow(row.querySelector('.mrow'));
+    }
     app.addEventListener(
       'pointerover',
       (e) => {
         const cell = e.target.closest && e.target.closest('.cell[data-id]');
-        if (cell) fillActs(cell);
-        // A smaller row (Image size) may hold every photo: no arrow then.
-        const row = cell && e.target.closest('.media.row');
-        if (row) markRow(row.querySelector('.mrow'));
+        if (cell) overCell(cell, e.target);
       },
       { passive: true },
     );
@@ -11418,7 +11421,7 @@
         'pointerover',
         (e) => {
           const cell = e.target.closest && e.target.closest('.cell[data-id]');
-          if (cell) fillActs(cell);
+          if (cell) overCell(cell, e.target);
         },
         { passive: true },
       );
@@ -12101,6 +12104,7 @@
         places();
         // Which rows still have more to see.
         for (const el of app.querySelectorAll('.media.row[data-at]')) markRow(el.querySelector('.mrow'));
+        for (const rec of popouts.values()) if (!rec.w.closed) popLook(rec);
       }
       persist();
       if (REBUILD.has(key) || R.avatarSmall(settings) !== avBefore) rebuildAll();

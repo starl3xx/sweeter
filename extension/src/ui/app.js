@@ -971,8 +971,13 @@
       signal('problem', { id });
     }
     // `act` ({ label, title, run }) puts a button in it, and it stays longer:
-    // as long as the pointer or the keyboard is on it.
+    // as long as the pointer or the keyboard is busy on it. A page can go on
+    // seeing a pointer that left with a switch to another app (:hover holds
+    // there), so one that hasn't moved for a while doesn't count.
     let toastAct = null;
+    let toastUsed = 0;
+    const TOAST_HOLD = 6000;
+    for (const ev of ['pointermove', 'focusin', 'keydown']) toastEl.addEventListener(ev, () => (toastUsed = Date.now()));
     function toast(msg, kind, act) {
       const k = kind === 'warn' || kind === 'info' ? kind : 'ok';
       if (k === 'warn') {
@@ -989,7 +994,7 @@
     function toastFor(ms) {
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
-        if (toastAct && (toastEl.matches(':hover') || toastEl.contains(shadow.activeElement))) return toastFor(1500);
+        if (toastAct && Date.now() - toastUsed < TOAST_HOLD && (toastEl.matches(':hover') || toastEl.contains(shadow.activeElement))) return toastFor(1500);
         toastEl.hidden = true;
         toastAct = null;
       }, ms);

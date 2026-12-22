@@ -2998,13 +2998,14 @@
     // where X Pro has no place to add one, Sweeter offers only that.
     const NEW_WAIT = 12000; // ms before a page without a deck counts as new
     let noColsTimer = 0;
+    const onStageNow = () => mapping.filter((m) => !offStage(m.key)).length;
     function paintNoCols(n) {
       const none = !n && (store.decks.ready() || (Date.now() - bootStart > NEW_WAIT && !!xpro.viewerHandle()));
       nocolsEl.hidden = !none;
       clearTimeout(noColsTimer);
       if (n || (booting && !none)) return;
       // X Pro draws its deck after its data: what it offers may change.
-      noColsTimer = setTimeout(() => paintNoCols(mapping.filter((m) => !offStage(m.key)).length), 1500);
+      noColsTimer = setTimeout(() => paintNoCols(onStageNow()), 1500);
       if (!none) return;
       const add = xpro.canAdd();
       if (nocolsEl.dataset.add === String(add)) return;
@@ -3054,7 +3055,8 @@
         bar.style.setProperty('--p', Math.round(Math.min(1, loaded / total) * 100) + '%');
       }
       const waited = Date.now() - bootStart;
-      if (!total) paintNoCols(0);
+      // The deck can be known before X Pro draws its columns.
+      if (!total) paintNoCols(onStageNow());
       if ((total && loaded >= total) || (mapping.length && waited > 10000) || (!nocolsEl.hidden && waited > 1500)) finishBoot();
     }
 

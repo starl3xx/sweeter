@@ -402,6 +402,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var uploading = false
     /// The page is deciding on new media.
     private var adding = false
+    /// A photo is being fitted or split: Post waits for it.
+    private var changing = false
+    private var afterChange: (() -> Void)?
     /// Each upload's run: a close or another draft ends the one under way.
     private var uploadRun = 0
     /// The page closed the window: it needs no word back.
@@ -1519,6 +1522,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     @objc private func post() {
         guard isOpen, !busy else { return }
+        if changing { return afterChange = { [weak self] in self?.post() } }
         withMedia("post", draft())
     }
 
@@ -1668,6 +1672,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                     self?.sync()
                 }.show(from: anchor)
             }
+            tile.onChange = { [weak self, weak tile] fit in tile.map { self?.change($0, fit: fit) } }
+            tile.onUndo = { [weak self] in self?.undoChange(m) }
             tiles.append(tile)
         }
         if let gif {
@@ -1691,12 +1697,12 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     /// Asks the page how X lays these photos out (it has X's rule), and
-    /// places them so. One photo needs no asking.
+    /// places them so. One photo needs asking only if it may be a panorama.
     private func askRow() {
         placeMedia()
         fitSoon()
         let tiles = mediaRow.tiles
-        guard tiles.count > 1, !mediaRow.dragging else { return }
+        guard tiles.count > 1 || (tiles.first?.aspect ?? 0) > 2, !mediaRow.dragging else { return }
         let shapes: [Any] = tiles.map { $0.aspect.map { Double($0) as Any } ?? NSNull() }
         deck?.composeOp("row", shapes) { [weak self] reply in
             guard let self, !self.mediaRow.dragging, self.mediaRow.tiles.elementsEqual(tiles, by: ===),
@@ -1719,6 +1725,62 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func moveMedia(_ from: Int, _ to: Int) {
         guard !busy, gif == nil, media.indices.contains(from), media.indices.contains(to) else { return }
         media.insert(media.remove(at: from), at: to)
+        stash()
+        mediaByKey[key] = thread.flatMap(\.media)
+        rebuildMediaRow()
+        sync()
+    }
+
+    /// Fit or Split: the photo's new files take its place, and keep it for
+    /// Undo. The page said how (askRow); the bytes are here.
+    private func change(_ tile: ComposeMediaTile, fit: Bool) {
+        guard isOpen, !busy, !adding, !changing, let m = tile.media, let i = mediaRow.tiles.firstIndex(where: { $0 === tile }), let x = mediaRow.layoutOfX else { return }
+        let shape = fit && x.fits.indices.contains(i) ? x.fits[i] : nil
+        let parts = !fit && x.splits.indices.contains(i) ? x.splits[i] : nil
+        guard shape != nil || parts != nil else { return }
+        // One fitted before, and cropped again in a new order: from the original.
+        let source = m.from ?? m
+        let png = source.type == "image/png"
+        let dark = window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = self.key
+        changing = true
+        Task { [weak self] in
+            let data = try? source.bytes()
+            let made = await Task.detached(priority: .userInitiated) { () -> [ComposePicture.Made]? in
+                guard let data else { return nil }
+                if let shape { return ComposePicture.fitted(data, png: png, shape: shape, dark: dark).map { [$0] } }
+                return ComposePicture.pieces(data, png: png, parts: parts ?? [])
+            }.value
+            guard let self else { return }
+            self.changing = false
+            let after = self.afterChange
+            self.afterChange = nil
+            // Gone, or another post is open: nothing changes.
+            if self.isOpen, !self.busy, self.key == key, let at = self.media.firstIndex(where: { $0 === m }) {
+                guard let made else { return self.say("Sweeter couldn’t change this photo.") }
+                let new = made.enumerated().map { k, one in
+                    let c = fit ? ComposeMedia(made: one, from: source, tag: "fit") : ComposeMedia(made: one, from: source, tag: "\(k + 1)of\(made.count)", piece: (k + 1, made.count))
+                    if !m.alt.isEmpty { c.alt = fit ? m.alt : m.alt.prefix(975) + " (part \(k + 1) of \(made.count))" }
+                    return c
+                }
+                self.media.replaceSubrange(at ... at, with: new)
+                self.mediaChanged()
+            }
+            after?()
+        }
+    }
+
+    /// The original again, in place of the photo made from it, or of the
+    /// first of its pieces still here.
+    private func undoChange(_ m: ComposeMedia) {
+        guard !busy, !changing, let from = m.from, let at = media.firstIndex(where: { $0.from === from }) else { return }
+        if m.piece == nil { from.alt = m.alt }
+        media.removeAll { $0.from === from }
+        media.insert(from, at: at)
+        mediaChanged()
+    }
+
+    private func mediaChanged() {
         stash()
         mediaByKey[key] = thread.flatMap(\.media)
         rebuildMediaRow()
@@ -2120,6 +2182,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     @objc private func xpro(_ sender: NSMenuItem) {
         guard !busy, let tool = sender.representedObject as? String else { return }
+        if changing { return afterChange = { [weak self] in self?.xpro(sender) } }
         var d = draft()
         d["tool"] = tool
         withMedia("xpro", d)

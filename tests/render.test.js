@@ -91,6 +91,54 @@ test('a post box says how much of a photo the row leaves out', () => {
   eq(C([1, 2 / 3, 4 / 3]).cuts.length, 3);
 });
 
+test('Fit and Split leave nothing for X to crop, within four photos', () => {
+  const S = globalThis.Sweeter;
+  const cutsOf = (l) => S.carousel(l).cuts;
+  const none = (cuts, msg) => ok(cuts.every((c) => c < 0.002), msg + ': ' + cuts.map((c) => c.toFixed(4)));
+  // Fit: the padded photo shows whole, wherever it is and whatever is beside it.
+  for (const a of [1.3, 16 / 9, 2.35, 4.4, 20]) for (const others of [[1], [0.5], [2 / 3, 1], [0.5, 0.5], [16 / 9, 0.75, 1], [0.4, 3, 0.4]]) for (let i = 0; i <= others.length; i++) {
+    const list = others.slice(0, i).concat(a, others.slice(i));
+    const fit = S.photoRow(list, 4).fits[i];
+    if (fit == null) {
+      ok(cutsOf(list)[i] < 0.05, 'no Fit only where little is cut: ' + list);
+      continue;
+    }
+    const now = list.slice();
+    now[i] = fit;
+    ok(cutsOf(now)[i] < 0.002, 'fitted ' + list + ' at ' + i + ' still cut ' + cutsOf(now)[i]);
+    ok(fit < a, 'padded above and below, not at the sides: ' + list);
+  }
+  eq(S.photoRow([4], 4).fits, [null]); // one alone shows whole
+  // Split: as many pieces as it takes, in order, with the same thin strip
+  // left out at each of X's gaps, and the picture's two ends kept.
+  const split = (list, i) => S.photoRow(list, 4).splits[i];
+  for (const [list, i] of [[[2.4], 0], [[3.5], 0], [[4.4], 0], [[3.2, 1], 0], [[0.5, 3], 1], [[0.4, 2.5], 1], [[2.5, 0.4], 0]]) {
+    const parts = split(list, i);
+    ok(parts && parts.length >= 2 && parts.length + list.length - 1 <= 4, 'splits ' + list);
+    const a = parts[0].w * list[i];
+    const now = list.slice(0, i).concat(parts.map(() => a), list.slice(i + 1));
+    none(cutsOf(now).slice(i, i + parts.length), 'pieces of ' + list);
+    ok(Math.abs(parts[0].x) < 1e-9 && Math.abs(parts[parts.length - 1].x + parts[parts.length - 1].w - 1) < 1e-9, 'end to end: ' + list);
+    const row = S.carousel(now);
+    const strip = (parts[1].x - parts[0].w) * list[i] * (row.k * 516 + row.px - 2);
+    ok(Math.abs(strip - 6) < 0.2, 'the strip is X’s gap: ' + strip);
+  }
+  eq(split([2.3], 0), null); // not a panorama
+  eq(split([6], 0), null); // too wide for four
+  eq(split([4.4, 1], 0), null); // four, and one beside them
+  eq(split([3, 1, 1], 0), null); // two others leave two
+  eq(split([null], 0), null);
+});
+
+test('a flat edge gives its color, a photo gives none', () => {
+  const px = (f) => Array.from({ length: 128 }, (_, i) => f(i)).flat();
+  const S = globalThis.Sweeter;
+  eq(S.flatColor(px(() => [21, 32, 43, 255])), 'rgb(21,32,43)');
+  eq(S.flatColor(px((i) => (i < 8 ? [255, 0, 0, 255] : [255, 255, 255, 255]))), 'rgb(255,255,255)');
+  eq(S.flatColor(px((i) => [i * 2, 90, 200, 255])), '');
+  eq(S.flatColor(px(() => [0, 0, 0, 0])), '');
+});
+
 test('the row is sized as x.com sizes it', () => {
   const C = globalThis.Sweeter.carousel;
   const at = (shapes, w) => { const c = C(shapes); return { h: c.k * w + c.px, w: c.shapes.map((s) => s * (c.k * w + c.px)) }; };

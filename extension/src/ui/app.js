@@ -7848,7 +7848,8 @@
     function renderMedia() {
       const g = compose && compose.gif;
       const files = compose ? compose.files : [];
-      const row = files.length > 1 ? Sweeter.carousel(files.map((f) => f.__shape || null)) : null;
+      const plan = files.length ? Sweeter.photoRow(files.map((f) => f.__shape || null), 4) : null;
+      const row = files.length > 1 ? plan : null;
       const was = cmpMedia.querySelector('.cm-row');
       const at = was ? was.scrollLeft : 0;
       // The keyboard stays with the photo that had it, or goes to the text.
@@ -7859,7 +7860,13 @@
         const preview = video ? '<video src="' + h(f.__url) + '" muted playsinline></video><span class="kind">VIDEO</span>' : '<img draggable="false" src="' + h(f.__url) + '" alt="' + h(f.__alt || '') + '">' + (f.type === 'image/gif' ? '<span class="kind">GIF</span>' : '');
         const alt = /^image\//.test(f.type) ? '<button class="cm-alt' + (f.__alt ? ' on' : '') + '" type="button" data-cmd="cmp-desc" data-i="' + i + '" title="' + h(f.__alt || 'Add a description') + '" aria-label="' + (f.__alt ? 'Edit the description' : 'Add a description') + '">' + (f.__alt ? '✓ ALT' : 'ALT') + '</button>' : '';
         const cut = row ? Math.round(row.cuts[i] * 100) : 0;
-        const crop = cut >= 1 ? '<span class="cm-cut" title="In the feed, X shows the middle of this photo and leaves ' + cut + '% of its width out. Opened, it shows whole.">' + cut + '% cropped</span>' : '';
+        const label = cut >= 1 ? '<span class="cm-cut" title="In the feed, X shows the middle of this photo and leaves ' + cut + '% of its width out. Opened, it shows whole.">' + cut + '% cropped</span>' : f.__made === 'split' ? '<span class="cm-cut">' + f.__part + ' of ' + f.__parts + '</span>' : '';
+        const act = (cmd, name, tip) => '<button class="cm-act" type="button" data-cmd="' + cmd + '" data-i="' + i + '" title="' + tip + '" aria-label="' + name + ' photo ' + (i + 1) + '. ' + tip + '">' + name + '</button>';
+        const acts =
+          (canFit(f) && plan.fits[i] ? act('cmp-fit', 'Fit', 'Show all of it in the feed, with a plain band above and below') : '') +
+          (canSplit(f) && plan.splits[i] ? act('cmp-slice', 'Split', 'Cut it into ' + plan.splits[i].length + ' photos to swipe through') : '') +
+          (f.__from ? act('cmp-unmake', 'Undo', 'Bring the original photo back') : '');
+        const crop = label || acts ? '<div class="cm-do">' + label + acts + '</div>' : '';
         const place = row ? ' data-i="' + i + '" tabindex="0" role="group" aria-label="Photo ' + (i + 1) + ' of ' + files.length + '. Shift and the arrow keys move it." title="Drag to change the order" style="--r:' + row.shapes[i].toFixed(4) + '"' : '';
         return '<div class="cm"' + place + '>' + preview + alt + crop + '<button type="button" data-cmd="cmp-unfile" data-i="' + i + '" title="Remove" aria-label="Remove">' + icon('x') + '</button></div>';
       }).join('');
@@ -7887,7 +7894,9 @@
       img.onload = () => {
         if (!img.naturalWidth || !img.naturalHeight) return;
         f.__shape = img.naturalWidth / img.naturalHeight;
-        if (!compose || !compose.files.includes(f) || compose.files.length < 2) return;
+        f.__edge = edgeColor(img);
+        // One alone needs no row, but a panorama can be split.
+        if (!compose || !compose.files.includes(f) || (compose.files.length < 2 && !Sweeter.photoRow([f.__shape], 4).splits[0])) return;
         // Not under a drag: it draws again when it ends.
         if (cmDrag) cmDrag.late = true;
         else renderMedia();
@@ -7906,6 +7915,149 @@
       updateCount();
       return true;
     }
+
+    // ---------- a photo X would crop: Fit, Split, Undo ----------
+    // Each makes new files here, on this Mac, and keeps the original with
+    // them (f.__from) for Undo. After Post Preview for X.
+    const STILL = ['image/jpeg', 'image/png', 'image/webp'];
+    const LONGEST = 4096; // px: X keeps no more of a photo
+    const HEAVIEST = 5 * 1024 * 1024; // bytes, X's limit for a photo
+    let photoWork = null; // posting waits for it
+    const canFit = (f) => STILL.includes(f.type) && f.__made !== 'split';
+    // Not a screenshot (one flat color along its edges): its lines of text
+    // would be cut.
+    const canSplit = (f) => STILL.includes(f.type) && !f.__made && f.__edge === '';
+    // The color along a photo's top and bottom edges if it is one flat color
+    // (a screenshot's); '' if not.
+    function edgeColor(img) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 2;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0, img.naturalWidth, 1, 0, 0, 64, 1);
+        g.drawImage(img, 0, img.naturalHeight - 1, img.naturalWidth, 1, 0, 1, 64, 1);
+        return Sweeter.flatColor(g.getImageData(0, 0, 64, 2).data);
+      } catch (e) {
+        return '';
+      }
+    }
+    async function photoImage(f) {
+      const img = new Image();
+      const url = URL.createObjectURL(f);
+      try {
+        img.src = url;
+        await img.decode();
+        return img;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    // A part of the picture (px) on a canvas w by h, over `pad`; as a file no
+    // larger than X takes.
+    async function photoFile(f, img, part, w, h, pad, tag) {
+      const s = Math.min(1, LONGEST / Math.max(w, h));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * s));
+      c.height = Math.max(1, Math.round(h * s));
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      if (pad) {
+        g.fillStyle = pad;
+        g.fillRect(0, 0, c.width, c.height);
+      }
+      const tall = part.h * s;
+      g.drawImage(img, part.x, 0, part.w, part.h, 0, Math.round((c.height - tall) / 2), c.width, tall);
+      const blob = (type, q) => new Promise((done, fail) => c.toBlob((b) => (b ? done(b) : fail(new Error('no image'))), type, q));
+      let out = f.type === 'image/png' ? await blob('image/png') : null;
+      for (const q of [0.92, 0.85, 0.75, 0.6]) if (!out || out.size > HEAVIEST) out = await blob('image/jpeg', q);
+      const base = String(f.name || 'photo').replace(/\.\w+$/, '');
+      const made = new File([out], base + '-' + tag + (out.type === 'image/png' ? '.png' : '.jpg'), { type: out.type });
+      made.__url = URL.createObjectURL(made);
+      made.__shape = c.width / c.height;
+      made.__edge = f.__edge;
+      made.__measured = true;
+      return made;
+    }
+    // Photo f of the open post becomes what `make` returns.
+    function changePhoto(f, make) {
+      const c = compose;
+      if (!c || posting || photoWork || cmDrag || !f) return;
+      photoWork = (async () => {
+        let made = [];
+        try {
+          made = await make();
+          const i = compose === c && !posting ? c.files.indexOf(f) : -1;
+          // Gone, or another post is open: nothing changes.
+          if (i < 0) return dropFiles(made);
+          if (f === descFile) closeDesc(false);
+          c.files = c.files.slice(0, i).concat(made, c.files.slice(i + 1));
+          dropFiles([f]);
+          f.__url = '';
+          renderMedia();
+          fitCompose();
+          updateCount();
+        } catch (e) {
+          dropFiles(made);
+          toast('Sweeter couldn’t change this photo.', 'warn');
+        } finally {
+          photoWork = null;
+        }
+      })();
+    }
+    function fitPhoto(i) {
+      const f = compose && compose.files[i];
+      const shape = f && canFit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), 4).fits[i];
+      if (!shape) return;
+      // One fitted before, and cropped again in a new order: from the original.
+      const from = f.__from || f;
+      const dark = macLook().dark;
+      changePhoto(f, async () => {
+        const img = await photoImage(from);
+        const [w, h] = [img.naturalWidth, img.naturalHeight];
+        const made = await photoFile(from, img, { x: 0, w, h }, w, Math.ceil(w / shape), from.__edge || (dark ? '#000' : '#fff'), 'fit');
+        return [Object.assign(made, { __from: from, __made: 'fit', __alt: f.__alt || '' })];
+      });
+    }
+    function splitPhoto(i) {
+      const f = compose && compose.files[i];
+      const parts = f && canSplit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), 4).splits[i];
+      if (!parts) return;
+      changePhoto(f, async () => {
+        const img = await photoImage(f);
+        const [w, h] = [img.naturalWidth, img.naturalHeight];
+        const made = [];
+        for (let k = 0; k < parts.length; k++) {
+          const x = Math.round(parts[k].x * w);
+          const pw = Math.min(Math.round(parts[k].w * w), w - x);
+          const one = await photoFile(f, img, { x, w: pw, h }, pw, h, '', k + 1 + 'of' + parts.length);
+          const alt = f.__alt ? f.__alt.slice(0, 975) + ' (part ' + (k + 1) + ' of ' + parts.length + ')' : '';
+          made.push(Object.assign(one, { __from: f, __made: 'split', __part: k + 1, __parts: parts.length, __alt: alt }));
+        }
+        return made;
+      });
+    }
+    // The original again, in place of the photo made from it, or of the
+    // first of its pieces still here.
+    function unmakePhoto(i) {
+      const c = compose;
+      const f = c && c.files[i];
+      if (!f || !f.__from || posting || photoWork || cmDrag) return;
+      const from = f.__from;
+      const mine = c.files.filter((x) => x.__from === from);
+      if (mine.includes(descFile)) closeDesc(false);
+      if (f.__made === 'fit') from.__alt = f.__alt || '';
+      from.__url = URL.createObjectURL(from);
+      const at = c.files.indexOf(mine[0]);
+      const files = c.files.filter((x) => !mine.includes(x));
+      files.splice(at, 0, from);
+      c.files = files;
+      dropFiles(mine);
+      renderMedia();
+      fitCompose();
+      updateCount();
+    }
+
     let cmDrag = null;
     cmpMedia.addEventListener('pointerdown', (e) => {
       const tile = e.target.closest('.cm-row > .cm');
@@ -8522,6 +8674,11 @@
     async function submitCompose() {
       if (!compose || posting) return;
       const c = compose;
+      // A photo being fitted or split: post what it becomes.
+      if (photoWork) {
+        await photoWork;
+        if (compose !== c || posting) return;
+      }
       // Every post as it is now, styles with their text: typing while X Pro
       // opens would move them against a text that is no longer the one sent.
       // Empty posts in a thread are left out, as X Pro leaves them out.
@@ -9042,7 +9199,7 @@
       }
       if (op === 'file') return macFile(arg);
       // How X will lay the open post's photos out: their shapes in.
-      if (op === 'row') return JSON.stringify(Sweeter.carousel((Array.isArray(arg) ? arg : []).slice(0, 20).map((a) => Number(a) || null)));
+      if (op === 'row') return JSON.stringify(Sweeter.photoRow((Array.isArray(arg) ? arg : []).slice(0, 4).map((a) => Number(a) || null), 4));
       if (op === 'gifs') return macGifSearch(String((arg && arg.q) || '').trim());
       if (op === 'gifsClose') {
         macGifsClose();
@@ -10168,6 +10325,15 @@
           break;
         case 'cmp-desc-done':
           closeDesc(true);
+          break;
+        case 'cmp-fit':
+          fitPhoto(Number(el.dataset.i));
+          break;
+        case 'cmp-slice':
+          splitPhoto(Number(el.dataset.i));
+          break;
+        case 'cmp-unmake':
+          unmakePhoto(Number(el.dataset.i));
           break;
         case 'cmp-unfile':
           if (compose) {

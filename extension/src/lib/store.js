@@ -178,6 +178,64 @@
     }
 
     // One captured response from the recorder: { op, vars, body }.
+    // Following lists as X Pro has loaded them this session, by user id. X
+    // Pro keeps the pages it has, and shows them again without asking X, so
+    // Sweeter must know them from the first time: { people, end, runs, whole,
+    // done }, end once X's last page is in. The last few people's.
+    // A run is a read from X's first page down: a page belongs to it when
+    // its cursor came with another page of the run. One that got to the end
+    // is everyone followed, so who isn't in it is followed no more. `whole`:
+    // when that run began; `done`: none has begun since. (A column's refresh asks for the top alone, and
+    // the pages after go on from the run before it: so the last few.)
+    const followings = new Map();
+    const FOLLOWINGS_MAX = 4;
+    const RUNS_MAX = 3;
+    const noList = () => ({ people: new Map(), end: false, runs: [], whole: 0, done: false });
+    // The reader's own list while Sweeter has X Pro show it (gatherFollowing).
+    let gather = null;
+    function keepFollowing(msg) {
+      const id = String(msg.vars.userId);
+      const list = followings.get(id) || noList();
+      const cursor = msg.vars.cursor ? String(msg.vars.cursor) : '';
+      const ours = !!gather && profileIds.get(id) === gather.handle;
+      // From the top again: X Pro let its own copy go, so there is an end to
+      // reach once more. (The people stay until a run is complete.)
+      if (!cursor) {
+        list.end = list.done = false;
+        list.runs = [{ at: Date.now(), people: new Map(), next: new Set() }].concat(list.runs).slice(0, RUNS_MAX);
+      }
+      const runs = cursor ? list.runs.filter((r) => r.next.has(cursor)) : list.runs.slice(0, 1);
+      let last = false;
+      for (const ins of N.timeline(msg.body)) {
+        if (ins.type !== 'add') continue;
+        for (const b of ins.blocks) {
+          if (b.kind !== 'person' || !b.person) continue;
+          for (const x of [list].concat(runs)) x.people.set(b.person.handle.toLowerCase(), Sweeter.people.followed(b.person));
+        }
+        const bottom = String(ins.cursors.bottom || '');
+        if (bottom) for (const r of runs) r.next.add(bottom);
+        // The last page's own cursor starts with 0| (seen 2026-12-22).
+        if (/^0\|/.test(bottom)) last = list.end = true;
+      }
+      // As many as are saved count as everyone.
+      const run = runs.find((r) => last || r.people.size >= Sweeter.people.FOLLOWS_MAX);
+      if (run) {
+        // With who came on top since that run began.
+        list.people = new Map(list.runs.slice(0, list.runs.indexOf(run) + 1).flatMap((r) => Array.from(r.people)));
+        list.whole = run.at;
+        list.done = true;
+      }
+      followings.delete(id);
+      followings.set(id, list);
+      while (followings.size > FOLLOWINGS_MAX) followings.delete(followings.keys().next().value);
+      if (ours) {
+        gather.pages++;
+        gather.end = list.end;
+        gather.done = list.done;
+      }
+      return ours;
+    }
+
     function ingest(msg) {
       if (!msg || !msg.op || !msg.body) return null;
       if (msg.op === 'AudioSpaceById') {
@@ -366,6 +424,9 @@
       }
       const src = N.sourceFor(msg.op, msg.vars);
       if (!src) return null;
+      // What Sweeter reads for itself never fills a column, not even the
+      // reader's own Following column: it would grow, and lose its place.
+      if (msg.op === 'Following' && keepFollowing(msg)) return null;
       const isNew = !sources.has(src.key);
       const s = ensure(src);
       s.lastError = null;
@@ -637,6 +698,24 @@
       watch(handle, id) {
         if (id) watched.add(String(id));
         else if (handle) expected.add(String(handle).toLowerCase());
+      },
+      // Counts the pages of this person's Following list from now on, as X
+      // Pro loads them for Sweeter: { handle, pages, end, done (all of it was
+      // read, from the top) }. null stops.
+      gatherFollowing(handle) {
+        const hl = String(handle || '').toLowerCase();
+        const p = profiles.get(hl);
+        const had = p && followings.get(String(p.id));
+        gather = handle ? { handle: hl, pages: 0, end: !!had && had.end, done: !!had && had.done } : null;
+        return gather;
+      },
+      // Who this person follows, as far as X Pro has loaded it: { people (by
+      // lowercase handle), end (X's last page is in), whole (when a read of
+      // all of it began, so nobody else is followed; 0: none yet) }.
+      followingOf: (id) => followings.get(String(id)) || noList(),
+      // Unfollowed: X Pro's own copy of the page would still name them.
+      leaveFollowing(handle) {
+        for (const list of followings.values()) for (const x of [list].concat(list.runs)) x.people.delete(String(handle).toLowerCase());
       },
       unwatch(handle, id, keep) {
         if (id) {

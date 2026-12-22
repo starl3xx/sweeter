@@ -63,7 +63,7 @@
     } catch (e) {}
   }
 
-  get(['settings', 'mutes', 'read', 'filters', 'decks', 'drafts']).then((saved) => {
+  get(['settings', 'mutes', 'read', 'filters', 'decks', 'drafts', 'follows']).then((saved) => {
     store = Sweeter.createStore({
       readPositions: saved.read || {},
       onRead: debounce((key, sortIndex, all) => set({ read: all }), 1500),
@@ -81,6 +81,7 @@
         mutes: saved.mutes || [],
         filters: saved.filters || [],
         drafts: saved.drafts || {},
+        follows: saved.follows || '',
         save: set,
         late,
         version: (api.runtime && api.runtime.getManifest && api.runtime.getManifest().version) || '',

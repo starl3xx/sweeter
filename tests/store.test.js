@@ -381,3 +381,65 @@ test('a list’s owner, from ListByRestId', () => {
   s.ingest({ op: 'ListByRestId', vars: { listId: '7' }, body: { data: { list: { id_str: '7', name: 'WL', user_results: { result: { __typename: 'User', rest_id: '1', core: { screen_name: 'starl3xx', name: 'starl3xx' } } } } } } });
   eq([s.listName('7'), s.listOwner('7')], ['WL', 'starl3xx']);
 });
+
+test('a Following list Sweeter reads for itself stays out of the columns', () => {
+  const s = createStore({});
+  const person = (n) => ({ __typename: 'User', rest_id: String(100 + n), core: { name: 'P' + n, screen_name: 'p' + n }, avatar: { image_url: '' } });
+  const page = (from, cursor) => ({ op: 'Following', vars: Object.assign({ userId: '42' }, cursor ? { cursor } : {}), body: { data: { user: { result: { timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries: [0, 1].map((i) => ({ entryId: 'user-' + (from + i), sortIndex: String(900 - from - i), content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineUser', user_results: { result: person(from + i) } } } })) }] } } } } } } });
+  s.ingest({ op: 'UserByScreenName', vars: {}, body: { data: { user: { result: Object.assign(person(0), { rest_id: '42', core: { name: 'Me', screen_name: 'Me_1' } }) } } } });
+  // The reader's own Following column, before and after.
+  s.ingest(page(1));
+  eq(s.get('following:42').sorted.length, 2);
+  const g = s.gatherFollowing('me_1');
+  s.ingest(page(3, 'c1'));
+  eq([g.pages, s.get('following:42').sorted.length], [1, 2]);
+  const names = () => Array.from(s.followingOf('42').people.keys());
+  eq(names(), ['p1', 'p2', 'p3', 'p4'], 'what X Pro had loaded before counts too');
+  // X's last page says so with its cursor; a refresh of the top starts over.
+  const last = page(5, 'c2');
+  last.body.data.user.result.timeline.timeline.instructions[0].entries.push({ entryId: 'cursor-bottom-1', sortIndex: '1', content: { entryType: 'TimelineTimelineCursor', cursorType: 'Bottom', value: '0|123' } });
+  s.ingest(last);
+  eq([g.end, s.followingOf('42').end, names().length], [true, true, 6]);
+  s.ingest(page(1));
+  eq([g.end, s.followingOf('42').end, names().length], [false, false, 6], 'and nobody is dropped');
+  s.leaveFollowing('P3');
+  s.gatherFollowing(null);
+  s.ingest(page(7, 'c3'));
+  eq([g.pages, s.get('following:42').sorted.length, names(), s.followingOf('9').people.size], [3, 4, ['p1', 'p2', 'p4', 'p5', 'p6', 'p7', 'p8'], 0]);
+});
+
+test('a complete read of a Following list drops who isn’t followed any more; a part of one doesn’t', () => {
+  const s = createStore({});
+  const user = (n) => ({ __typename: 'User', rest_id: String(100 + n), core: { name: 'P' + n, screen_name: 'p' + n }, avatar: { image_url: '' } });
+  const page = (cursor, people, bottom) =>
+    s.ingest({ op: 'Following', vars: Object.assign({ userId: '42' }, cursor ? { cursor } : {}), body: { data: { user: { result: { timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries: people.map((n) => ({ entryId: 'user-' + n, sortIndex: String(900 - n), content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineUser', user_results: { result: user(n) } } } })).concat([{ entryId: 'cursor-bottom', sortIndex: '1', content: { entryType: 'TimelineTimelineCursor', cursorType: 'Bottom', value: bottom } }]) }] } } } } } } });
+  const now = () => [Array.from(s.followingOf('42').people.keys()).map((x) => +x.slice(1)).sort((a, b) => a - b), !!s.followingOf('42').whole];
+  page('', [1, 2], 'a1');
+  page('a1', [3, 4], 'a2');
+  eq(now(), [[1, 2, 3, 4], false], 'not all of it yet');
+  page('a2', [5], '0|9');
+  eq(now(), [[1, 2, 3, 4, 5], true]);
+  // Read again: 2 and 4 are gone, but only the end shows it.
+  page('', [1], 'b1');
+  page('b1', [3], 'b2');
+  eq(now()[0], [1, 2, 3, 4, 5]);
+  // The top alone, asked for again meanwhile, has someone new.
+  page('', [6, 1], 'c1');
+  page('b2', [5], '0|9');
+  eq(now(), [[1, 3, 5, 6], true]);
+  // A page of the newer read, after that end, is no end.
+  page('c1', [3], 'c2');
+  eq(now()[0], [1, 3, 5, 6]);
+  // The end of a read whose start is unknown only adds.
+  page('zz', [8], '0|9');
+  eq(now()[0], [1, 3, 5, 6, 8]);
+  // An earlier complete read doesn't make a later, short one complete.
+  s.ingest({ op: 'UserByScreenName', vars: {}, body: { data: { user: { result: Object.assign(user(0), { rest_id: '42', core: { name: 'Me', screen_name: 'me_1' } }) } } } });
+  page('', [1], 'd1');
+  const g = s.gatherFollowing('me_1');
+  page('d1', [3], 'd2');
+  eq([g.pages, g.end, g.done, now()[1]], [1, false, false, true]);
+  page('d2', [5], '0|9');
+  eq([g.end, g.done, now()[0]], [true, true, [1, 3, 5]]);
+  eq(s.gatherFollowing('me_1').done, true, 'X Pro shows it again without asking X');
+});

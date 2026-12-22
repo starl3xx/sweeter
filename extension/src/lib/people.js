@@ -68,6 +68,49 @@
     return Array.from(out.values());
   }
 
-  Sweeter.people = { handleAt, suggest, handlesIn };
+  // ---------- the people the reader follows, as saved ----------
+  // { account: { next, at, list: Map(handle -> person) } }, per signed-in
+  // account, both keys lowercase. Saved as one string of short rows, as
+  // it can hold thousands: [handle, name, picture, badge, bits]. next: when
+  // to read the whole list again; at: when the account was last here (the
+  // ones used longest ago go first).
+  const PIC = 'https://pbs.twimg.com/profile_images/';
+  const BADGES = ['', 'blue', 'gold', 'gray'];
+  const FOLLOWS_MAX = 4000;
+  const ACCOUNTS_MAX = 4;
+
+  function followed(u) {
+    return { handle: u.handle, name: u.name || u.handle, avatar: u.avatar || '', badge: u.badge || null, square: !!u.square, following: true, followedBy: !!u.followedBy };
+  }
+
+  function packFollows(all) {
+    const out = {};
+    for (const [me, f] of Object.entries(all).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, ACCOUNTS_MAX)) {
+      const rows = Array.from(f.list.values()).slice(0, FOLLOWS_MAX);
+      out[me] = { next: f.next, at: f.at || 0, list: rows.map((u) => [u.handle, u.name === u.handle ? '' : u.name, u.avatar.startsWith(PIC) ? u.avatar.slice(PIC.length) : u.avatar, Math.max(0, BADGES.indexOf(u.badge || '')), (u.square ? 1 : 0) + (u.followedBy ? 2 : 0)]) };
+    }
+    return JSON.stringify(out);
+  }
+
+  function unpackFollows(text) {
+    const all = {};
+    let o = null;
+    try {
+      o = JSON.parse(text || '{}');
+    } catch (e) {}
+    for (const [me, f] of Object.entries(o || {})) {
+      if (!f || !Array.isArray(f.list)) continue;
+      const list = new Map();
+      for (const r of f.list) {
+        if (!Array.isArray(r) || !/^\w{1,15}$/.test(r[0])) continue;
+        const pic = String(r[2] || '');
+        list.set(r[0].toLowerCase(), followed({ handle: r[0], name: String(r[1] || ''), avatar: pic && !/^https:/.test(pic) ? PIC + pic : pic, badge: BADGES[r[3]] || null, square: !!(r[4] & 1), followedBy: !!(r[4] & 2) }));
+      }
+      all[me] = { next: Number(f.next) || 0, at: Number(f.at) || 0, list };
+    }
+    return all;
+  }
+
+  Sweeter.people = { handleAt, suggest, handlesIn, followed, packFollows, unpackFollows, FOLLOWS_MAX };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.people;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

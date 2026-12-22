@@ -7866,13 +7866,15 @@
       cmpMedia.innerHTML = (row ? '<div class="cm-view" style="--k:' + row.k.toFixed(4) + '"><div class="cm-box" style="padding-bottom:' + row.height + '"><div class="cm-row">' + tiles + '</div></div></div>' : tiles) +
         (g ? '<div class="cm" title="' + h(g.alt) + '"><img src="' + h(g.url) + '" alt="' + h(g.alt) + '"><span class="kind">GIF</span><button type="button" data-cmd="cmp-ungif" title="Remove" aria-label="Remove the GIF">' + icon('x') + '</button></div>' : '');
       const now = cmpMedia.querySelector('.cm-row');
-      if (now) {
-        now.scrollLeft = at;
-        Array.from(now.children).forEach((t, i) => (t.__file = files[i]));
-      }
+      if (now) now.scrollLeft = at;
+      const all = Array.from(cmpMedia.querySelectorAll('.cm'));
+      all.forEach((t, i) => (t.__file = files[i]));
       if (had) {
-        const same = now && Array.from(now.children).find((t) => t.__file === had.__file);
-        (same || cmpText).focus({ preventScroll: true });
+        const same = had.__file && all.find((t) => t.__file === had.__file);
+        const cmd = held.dataset.cmd;
+        // The same button of the same photo; the photo itself, in a row.
+        const to = same && ((cmd && same.querySelector('[data-cmd="' + cmd + '"]')) || (now && same));
+        (to || cmpText).focus({ preventScroll: true });
       }
       files.forEach(measure);
     }
@@ -7915,7 +7917,7 @@
       const x0 = e.clientX;
       const at0 = row.scrollLeft;
       const spots = tiles.map((t) => ({ x: t.offsetLeft, w: t.offsetWidth }));
-      const drag = (cmDrag = { late: false });
+      const drag = (cmDrag = { late: false, cancel: () => end({ type: 'cancel' }) });
       let x = x0;
       let to = from;
       let lifted = false;
@@ -7967,6 +7969,12 @@
       tile.addEventListener('pointermove', move);
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) tile.addEventListener(t, end);
     });
+    // Esc while a photo is dragged puts it back, and does nothing else.
+    function mediaDragCancel() {
+      if (!cmDrag) return false;
+      cmDrag.cancel();
+      return true;
+    }
     // ⇧← and ⇧→ on a photo of the row.
     function mediaKey(e, t) {
       if (!e.shiftKey || e.metaKey || e.altKey || e.ctrlKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return false;
@@ -8431,7 +8439,9 @@
       if (!e.isTrusted) return;
       const t = e.target;
       let handled = false;
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.id === 'cmp-text') {
+      if (e.key === 'Escape' && mediaDragCancel()) {
+        handled = true;
+      } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.id === 'cmp-text') {
         submitCompose();
         handled = true;
       } else if (e.metaKey && t.id === 'cmp-text' && (e.key === 'b' || e.key === 'i')) {
@@ -12657,7 +12667,7 @@
       }
       const t = path[0];
       const typing = inHost && t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-      if (e.type === 'keydown' && e.key === 'Escape' && colDragCancel && colDragCancel()) {
+      if (e.type === 'keydown' && e.key === 'Escape' && ((colDragCancel && colDragCancel()) || mediaDragCancel())) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;

@@ -182,6 +182,12 @@ final class ComposeMediaTile: NSView {
         onAspect?()
     }
 
+    /// The whole picture, with room beside it if its place has another shape
+    /// (one alone), or filling its place, as in X's row.
+    var showsWhole = false {
+        didSet { picture.contentsGravity = showsWhole ? .resizeAspect : .resizeAspectFill }
+    }
+
     /// How much of the photo's width X leaves out in the feed, 0 to 1.
     func showCrop(_ cut: Double) {
         let percent = Int((cut * 100).rounded())
@@ -268,11 +274,21 @@ final class ComposeMediaRow: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 
     func show(_ new: [ComposeMediaTile]) {
+        // Until the page answers for these, the photos that stay keep the
+        // boxes they had: a new order doesn't blink.
+        var had: [String: (shape: Double, cut: Double)] = [:]
+        if let x = layoutOfX, x.shapes.count == tiles.count {
+            for (i, t) in tiles.enumerated() { if let id = t.media?.id { had[id] = (x.shapes[i], x.cuts[i]) } }
+        }
+        let boxes = new.map { $0.media.flatMap { had[$0.id] } }
+        layoutOfX = layoutOfX.flatMap { x in
+            boxes.contains { $0 != nil } ? ComposeRowLayout(k: x.k, px: x.px, shapes: boxes.map { $0?.shape ?? 1 }, cuts: boxes.map { $0?.cut ?? 0 }) : nil
+        }
         tiles.forEach { $0.removeFromSuperview() }
         tiles = new
-        layoutOfX = nil
         for (i, t) in new.enumerated() {
             t.row = new.count > 1 ? self : nil
+            t.showsWhole = new.count == 1
             t.setAccessibilityElement(true)
             t.setAccessibilityRole(.group)
             t.setAccessibilityLabel(new.count > 1 ? "Photo \(i + 1) of \(new.count). Shift and the arrow keys move it." : "Attached media")

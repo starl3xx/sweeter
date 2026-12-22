@@ -3053,7 +3053,11 @@
         rec.full = true;
         drawPop(rec);
       }
-      if (prof) renderProfile();
+      // Its list is compared by length alone, which a setting can leave as is.
+      if (prof) {
+        profList.dataset.sig = '';
+        renderProfile();
+      }
     }
 
     // A Space's card shows what X Pro learned about it (AudioSpaceById).

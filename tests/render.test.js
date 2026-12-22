@@ -94,6 +94,13 @@ test('the row is sized as x.com sizes it', () => {
   // Two that fit share the width exactly, with the gap.
   const two = at([1, 1], 516);
   near(two.w[0] + two.w[1] + 4, 516, 'two squares');
+  // One of the two held at 80%: still no space left over, at any width.
+  for (const pair of [[2.37, 0.24], [0.24, 2.37]]) for (const w of [280, 351, 516]) {
+    const { w: [x, y] } = at(pair, w);
+    ok(!C(pair).scrolls && Math.abs(x + y + 4 - w) < 0.01, 'held pair at ' + w + ': ' + (x + y + 4).toFixed(2));
+  }
+  // Read off x.com's own script: a photo of unknown shape caps the height.
+  eq(C([0.29, null, 0.21]).height, 'calc(80% - 0px)', 'unknown among tall ones');
   ok(!C([1, 1]).scrolls && C(Array(5).fill(1)).scrolls, 'scrolls only when it must');
   eq(C([null, null]).shapes, [1, 1], 'unknown shapes count as square');
 });

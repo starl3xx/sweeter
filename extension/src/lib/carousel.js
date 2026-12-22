@@ -5,7 +5,9 @@
 //
 // The rule is X's web client's, as worked out in Post Preview for X
 // (github.com/gtmcknight/post-preview-for-x, src/carousel.js), adapted here
-// and checked against x.com on 2026-12-22. That project's license:
+// and checked against x.com's own script on 2026-12-22, which is followed
+// where the two differ (the gaps beside a photo held at 80%, and a photo
+// whose shape is unknown). That project's license:
 //
 //   MIT License. Copyright (c) 2026 Taylor McKnight
 //   Permission is hereby granted, free of charge, to any person obtaining a
@@ -52,7 +54,7 @@
       const k = (1 - WIDEST * (shapes.length - left.length)) / s;
       if (k <= 0) return null;
       const under = left.filter((a) => k * a <= WIDEST);
-      if (under.length === left.length) return { k, px: -gaps / s };
+      if (under.length === left.length) return { k, px: -gaps * k };
       left = under;
     }
     return null;
@@ -75,9 +77,9 @@
     const both = 1 / (a + seen * b);
     if (under(both, 0) && under(both, 1)) all.push({ k: both, px: -GAP * both });
     const first = (1 - WIDEST) / (seen * b);
-    if (over(first, 0) && under(first, 1)) all.push({ k: first, px: -GAP / (seen * b) });
+    if (over(first, 0) && under(first, 1)) all.push({ k: first, px: -GAP * first });
     const second = (1 - WIDEST * seen) / a;
-    if (over(second, 1) && under(second, 0)) all.push({ k: second, px: -GAP / a });
+    if (over(second, 1) && under(second, 0)) all.push({ k: second, px: -GAP * second });
     return all.length ? all.reduce(lower) : null;
   }
 
@@ -86,7 +88,8 @@
   // scrolls: whether the row is wider than its place.
   function carousel(list, compact) {
     const shapes = list.map((a) => (Number.isFinite(a) && a > 0 ? a : null));
-    const high = { k: compact ? HIGH_COMPACT : HIGH, px: 0 };
+    const most = compact ? HIGH_COMPACT : HIGH;
+    const high = { k: shapes.includes(null) ? Math.min(most, WIDEST) : most, px: 0 };
     const low = lower({ k: LOW * (compact ? 0.85 : 1), px: 0 }, high);
     const fit = fits(shapes);
     let row = fit && fit.k >= low.k ? lower(fit, high) : low;

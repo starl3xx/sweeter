@@ -1368,7 +1368,9 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 /* A highlight slides to the tab that was clicked (app.js slideTo). */
 @keyframes sweeter-slide{from{translate:var(--from) 0;width:var(--was)}}
 @keyframes sweeter-mark{from{translate:0 var(--from)}}
-.ptab.slid::before,.pf-tab.slid::after{animation:sweeter-slide .18s cubic-bezier(.2,.8,.2,1)}
+.ptab.slid::before{animation:sweeter-slide .18s cubic-bezier(.2,.8,.2,1)}
+@keyframes sweeter-slide-line{from{translate:var(--from) 0}}
+.pf-tab.slid::after{animation:sweeter-slide-line .18s cubic-bezier(.2,.8,.2,1)}
 .tabmark{position:absolute;border-radius:8px;background:rgba(255,255,255,.08);pointer-events:none;animation:sweeter-mark .18s cubic-bezier(.2,.8,.2,1)}
 .tabs.sliding .tab.on{background:none}
 

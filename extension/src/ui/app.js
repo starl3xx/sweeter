@@ -3360,25 +3360,41 @@
     // (a click without e.detail is one) and Reduce Motion move it at once.
     // `change` picks the new tab, and may draw the tabs again.
     let tabMark = null;
+    let slid = null;
+    function endMark() {
+      if (tabMark) tabMark.remove();
+      tabMark = null;
+      tabsEl.classList.remove('sliding');
+    }
+    function endSlide() {
+      if (!slid) return;
+      clearTimeout(slid.timer);
+      slid.tab.classList.remove('slid');
+      slid = null;
+    }
     function slideTo(e, box, sel, change) {
       const old = e.detail && !reduceMotion.matches ? box.querySelector(sel) : null;
       const side = box === tabsEl;
       const a = old && (side && tabMark ? tabMark : old).getBoundingClientRect();
+      if (!side) endSlide();
       change();
       const now = a && box.querySelector(sel);
       if (!now) return;
       const b = now.getBoundingClientRect();
       if (!b.width || (a.left === b.left && a.top === b.top)) return;
       if (!side) {
-        now.style.setProperty('--from', a.left - b.left + 'px');
+        // Settings fills the tab; a profile's line keeps its width and sits
+        // in the middle.
+        const line = now.classList.contains('pf-tab');
+        now.style.setProperty('--from', a.left - b.left + (line ? (a.width - b.width) / 2 : 0) + 'px');
         now.style.setProperty('--was', a.width + 'px');
         now.classList.add('slid');
-        setTimeout(() => now.classList.remove('slid'), 200);
+        slid = { tab: now, timer: setTimeout(endSlide, 200) };
         return;
       }
       // The sidebar's tabs are drawn again at any time, so its highlight is
       // a piece of its own, under them.
-      if (tabMark) tabMark.remove();
+      endMark();
       const m = (tabMark = document.createElement('i'));
       const at = app.getBoundingClientRect();
       m.className = 'tabmark';
@@ -3386,14 +3402,13 @@
       tabsEl.before(m);
       tabsEl.classList.add('sliding');
       setTimeout(() => {
-        m.remove();
-        if (tabMark !== m) return;
-        tabMark = null;
-        tabsEl.classList.remove('sliding');
+        if (tabMark === m) endMark();
       }, 180);
     }
     function setFocus(vid) {
       const changed = focusVid !== vid;
+      // A slide still on its way goes to the tab before this one.
+      if (changed) endMark();
       focusVid = vid;
       if (changed && native) setTimeout(reportState, 0);
       for (const c of cols.values()) c.el.classList.toggle('focus', c.vid === vid);
@@ -7088,7 +7103,7 @@
     // the new icon scales in, and the number rolls up or down, once. Numbers
     // X sends change without motion.
     function flipPost(id, act, fn, up) {
-      const old = new Map(Array.from(actButtons(id, act), (b) => [b.closest('.col'), b.querySelector('.cnt')]).filter((x) => x[1]).map(([c, n]) => [c, n.textContent]));
+      const old = new Map(Array.from(actButtons(id, act), (b) => [b.closest('.col'), b.querySelector('.cnt.roll b') || b.querySelector('.cnt')]).filter((x) => x[1]).map(([c, n]) => [c, n.textContent]));
       updatePost(id, fn);
       for (const b of actButtons(id, act)) {
         b.classList.add('swap');
@@ -7098,7 +7113,9 @@
         const now = n.textContent;
         n.className = 'cnt roll' + (up ? '' : ' down');
         n.innerHTML = '<i aria-hidden="true">' + h(was) + '</i><b>' + h(now) + '</b>';
+        const mine = n.lastChild;
         setTimeout(() => {
+          if (n.lastChild !== mine) return;
           n.className = 'cnt';
           n.textContent = now;
         }, 240);

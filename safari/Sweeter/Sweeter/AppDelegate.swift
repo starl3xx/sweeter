@@ -56,6 +56,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             ], intentIdentifiers: [], options: []),
         ])
         Telemetry.start()
+        Updater.shared.start()
         setUpStatusItem()
         setUpMenus()
         registerHotKeys()
@@ -154,7 +155,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         if let about = appMenu?.items.first(where: { $0.action == #selector(NSApplication.orderFrontStandardAboutPanel(_:)) }), let menu = appMenu {
             about.action = #selector(showAbout)
             about.target = self
-            menu.insertItem(menuItem("Check for Updates…", "checkUpdates", "", [], "arrow.down.circle"), at: menu.index(of: about) + 1)
+            // Straight to Sparkle, not through the page: an update may be
+            // what mends the page.
+            let updates = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+            updates.target = self
+            updates.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+            menu.insertItem(updates, at: menu.index(of: about) + 1)
             // A paid Sweeter: buying and entering a key (Licensing.swift).
             // Not shown while Sweeter is free.
             if Licensing.enforced {
@@ -170,7 +176,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // Settings… (⌘,) and Services, where every Mac app has them: the
         // template's app menu has neither.
         if let menu = appMenu, !menu.items.contains(where: { $0.keyEquivalent == "," }) {
-            let at = (menu.items.firstIndex { $0.representedObject as? String == "checkUpdates" } ?? 0) + 1
+            let at = (menu.items.firstIndex { $0.action == #selector(checkForUpdates) } ?? 0) + 1
             let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
             settings.target = self
             settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
@@ -395,6 +401,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     @objc func unlockSweeter() { Purchase.shared.start() }
     @objc func enterLicenseKey() { Purchase.shared.enterKey() }
 
+    @objc private func checkForUpdates() {
+        Updater.shared.check()
+    }
+
     private func menuItem(_ title: String, _ command: String, _ key: String, _ mods: NSEvent.ModifierFlags, _ symbol: String?) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: key)
         item.keyEquivalentModifierMask = mods
@@ -446,6 +456,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     /// Theme checkmarks follow what the page reports.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(checkForUpdates) { return Updater.shared.canCheck }
         if item.action == #selector(toggleLogin) { item.state = SMAppService.mainApp.status == .enabled ? .on : .off }
         if item.tag == 1, let command = item.representedObject as? String {
             let skin = ViewController.shared?.pageState["skin"] as? String

@@ -56,7 +56,7 @@ It is in early testing. Things will break when X changes X Pro.
 3. Open it. macOS stops it the first time, because this test build isn’t notarized by Apple. To allow it: open **System Settings ▸ Privacy & Security**, scroll down to “Sweeter was blocked”, and click **Open Anyway**. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Sweeter.app`.)
 4. Sign in to X inside the Sweeter window. That’s it: Sweeter opens X Pro and draws over it.
 
-**Updating:** choose **Sweeter ▸ Check for Updates…** (in Safari: the command palette, ⇧⌘P). Sweeter also checks once a day and tells you when a new version is out; until you update, a button above the gear in the sidebar opens the update window again. Download it, unzip it, and drag Sweeter to Applications, replacing the old one. Your settings and X sign-in live in macOS’s data folder for Sweeter, not inside the app, so they carry over.
+**Updating:** Sweeter checks once a day and tells you when a new version is out, with its notes. Click **Install Update**, and Sweeter downloads it, replaces itself, and opens again (through [Sparkle](https://sparkle-project.org), the updater many Mac apps use). To check at any time, choose **Sweeter ▸ Check for Updates…**; until you update, a button above the gear in the sidebar opens the update window again. To skip the question, turn on **Install updates automatically** in Settings ▸ General. The first version with this, after 0.25.3, is the last one to install by hand: download it, unzip it, and drag Sweeter to Applications, replacing the old one. In Safari, **Check for Updates…** is in the command palette (⇧⌘P) and offers the download. Your settings and X sign-in live in macOS’s data folder for Sweeter, not inside the app, so they carry over.
 
 ### Optional: use it in Safari instead
 
@@ -109,7 +109,7 @@ node license/test.mjs        # the license server (license/README.md)
 scripts/build-safari.sh      # builds and installs /Applications/Sweeter.app
 ```
 
-Without a Team ID the build is signed ad hoc. To sign with your own Apple Development certificate, put `SWEETER_TEAM=<your Team ID>` in `scripts/local.env` (git ignores it). `scripts/release.sh` makes the downloadable zip.
+Without a Team ID the build is signed ad hoc. To sign with your own Apple Development certificate, put `SWEETER_TEAM=<your Team ID>` in `scripts/local.env` (git ignores it). `scripts/release.sh notes.md` makes the downloadable zip and `appcast.xml`, the signed feed the app reads for updates; both go on the GitHub release.
 
 How it works: `extension/src/page/recorder.js` listens to the responses X Pro’s page receives (it never sends anything); `extension/src/lib` turns them into timelines; `extension/src/ui` draws Sweeter; `extension/src/content/xpro.js` presses X Pro’s buttons. `safari/Sweeter` is the Mac app, which runs the same scripts in its own web view.
 

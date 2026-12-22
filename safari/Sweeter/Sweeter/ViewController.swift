@@ -268,7 +268,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             show: () => post({ type: 'show' }),
             dex: (a) => post({ type: 'dex', address: String(a || '') }),
             chain: (c, op, a) => post({ type: 'chain', chain: String(c || ''), op: String(op || ''), addresses: String(a || '') }),
-            latestRelease: () => post({ type: 'latestRelease' }),
+            updates: (what, o) => post(Object.assign({ type: 'updates', do: String(what || '') }, o || {})),
             dexLogo: (u) => post({ type: 'dexLogo', url: String(u || '') }),
             geckoLogo: (n, a) => post({ type: 'geckoLogo', network: String(n || ''), address: String(a || '') }),
             linkCard: (u) => post({ type: 'linkCard', url: String(u || '') }),
@@ -422,28 +422,15 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 }
                 replyHandler(String(data: data, encoding: .utf8), nil)
             }
-        // The latest Sweeter release on GitHub, for Check for Updates: its
-        // tag, the start of its notes, its page and its zip. Nothing is
-        // downloaded here; Download opens the zip in the browser.
-        case "latestRelease":
-            var req = URLRequest(url: URL(string: "https://api.github.com/repos/starl3xx/sweeter/releases/latest")!)
-            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            Task {
-                guard let (data, response) = try? await URLSession.shared.data(for: req),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    replyHandler(nil, "no answer")
-                    return
-                }
-                let assets = j["assets"] as? [[String: Any]] ?? []
-                let zip = assets.first(where: { ($0["name"] as? String ?? "").lowercased().hasSuffix(".zip") })?["browser_download_url"] as? String ?? ""
-                replyHandler([
-                    "tag": j["tag_name"] as? String ?? "",
-                    "notes": String((j["body"] as? String ?? "").prefix(2000)),
-                    "page": j["html_url"] as? String ?? "",
-                    "zip": zip,
-                ], nil)
+        // Updates are Sparkle's (Updater.swift): the page asks for a check,
+        // changes the two settings, and reads what to show.
+        case "updates":
+            switch body["do"] as? String {
+            case "check": Updater.shared.check()
+            case "set": Updater.shared.set(checks: body["checks"] as? Bool, installs: body["installs"] as? Bool)
+            default: break
             }
+            replyHandler(Updater.shared.state, nil)
         // A token logo from DexScreener's image server, as a data: URL (X's
         // page allows no other image host). Only https on dexscreener.com,
         // images only, small.
@@ -622,7 +609,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     /// The page's question as an NSAlert sheet: a title, text, up to three
     /// buttons (the first is the default; a "Cancel" or "Not Now" takes Esc),
-    /// and either a text field (`input`) or release notes in a scrolling box.
+    /// and a text field (`input`).
     func presentAlert(_ o: [String: Any], done: @escaping (Int, String, String) -> Void) {
         let alert = NSAlert()
         alert.messageText = o["title"] as? String ?? ""
@@ -661,35 +648,6 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             alert.accessoryView = f
             alert.window.initialFirstResponder = f
             field = f
-        } else if let notes = o["notes"] as? String, !notes.isEmpty {
-            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
-            scroll.hasVerticalScroller = true
-            scroll.borderType = .bezelBorder
-            // A text view that grows with its text, inside the scroll view.
-            let size = scroll.contentSize
-            let text = NSTextView(frame: NSRect(x: 0, y: 0, width: size.width, height: 1))
-            text.minSize = NSSize(width: 0, height: 0)
-            text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-            text.isVerticallyResizable = true
-            text.isHorizontallyResizable = false
-            text.autoresizingMask = [.width]
-            text.textContainer?.containerSize = NSSize(width: size.width, height: CGFloat.greatestFiniteMagnitude)
-            text.textContainer?.widthTracksTextView = true
-            text.isEditable = false
-            text.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-            text.textContainerInset = NSSize(width: 4, height: 4)
-            text.string = notes
-            // As tall as the notes, measured, up to 120 points; longer notes
-            // scroll (sizeToFit kept the box's own height for a short note).
-            var height: CGFloat = 20
-            if let lm = text.layoutManager, let tc = text.textContainer {
-                lm.ensureLayout(for: tc)
-                height = ceil(lm.usedRect(for: tc).height) + 2 * text.textContainerInset.height
-            }
-            text.setFrameSize(NSSize(width: size.width, height: height))
-            scroll.documentView = text
-            scroll.frame.size.height = min(120, height + 4)
-            alert.accessoryView = scroll
         }
         let finish = { (response: NSApplication.ModalResponse) in
             done(response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue, field?.stringValue ?? "", emojiField?.stringValue ?? "")

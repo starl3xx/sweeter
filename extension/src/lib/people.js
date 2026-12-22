@@ -69,10 +69,11 @@
   }
 
   // ---------- the people the reader follows, as saved ----------
-  // { account: { next, list: Map(handle -> person) } }, per signed-in
+  // { account: { next, at, list: Map(handle -> person) } }, per signed-in
   // account, both keys lowercase. Saved as one string of short rows, as
   // it can hold thousands: [handle, name, picture, badge, bits]. next: when
-  // to read the whole list again.
+  // to read the whole list again; at: when the account was last here (the
+  // ones used longest ago go first).
   const PIC = 'https://pbs.twimg.com/profile_images/';
   const BADGES = ['', 'blue', 'gold', 'gray'];
   const FOLLOWS_MAX = 4000;
@@ -84,9 +85,9 @@
 
   function packFollows(all) {
     const out = {};
-    for (const [me, f] of Object.entries(all).sort((a, b) => b[1].next - a[1].next).slice(0, ACCOUNTS_MAX)) {
+    for (const [me, f] of Object.entries(all).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, ACCOUNTS_MAX)) {
       const rows = Array.from(f.list.values()).slice(0, FOLLOWS_MAX);
-      out[me] = { next: f.next, list: rows.map((u) => [u.handle, u.name === u.handle ? '' : u.name, u.avatar.startsWith(PIC) ? u.avatar.slice(PIC.length) : u.avatar, Math.max(0, BADGES.indexOf(u.badge || '')), (u.square ? 1 : 0) + (u.followedBy ? 2 : 0)]) };
+      out[me] = { next: f.next, at: f.at || 0, list: rows.map((u) => [u.handle, u.name === u.handle ? '' : u.name, u.avatar.startsWith(PIC) ? u.avatar.slice(PIC.length) : u.avatar, Math.max(0, BADGES.indexOf(u.badge || '')), (u.square ? 1 : 0) + (u.followedBy ? 2 : 0)]) };
     }
     return JSON.stringify(out);
   }
@@ -105,7 +106,7 @@
         const pic = String(r[2] || '');
         list.set(r[0].toLowerCase(), followed({ handle: r[0], name: String(r[1] || ''), avatar: pic && !/^https:/.test(pic) ? PIC + pic : pic, badge: BADGES[r[3]] || null, square: !!(r[4] & 1), followedBy: !!(r[4] & 2) }));
       }
-      all[me] = { next: Number(f.next) || 0, list };
+      all[me] = { next: Number(f.next) || 0, at: Number(f.at) || 0, list };
     }
     return all;
   }

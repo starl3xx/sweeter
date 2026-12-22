@@ -4687,10 +4687,7 @@
       const flip = (on) => {
         u.following = on;
         if (u.followers != null) u.followers = Math.max(0, u.followers + (on ? 1 : -1));
-        // Posts carry the same flag (the Mutuals filter reads it).
-        eachPost((q) => {
-          if (q && !q.unavailable && q.author.id === u.id) q.author.following = on;
-        });
+        markFollowing(u, on);
       };
       flip(want);
       renderProfile();
@@ -4699,7 +4696,7 @@
         flip(!want);
         toast(want ? 'X Pro didn’t confirm the follow.' : 'X Pro didn’t confirm the unfollow.', 'warn');
       } else {
-        followsSet(u, want);
+        followChanged(u, want);
         toast((want ? 'Following @' : 'Unfollowed @') + u.handle, 'follow');
       }
       renderProfile();
@@ -4727,6 +4724,7 @@
       }
       const u = store.profile(p.handle);
       if (u && opts.set) Object.assign(u, opts.set);
+      if (u && opts.set && opts.set.following === false) followChanged(u, false);
       if (opts.done) toast(opts.done);
       renderProfile();
     }
@@ -9725,20 +9723,25 @@
     const FOLLOWS_AGAIN = { read: 7 * 864e5, short: 864e5, failed: 6 * 36e5, closed: 10 * 6e4 };
     let lastInput = Date.now();
     let followsBusy = false;
-    // What this session's tries have read: the next goes on from there.
-    let followsGot = null;
     let followsTries = 0;
+    // Unfollowed or blocked in Sweeter this session: a post or a page that
+    // X Pro loaded before still says otherwise.
+    const followsLeft = new Set();
     let followsTimer = 0;
 
     function followsMine() {
       const me = settings.atFollows !== false && viewer && viewer.handle && viewer.handle.toLowerCase();
-      return me ? followLists[me] || (followLists[me] = { next: 0, list: new Map() }) : null;
+      return me ? followLists[me] || (followLists[me] = { next: 0, at: 0, list: new Map() }) : null;
     }
     function followsSave() {
       clearTimeout(followsTimer);
-      followsTimer = setTimeout(() => save({ follows: Sweeter.people.packFollows(followLists) }), 2000);
+      followsTimer = setTimeout(() => {
+        const mine = followsMine();
+        if (mine) mine.at = Date.now();
+        save({ follows: Sweeter.people.packFollows(followLists) });
+      }, 2000);
     }
-    // One person followed (or no longer), here or as a loaded post says.
+    // One person on the list, or off it.
     function followsSet(u, on) {
       const mine = followsMine();
       if (!mine || !u || !/^\w{1,15}$/.test(u.handle || '')) return;
@@ -9748,11 +9751,39 @@
         if (mine.list.delete(hl)) followsSave();
         return;
       }
+      if (followsLeft.has(hl)) return;
       const now = Sweeter.people.followed(u);
       if (!now.avatar && old) now.avatar = old.avatar;
       if (old ? JSON.stringify(old) === JSON.stringify(now) : mine.list.size >= Sweeter.people.FOLLOWS_MAX) return;
       mine.list.set(hl, now);
       followsSave();
+    }
+    // Every loaded copy of a person says the same (the Mutuals filter and @
+    // suggestions read it): posts, who reposted them, and rows of people.
+    function markFollowing(u, on) {
+      const hl = u.handle.toLowerCase();
+      const set = (x) => {
+        if (x && x.handle && x.handle.toLowerCase() === hl) x.following = on;
+      };
+      set(store.profile(u.handle));
+      eachPost((q) => {
+        if (!q || q.unavailable) return;
+        set(q.author);
+        set(q.repostedBy);
+      });
+      for (const s of store.all()) {
+        for (const b of s.sorted) {
+          if (b.kind === 'person') set(b.person);
+          else if (b.kind === 'notification' && b.n) for (const x of b.n.users || []) set(x);
+        }
+      }
+      atKnown = null;
+    }
+    // X took a follow, an unfollow or a block made in Sweeter.
+    function followChanged(u, on) {
+      markFollowing(u, on);
+      followsLeft[on ? 'delete' : 'add'](u.handle.toLowerCase());
+      followsSet(u, on);
     }
     function followsSeen() {
       const seen = new Set();
@@ -9795,15 +9826,14 @@
       if (r.reason === 'notfound' || settings.atFollows === false) return;
       // Everyone (X counts a few it doesn't list, such as suspended
       // accounts): this is the list. Fewer only add to it.
-      followsGot = new Map([...(followsGot || []), ...got.people]);
-      const most = Sweeter.people.FOLLOWS_MAX;
-      const all = r.ok && followsGot.size >= Math.min(most, pr && pr.followingCount != null ? pr.followingCount * 0.9 : Infinity);
+      const people = pr ? store.followingOf(pr.id) : new Map();
+      const all = r.ok && (people.size >= Sweeter.people.FOLLOWS_MAX || (r.end && pr && pr.followingCount != null && people.size >= pr.followingCount * 0.9));
       if (all) mine.list = new Map();
-      for (const u of followsGot.values()) followsSet(u, true);
-      // A long list takes a few goes.
-      const more = r.reason === 'closed' || (r.ok && got.pages >= FOLLOWS_PAGES && ++followsTries < 3);
+      for (const u of people.values()) followsSet(u, true);
+      // A long list takes a few goes: the next goes on from here.
+      const more = r.reason === 'closed' || (r.ok && !r.end && ++followsTries < 3);
       mine.next = Date.now() + FOLLOWS_AGAIN[all ? 'read' : more ? 'closed' : r.ok ? 'short' : 'failed'];
-      if (all) followsGot = null;
+      if (all) followsTries = 0;
       followsSave();
       if (native && native.log) native.log('following list: ' + (r.ok ? 'read' : r.reason) + ', ' + got.pages + ' pages' + (all ? ', all' : ''));
     }
@@ -11855,6 +11885,9 @@
           for (const c of open) renderDetail(c, false);
           if (rd && rd.post && rd.post.id === p.id) closeReader();
         }
+        const did = (text) => !!rule[0] && rule[0].test(text);
+        if (did('Follow @x')) followChanged(p.author, true);
+        else if (did('Unfollow @x') || did('Block @x')) followChanged(p.author, false);
         toast(say(rule[3]) || 'Done: ' + (typeof match === 'string' ? match : 'X Pro'));
       };
       if (how !== 'ask') return go(false);

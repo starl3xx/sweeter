@@ -178,9 +178,26 @@
     }
 
     // One captured response from the recorder: { op, vars, body }.
-    // The reader's own Following list while Sweeter has X Pro show it (see
-    // gatherFollowing): the people go to whoever asked, not to a column.
+    // Following lists as X Pro has loaded them this session, by user id. X
+    // Pro keeps the pages it has, and shows them again without asking X, so
+    // Sweeter must know them from the first time. The last few people's.
+    const followings = new Map();
+    const FOLLOWINGS_MAX = 4;
+    // The reader's own list while Sweeter has X Pro show it (gatherFollowing).
     let gather = null;
+    function keepFollowing(msg) {
+      const id = String(msg.vars.userId);
+      const list = followings.get(id) || new Map();
+      const ours = !!gather && profileIds.get(id) === gather.handle;
+      // From the top again: X Pro let its own copy go.
+      if (ours && !msg.vars.cursor) list.clear();
+      for (const ins of N.timeline(msg.body)) if (ins.type === 'add') for (const b of ins.blocks) if (b.kind === 'person' && b.person) list.set(b.person.handle.toLowerCase(), Sweeter.people.followed(b.person));
+      followings.delete(id);
+      followings.set(id, list);
+      while (followings.size > FOLLOWINGS_MAX) followings.delete(followings.keys().next().value);
+      if (ours) gather.pages++;
+      return ours;
+    }
 
     function ingest(msg) {
       if (!msg || !msg.op || !msg.body) return null;
@@ -370,11 +387,9 @@
       }
       const src = N.sourceFor(msg.op, msg.vars);
       if (!src) return null;
-      if (gather && msg.op === 'Following' && profileIds.get(String(msg.vars.userId)) === gather.handle) {
-        for (const ins of N.timeline(msg.body)) if (ins.type === 'add') for (const b of ins.blocks) if (b.kind === 'person' && b.person) gather.people.set(b.person.handle.toLowerCase(), b.person);
-        gather.pages++;
-        if (!sources.has(src.key)) return null; // unless the deck has it as a column
-      }
+      // What Sweeter reads for itself never fills a column, not even the
+      // reader's own Following column: it would grow, and lose its place.
+      if (msg.op === 'Following' && keepFollowing(msg)) return null;
       const isNew = !sources.has(src.key);
       const s = ensure(src);
       s.lastError = null;
@@ -647,12 +662,14 @@
         if (id) watched.add(String(id));
         else if (handle) expected.add(String(handle).toLowerCase());
       },
-      // Collects the people in this person's Following list from now on, as
-      // X Pro loads it: { handle, people, pages }. null stops.
+      // Counts the pages of this person's Following list from now on, as X
+      // Pro loads them for Sweeter: { handle, pages }. null stops.
       gatherFollowing(handle) {
-        gather = handle ? { handle: String(handle).toLowerCase(), people: new Map(), pages: 0 } : null;
+        gather = handle ? { handle: String(handle).toLowerCase(), pages: 0 } : null;
         return gather;
       },
+      // Who this person follows, as far as X Pro has loaded it (by lowercase handle).
+      followingOf: (id) => followings.get(String(id)) || new Map(),
       unwatch(handle, id, keep) {
         if (id) {
           watched.delete(String(id));

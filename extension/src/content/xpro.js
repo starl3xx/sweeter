@@ -284,6 +284,12 @@
 
   // Scrolling X Pro’s own column makes X Pro request the next page itself.
   function loadOlder(mapping) {
+    // The reader's Following list lies over a column: away first (the
+    // caller asks again as the scroll goes on).
+    if (reading) {
+      wanted = true;
+      return false;
+    }
     const scope = scopeOf(mapping);
     if (!scope) return false;
     const sc = findScroller(scope.querySelector('[data-testid="multi-column-layout-column-content"]') || scope);
@@ -1626,7 +1632,8 @@
       list().click();
       const cell = () => col() && col().querySelector('[data-testid="UserCell"]');
       if (!(await soon(cell, 8000))) return { ok: false, reason: o.still() ? 'nolist' : 'closed' };
-      for (let misses = 0, i = 0; o.got().pages < o.max && misses < 2 && i < 3 * o.max; i++) {
+      let misses = 0;
+      for (let i = 0; o.got().pages < o.max && misses < 2 && i < 3 * o.max; i++) {
         // A moment for X Pro to draw what came, and to go easy on X.
         await soon(() => false, 300);
         const n = o.got().pages;
@@ -1642,7 +1649,8 @@
         else if (!o.still()) return { ok: false, reason: 'closed' };
         else misses++;
       }
-      return { ok: true };
+      // end: nothing more came, rather than o.max reached.
+      return { ok: true, end: misses >= 2 };
     } finally {
       // X Pro may still be drawing the level just asked for.
       await waitFor(() => stackState(col()), 2500);

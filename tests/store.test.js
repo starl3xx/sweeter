@@ -381,3 +381,22 @@ test('a list’s owner, from ListByRestId', () => {
   s.ingest({ op: 'ListByRestId', vars: { listId: '7' }, body: { data: { list: { id_str: '7', name: 'WL', user_results: { result: { __typename: 'User', rest_id: '1', core: { screen_name: 'starl3xx', name: 'starl3xx' } } } } } } });
   eq([s.listName('7'), s.listOwner('7')], ['WL', 'starl3xx']);
 });
+
+test('a Following list Sweeter reads for itself stays out of the columns', () => {
+  const s = createStore({});
+  const person = (n) => ({ __typename: 'User', rest_id: String(100 + n), core: { name: 'P' + n, screen_name: 'p' + n }, avatar: { image_url: '' } });
+  const page = (from, cursor) => ({ op: 'Following', vars: Object.assign({ userId: '42' }, cursor ? { cursor } : {}), body: { data: { user: { result: { timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries: [0, 1].map((i) => ({ entryId: 'user-' + (from + i), sortIndex: String(900 - from - i), content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineUser', user_results: { result: person(from + i) } } } })) }] } } } } } } });
+  s.ingest({ op: 'UserByScreenName', vars: {}, body: { data: { user: { result: Object.assign(person(0), { rest_id: '42', core: { name: 'Me', screen_name: 'Me_1' } }) } } } });
+  // The reader's own Following column, before and after.
+  s.ingest(page(1));
+  eq(s.get('following:42').sorted.length, 2);
+  const g = s.gatherFollowing('me_1');
+  s.ingest(page(3, 'c1'));
+  eq([g.pages, s.get('following:42').sorted.length], [1, 2]);
+  eq(Array.from(s.followingOf('42').keys()), ['p1', 'p2', 'p3', 'p4'], 'what X Pro had loaded before counts too');
+  s.ingest(page(5));
+  eq(Array.from(s.followingOf('42').keys()), ['p5', 'p6'], 'from the top: afresh');
+  s.gatherFollowing(null);
+  s.ingest(page(7, 'c2'));
+  eq([g.pages, s.get('following:42').sorted.length, s.followingOf('42').size, s.followingOf('9').size], [2, 4, 4, 0]);
+});

@@ -4697,7 +4697,8 @@
       if (r.requested) {
         // A protected account: not followed until they say so.
         flip(false);
-        u.requested = true;
+        // X may have sent the profile again meanwhile: the copy of now.
+        (store.profile(u.handle) || u).requested = true;
         toast('Asked to follow @' + u.handle, 'follow');
       } else if (!r.ok) {
         flip(!want);

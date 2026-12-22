@@ -7913,6 +7913,7 @@
       const files = compose ? compose.files : [];
       const plan = files.length ? Sweeter.photoRow(files.map((f) => f.__shape || null), 4) : null;
       const row = files.length > 1 ? plan : null;
+      const some = heldHere();
       const was = cmpMedia.querySelector('.cm-row');
       const at = was ? was.scrollLeft : 0;
       // The keyboard stays with the photo that had it, or goes to the text.
@@ -7926,8 +7927,8 @@
         const label = cut >= 1 ? '<span class="cm-cut" title="In the feed, X shows the middle of this photo and leaves ' + cut + '% of its width out. Opened, it shows whole.">' + cut + '% cropped</span>' : f.__made === 'split' ? '<span class="cm-cut">' + f.__part + ' of ' + f.__parts + '</span>' : '';
         const act = (cmd, name, tip) => '<button class="cm-act" type="button" data-cmd="' + cmd + '" data-i="' + i + '" title="' + tip + '" aria-label="' + name + ' photo ' + (i + 1) + '. ' + tip + '">' + name + '</button>';
         const acts =
-          (canFit(f) && plan.fits[i] ? act('cmp-fit', 'Fit', 'Show all of it in the feed, with a plain band above and below') : '') +
-          (canSplit(f) && plan.splits[i] ? act('cmp-slice', 'Split', 'Cut it into ' + plan.splits[i].length + ' photos to swipe through') : '') +
+          (!some && canFit(f) && plan.fits[i] ? act('cmp-fit', 'Fit', 'Show all of it in the feed, with a plain band above and below') : '') +
+          (!some && canSplit(f) && plan.splits[i] ? act('cmp-slice', 'Split', 'Cut it into ' + plan.splits[i].length + ' photos to swipe through') : '') +
           (f.__from ? act('cmp-unmake', 'Undo', 'Bring the original photo back') : '');
         const crop = label || acts ? '<div class="cm-do">' + label + acts + '</div>' : '';
         const place = row ? ' data-i="' + i + '" tabindex="0" role="group" aria-label="Photo ' + (i + 1) + ' of ' + files.length + '. Shift and the arrow keys move it." title="Drag to change the order" style="--r:' + row.shapes[i].toFixed(4) + '"' : '';
@@ -7987,10 +7988,14 @@
     const LONGEST = 4096; // px: X keeps no more of a photo
     const HEAVIEST = 5 * 1024 * 1024; // bytes, X's limit for a photo
     // What would send or save the photos waits for it: true once it is done,
-    // false when the photo couldn't be changed.
+    // false when the photo couldn't be changed, or why it wasn't.
     let photoWork = null;
     let saveWaits = null; // a Save of the close question that waits for it
     const PHOTO_FAIL = 'Sweeter couldn’t change this photo.';
+    const PHOTO_FULL = 'A post can have up to four photos, so this one wasn’t split.';
+    // Photos of this post that stay in the Mac window: X's row has them too,
+    // in shapes unknown here, so there is no telling what it would crop.
+    const heldHere = () => !!(compose && compose.thread[compose.at] && (compose.thread[compose.at].held || []).length);
     // Does `then` once no photo is being changed, if the same post is still
     // open; a failed change stops what would send it (`sends`).
     function afterPhoto(sends, then) {
@@ -7998,8 +8003,8 @@
       if (!photoWork) return then();
       photoWork.then((ok) => {
         if (compose !== c || posting) return;
-        if (ok || !sends) then();
-        else toast(PHOTO_FAIL + ' Nothing was sent.', 'warn');
+        if (ok === true || !sends) then();
+        else toast((ok || PHOTO_FAIL) + ' Nothing was sent.', 'warn');
       });
     }
     const canFit = (f) => STILL.includes(f.type) && f.__made !== 'split';
@@ -8087,8 +8092,8 @@
           // Photos were added meanwhile.
           if (p.files.length + (p.held || []).length - 1 + made.length > MOST) {
             dropFiles(made);
-            toast('A post can have up to four photos, so this one wasn’t split.', 'warn');
-            return true;
+            toast(PHOTO_FULL, 'warn');
+            return PHOTO_FULL;
           }
           if (f === descFile) closeDesc(false);
           const i = p.files.indexOf(f);
@@ -8112,7 +8117,7 @@
     }
     function fitPhoto(i) {
       const f = compose && compose.files[i];
-      const shape = f && canFit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).fits[i];
+      const shape = f && canFit(f) && !heldHere() && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).fits[i];
       if (!shape) return;
       // One fitted before, and cropped again in a new order: from the original.
       const from = f.__from || f;
@@ -8126,7 +8131,7 @@
     }
     function splitPhoto(i) {
       const f = compose && compose.files[i];
-      const parts = f && canSplit(f) && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).splits[i];
+      const parts = f && canSplit(f) && !heldHere() && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).splits[i];
       if (!parts) return;
       changePhoto(f, async () => {
         const img = await photoImage(f);

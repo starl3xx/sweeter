@@ -1653,13 +1653,19 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.stash()
             guard self.thread.contains(where: { $0 === post }) else { return }
             // A split may have finished since the page counted.
-            for i in take where i >= 0 && i < items.count && post.media.count < Self.mostPhotos { post.media.append(items[i]) }
+            let new = take.filter(items.indices.contains).map { items[$0] }
+            let room = max(0, Self.mostPhotos - post.media.count)
+            post.media += new.prefix(room)
             self.media = self.thread[self.at].media
             self.mediaByKey[key] = self.thread.flatMap(\.media)
             self.rebuildMediaRow()
             self.rebuildRows()
             // The page's status line says what it didn't take; the sync's state carries it.
             self.sync()
+            if new.count > room {
+                let n = new.count - room
+                self.say("A post can have up to four photos, so " + (n == 1 ? "one wasn’t added." : "\(n) weren’t added."))
+            }
         }
     }
 
@@ -1746,7 +1752,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// Fit or Split: the photo's new files take its place, and keep it for
     /// Undo. The page said how (askRow); the bytes are here.
     private func change(_ tile: ComposeMediaTile, fit: Bool) {
-        guard isOpen, !busy, !adding, !changing, let m = tile.media, let i = mediaRow.tiles.firstIndex(where: { $0 === tile }), let x = mediaRow.layoutOfX else { return }
+        guard isOpen, !busy, !uploading, !adding, !changing, let m = tile.media, let i = mediaRow.tiles.firstIndex(where: { $0 === tile }), let x = mediaRow.layoutOfX else { return }
         let shape = fit && x.fits.indices.contains(i) ? x.fits[i] : nil
         let parts = !fit && x.splits.indices.contains(i) ? x.splits[i] : nil
         guard shape != nil || parts != nil else { return }
@@ -1790,7 +1796,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                 }
                 // Photos were added meanwhile.
                 if post.media.count - 1 + new.count > Self.mostPhotos {
-                    self.say("A post can have up to four photos, so this one wasn’t split.")
+                    self.say("A post can have up to four photos, so this one wasn’t split." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
+                    return go(false)
                 } else {
                     post.media.replaceSubrange(at ... at, with: new)
                     self.media = self.thread[self.at].media
@@ -1805,7 +1812,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// The original again, in place of the photo made from it, or of the
     /// first of its pieces still here.
     private func undoChange(_ m: ComposeMedia) {
-        guard !busy, !changing, let from = m.from, let at = media.firstIndex(where: { $0.from === from }) else { return }
+        guard !busy, !uploading, !changing, let from = m.from, let at = media.firstIndex(where: { $0.from === from }) else { return }
         if m.piece == nil { from.alt = m.alt }
         media.removeAll { $0.from === from }
         media.insert(from, at: at)

@@ -116,12 +116,49 @@ enum SweeterColor {
     static var discPinkText: NSColor { pick({ toward($0.solid, 0.45, $0) }, hex(0x8A_1F4B), hex(0xFF_D0E0)) }
 }
 
-/// An SF Symbol in one color. Its shape is drawn as in Light mode: with a
-/// palette color, Dark mode filled face.smiling's face, so the bar's Emoji
-/// tool was a solid disc.
+/// A tool's icon: an SF Symbol, one of Sweeter's own drawings
+/// (Assets.xcassets/Compose, made from the page's icons.js by
+/// scripts/compose-icons.mjs), or a letter in the Mac's serif face.
+enum ComposeIcon {
+    case symbol(String)
+    case drawing(String)
+    case letter(String, italic: Bool)
+}
+
+/// An icon in one color. An SF Symbol's shape is drawn as in Light mode:
+/// with a palette color, Dark mode filled face.smiling's face, so the bar's
+/// Emoji tool was a solid disc.
 enum ComposeSymbol {
     static func image(_ name: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSImage? {
-        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight)) else { return nil }
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight)).map { tinted($0, color) }
+    }
+
+    /// `size` is an SF Symbol's; a drawing and a letter have their own.
+    static func image(_ icon: ComposeIcon, size: CGFloat, color: NSColor) -> NSImage? {
+        switch icon {
+        case .symbol(let name): return image(name, size: size, weight: .medium, color: color)
+        case .drawing(let name): return NSImage(named: "compose-" + name).map { tinted($0, color) }
+        case .letter(let c, let italic): return tinted(letter(c, italic: italic), color)
+        }
+    }
+
+    /// A capital in the middle of a 20-point box, by its own outline.
+    private static func letter(_ c: String, italic: Bool) -> NSImage {
+        let plain = NSFont.systemFont(ofSize: 17, weight: italic ? .semibold : .bold).fontDescriptor
+        var face = plain.withDesign(.serif) ?? plain
+        if italic { face = face.withSymbolicTraits(face.symbolicTraits.union(.italic)) }
+        let font = NSFont(descriptor: face, size: 17) ?? .boldSystemFont(ofSize: 17)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: c, attributes: [.font: font]))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        return NSImage(size: NSSize(width: 20, height: 20), flipped: false) { r in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.textPosition = CGPoint(x: r.midX - ink.midX, y: r.midY - ink.midY)
+            CTLineDraw(line, ctx)
+            return true
+        }
+    }
+
+    private static func tinted(_ img: NSImage, _ color: NSColor) -> NSImage {
         // Resolved now, in the drawing's appearance: the image draws later.
         let cg = color.cgColor
         let solid = cg.copy(alpha: 1) ?? cg
@@ -571,16 +608,20 @@ final class ComposeDockButton: NSButton {
         didSet { needsDisplay = true }
     }
 
-    private var symbolName = ""
+    private var icon = ComposeIcon.symbol("")
     private var pointSize: CGFloat = 15
 
     convenience init(symbol: String, label: String, tip: String, side: CGFloat = 36) {
+        self.init(icon: .symbol(symbol), label: label, tip: tip, side: side)
+    }
+
+    convenience init(icon: ComposeIcon, label: String, tip: String, side: CGFloat = 36) {
         self.init(frame: .zero)
         pointSize = max(8, (side * 0.42).rounded())
         isBordered = false
         setButtonType(.momentaryPushIn)
         title = ""
-        symbolName = symbol
+        self.icon = icon
         toolTip = tip
         setAccessibilityLabel(label)
         translatesAutoresizingMaskIntoConstraints = false
@@ -610,7 +651,7 @@ final class ComposeDockButton: NSButton {
         }
         // Idle tools at 72% of the text color, on ones in full; a third while disabled.
         let color = (on ? SweeterColor.pinkText : SweeterColor.text).withAlphaComponent((on ? 1 : 0.72) * (isEnabled ? 1 : 0.35))
-        guard let img = ComposeSymbol.image(symbolName, size: pointSize, weight: .medium, color: color) else { return }
+        guard let img = ComposeSymbol.image(icon, size: pointSize, color: color) else { return }
         let r = NSRect(x: (bounds.width - img.size.width) / 2, y: (bounds.height - img.size.height) / 2, width: img.size.width, height: img.size.height)
         img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }

@@ -791,7 +791,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         for group in [[Tool.photo, .gif, .emoji], [.bold, .italic], [.poll, .schedule]] {
             if !bar.arrangedSubviews.isEmpty { bar.setCustomSpacing(8, after: bar.arrangedSubviews[bar.arrangedSubviews.count - 1]) }
             for t in group {
-                let b = ComposeDockButton(symbol: t.symbol, label: t.label, tip: t.tip)
+                let b = ComposeDockButton(icon: t.icon, label: t.label, tip: t.tip)
                 b.identifier = NSUserInterfaceItemIdentifier(t.rawValue)
                 b.target = self
                 b.action = #selector(dockPressed(_:))
@@ -2174,16 +2174,16 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private enum Tool: String, CaseIterable {
         case photo, gif, emoji, bold, italic, poll, schedule, thread
 
-        var symbol: String {
+        var icon: ComposeIcon {
             switch self {
-            case .photo: return "photo.on.rectangle"
-            case .gif: return "rectangle.and.text.magnifyingglass"
-            case .emoji: return "face.smiling"
-            case .bold: return "bold"
-            case .italic: return "italic"
-            case .poll: return "chart.bar.xaxis"
-            case .schedule: return "calendar.badge.clock"
-            case .thread: return "plus.square.on.square"
+            case .photo: return .drawing("media")
+            case .gif: return .drawing("gif")
+            case .emoji: return .drawing("emoji")
+            case .bold: return .letter("B", italic: false)
+            case .italic: return .letter("I", italic: true)
+            case .poll: return .drawing("poll")
+            case .schedule: return .drawing("schedule")
+            case .thread: return .symbol("plus.square.on.square")
             }
         }
 

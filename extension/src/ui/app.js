@@ -741,6 +741,10 @@
       '<p class="tip-b" aria-live="polite"></p>' +
       '<div class="tip-f"><label><input type="checkbox" class="tip-on">Show a tip when Sweeter opens</label><span class="grow"></span>' +
       '<button type="button" data-cmd="tip-act" hidden></button><button type="button" data-cmd="tip-next">Next Tip</button></div></div>' +
+      '<div class="tip star" hidden role="region" aria-label="' + h(T.STAR.title) + '"><div class="tip-h"><span class="tip-ic">' + icon('star') + '</span><b>' + h(T.STAR.title) + '</b><span class="grow"></span>' +
+      '<button class="x" type="button" data-cmd="star-close" aria-label="Close (Esc)">' + icon('x') + '</button></div>' +
+      '<p class="tip-b" aria-live="polite"></p>' +
+      '<div class="tip-f"><span class="grow"></span><button type="button" data-cmd="star-close">Dismiss</button><button type="button" class="done" data-cmd="star-go">Star on GitHub</button></div></div>' +
       '<div class="utoast" hidden role="status" aria-live="polite"></div>' +
       '<div class="peekbar" hidden role="status"><span class="peek-t"></span><button type="button" data-cmd="peek-end">Hide Again</button></div>' +
       '<div class="toast" hidden role="status" aria-live="polite"></div></div>' +
@@ -832,7 +836,8 @@
     const ntBack = shadow.querySelector('.nt-back');
     const upBack = shadow.querySelector('.up-back');
     const wcBack = shadow.querySelector('.wc-back');
-    const tipEl = shadow.querySelector('.tip');
+    const tipEl = shadow.querySelector('.tip:not(.star)');
+    const starEl = shadow.querySelector('.tip.star');
     const fab = shadow.querySelector('.fab');
 
     // Column identity: every column on screen has a view id. An X Pro
@@ -5647,6 +5652,7 @@
       act.hidden = !tipNow.act;
       act.textContent = tipNow.act ? tipNow.act[0] : '';
       tipEl.querySelector('.tip-on').checked = settings.tips !== false;
+      starEl.hidden = true; // the same corner; unanswered, it asks after the next launch
       tipEl.hidden = false;
     }
     function closeTip() {
@@ -5688,6 +5694,38 @@
       if (!settings.welcomed && settings.firstOpenAt) openWelcome();
       else if (T.tipDue(settings, Date.now())) showTip(true);
     }
+
+    // The star card (its rules: tips.js), in the tip's corner. It waits for
+    // a pause in the reading, so a run of input sets one timer, not many.
+    // Any answer closes it for good: the button, Dismiss, × or Esc.
+    const STAR_INPUT = ['pointerdown', 'keydown', 'wheel', 'focus'];
+    let inputAt = 0;
+    let idleTimer = 0;
+    function onInput() {
+      inputAt = Date.now();
+      if (idleTimer || !settings.visible) return;
+      idleTimer = setTimeout(onIdle, T.STAR_IDLE);
+      if (T.countDay(settings, inputAt)) persist();
+    }
+    function onIdle() {
+      const left = inputAt + T.STAR_IDLE - Date.now();
+      idleTimer = left > 0 ? setTimeout(onIdle, left) : 0;
+      // Not over something else, nor while another window or app has the
+      // keys: the next input here starts the wait again.
+      if (idleTimer || !T.starDue(settings) || booting || !settings.visible || !document.hasFocus() || !tipEl.hidden || sheetOpen()) return;
+      for (const type of STAR_INPUT) window.removeEventListener(type, onInput, true);
+      starEl.querySelector('.tip-b').textContent = T.STAR.text;
+      starEl.hidden = false;
+    }
+    if (!settings.starClosed) for (const type of STAR_INPUT) window.addEventListener(type, onInput, { capture: true, passive: true });
+    function closeStar() {
+      if (starEl.hidden) return;
+      starEl.hidden = true;
+      settings.starClosed = 1;
+      persist();
+      if (starEl.contains(shadow.activeElement)) app.focus({ preventScroll: true });
+    }
+
     // The “Show a tip” boxes (the tip card and the welcome’s last slide).
     for (const el of [tipEl, wcBack]) {
       el.addEventListener('change', (e) => {
@@ -10058,6 +10096,13 @@
         case 'tip-close':
           closeTip();
           break;
+        case 'star-close':
+          closeStar();
+          break;
+        case 'star-go':
+          closeStar();
+          openUrl(T.STAR.url);
+          break;
         case 'tip-next':
           showTip(false);
           break;
@@ -12255,6 +12300,7 @@
         case 'Escape': {
           const c = focusCol();
           if (!tipEl.hidden) closeTip();
+          else if (!starEl.hidden) closeStar();
           else if (c && c.detail) closeDetail(c);
           else if (c && c.find) closeFind(c);
           else selectCell(null);

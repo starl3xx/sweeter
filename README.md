@@ -71,6 +71,7 @@ The Sweeter app needs none of this.
 ## Using it
 
 - The first time it opens, Sweeter shows a short welcome; after that, a tip when it opens (at most every few hours). Turn tips off in the tip itself or in Settings. **Help ▸ Welcome to Sweeter** shows the welcome again (in Safari: the command palette).
+- After more than five days of use, Sweeter shows a small card that asks for a star on GitHub, when you pause for 30 seconds. **Star on GitHub** opens this page in your browser. Any answer, **Dismiss** and **Esc** included, ends it for good.
 - **⌥X** shows or hides Sweeter over X Pro. Anything Sweeter doesn’t do yet is one key away in X Pro itself. The Mac app always opens in Sweeter’s view; signing in to X happens on X’s own pages, before Sweeter appears.
 - **j / k** move through posts, **1–9** jump to a column, **n** writes a post, **/** finds in a column, **,** opens Settings, and **?** lists every key. Settings ▸ Keyboard ▸ **Change** moves a single key (j, k, l, t, r, b, and the rest) to one you choose; the chord keys (c, g, d), the digits, f, [ ], and the size keys (− + =) stay put. X Pro’s own keys work too: **c n** adds a column, **g h** goes to Home, **d 1** switches to your first deck, and so on.
 - **⇧⌘P** opens the command palette: every command, found by typing.

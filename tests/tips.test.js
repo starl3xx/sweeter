@@ -60,3 +60,18 @@ test('tips: markup escapes text and draws keys', () => {
   eq(W.markup('{<}'), '<kbd>&lt;</kbd>');
   eq(W.markup('a {b} and {c}'), 'a <kbd>b</kbd> and <kbd>c</kbd>');
 });
+
+test('star: asks after more than five days of use, and never after an answer', () => {
+  const s = {};
+  const at = (d, h) => new Date(2026, 11, d, h || 9).getTime();
+  ok(W.countDay(s, at(1)), 'the first day counts');
+  ok(!W.countDay(s, at(1, 23)), 'once a day');
+  for (const d of [2, 5, 9, 20]) W.countDay(s, at(d));
+  eq(s.starDays, 5);
+  ok(!W.starDue(s), 'five days: not yet');
+  ok(W.countDay(s, at(21)) && W.starDue(s), 'the sixth, days off between or not');
+  ok(!W.countDay(s, at(22)), 'enough: nothing more to save');
+  s.starClosed = 1;
+  ok(!W.starDue(s) && !W.countDay(s, at(23)), 'answered');
+  ok(!/['"\u2014]/.test(W.STAR.title + W.STAR.text), 'house style');
+});

@@ -1165,7 +1165,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .wc-dots i{width:6px;height:6px;border-radius:50%;background:var(--div)}
 .wc-dots i.on{background:var(--accent-solid)}
 .wc-foot button,.tip-f button{font:inherit;border:0;border-radius:6px;padding:5px 14px;background:var(--chip,rgba(127,127,127,.14));color:var(--t2);cursor:pointer}
-.wc-foot button.done{background:var(--accent-solid);color:var(--on-accent);font-weight:600}
+.wc-foot button.done,.tip-f button.done{background:var(--accent-solid);color:var(--on-accent);font-weight:600}
 .wc-foot button[hidden],.tip-f button[hidden]{display:none}
 .tip{position:absolute;right:18px;bottom:18px;width:min(320px,calc(100% - 36px));box-sizing:border-box;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 14px 40px var(--shadow),0 0 0 1px rgba(0,0,0,.1);padding:10px 12px 12px 14px;z-index:4;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;animation:sweeter-sheet .22s cubic-bezier(.2,.85,.25,1)}
 .tip[hidden]{display:none}

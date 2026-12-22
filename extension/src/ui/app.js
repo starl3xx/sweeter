@@ -4753,13 +4753,43 @@
     // Drag an X Pro column by its title bar, or its icon in the sidebar, to
     // move it: X Pro gets the new order, as with Move Left and Right, so
     // every device follows. Views and merged columns ride along after their
-    // column. The others slide aside to show where it lands; after the drop
-    // they stay there until X Pro has the new order (or slide back when it
-    // doesn't take it). A press that doesn’t move stays a click.
+    // column. The others slide aside to show where it lands. Let go, it
+    // glides into that place and is done there; X Pro gets its keys only
+    // then, so its work never holds up the glide. They stay there until X
+    // Pro has the new order (or slide back when it doesn't take it). A press
+    // that doesn’t move stays a click.
     let colDragEnd = 0;
     let colDragCancel = null; // while a drag is on: Esc ends it (onWindowKey)
     let dropHold = null; // after a drop, until X Pro's order is drawn
     const EDGE = 48; // near an edge of the deck, the columns scroll
+    const PACE = 1100; // px a second, with the pointer at the edge itself
+    // How long a glide of d px takes: a short way is quick, a long one no rush.
+    const glideMs = (d) => (reduceMotion.matches ? 0 : Math.round(Math.min(420, 240 + Math.abs(d) * 0.3)));
+    function glide(d) {
+      const ms = glideMs(d);
+      app.style.setProperty('--glide', ms + 'ms');
+      return ms + 20;
+    }
+    // With columns that snap, an edge may have scrolled the deck off its stop:
+    // it goes to the nearest one as the column lands, not in a jump when
+    // snapping comes back. True when it has some way to go.
+    function toStop() {
+      if (!settings.snap) return false;
+      const x = colsEl.scrollLeft;
+      const most = colsEl.scrollWidth - colsEl.clientWidth;
+      if (x >= most - 1) return false;
+      let best = null;
+      for (const c of shown()) {
+        const el = (cols.get(c.vid) || {}).el;
+        if (!el || !el.offsetWidth) continue;
+        const d = parseFloat((/translateX\((.*)px\)/.exec(el.style.transform) || [])[1]) || 0;
+        const at = Math.min(most, el.offsetLeft - (el.offsetParent === colsEl ? 0 : colsEl.offsetLeft) + d);
+        if (best === null || Math.abs(at - x) < Math.abs(best - x)) best = at;
+      }
+      if (best === null || Math.abs(best - x) < 1) return false;
+      colsEl.scrollTo({ left: best, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+      return true;
+    }
     // `now`: the new order is being drawn, so nothing slides. Until it is
     // done no other drag starts.
     function releaseDrop(now) {
@@ -4769,13 +4799,17 @@
         if (dropHold !== hold) return;
         dropHold = null;
         app.classList.remove('settling');
-        for (const el of hold.els) el.classList.remove('lifted');
+        for (const el of hold.els) el.classList.remove('landing');
         heldTabs(false);
       };
-      for (const el of hold.els) el.style.transform = '';
-      if (now) return done();
+      if (now) {
+        for (const el of hold.els) el.style.transform = '';
+        return done();
+      }
       hold.going = true;
-      setTimeout(done, 200);
+      const ms = glide(hold.far);
+      for (const el of hold.els) el.style.transform = '';
+      setTimeout(done, !hold.down && toStop() ? Math.max(ms, 500) : ms);
     }
     // `strip` holds the handles' columns or icons, `elOf` finds one by its
     // view id, and `down` is true for the sidebar, which runs top to bottom.
@@ -4791,22 +4825,26 @@
       let target = null;
       let frame = 0;
       let slot = 0; // where the lifted one lands, from its own place
+      let off = 0; // where it is now, from there too
+      let last = 0; // when the deck last scrolled at an edge
+      const gap = parseFloat(getComputedStyle(strip)[down ? 'rowGap' : 'columnGap']) || 0;
       const touched = new Set();
       const shift = (el, d) => {
         touched.add(el);
-        el.style.transform = d ? (down ? 'translateY(' : 'translateX(') + Math.round(d) + 'px)' : '';
+        el.style.transform = d ? (down ? 'translateY(' : 'translateX(') + d + 'px)' : '';
       };
       // Each X Pro column with the views or merged column that follow it
       // (buildLayout puts them right after it), as far as they are on
       // screen, in order. A hidden column whose view shows still owns that
       // view’s place; a follower of one that can’t move has none. Offsets
-      // leave the slide's own transforms out.
+      // leave the slide's own transforms out, but are whole pixels; `size`
+      // is exact, so a slot is just where the new order will draw it.
       const spans = () => {
         const out = [];
         let cur = null;
         for (const x of layout) {
           if (!x.view && !x.merge) {
-            cur = x.m && x.m.id && !removing.has(x.vid) ? { e: x, els: [], from: Infinity, to: -Infinity } : null;
+            cur = x.m && x.m.id && !removing.has(x.vid) ? { e: x, els: [], from: Infinity, to: -Infinity, size: -gap } : null;
             if (cur) out.push(cur);
           }
           const el = cur && elOf(x.vid);
@@ -4816,6 +4854,8 @@
           cur.els.push(el);
           cur.from = Math.min(cur.from, at);
           cur.to = Math.max(cur.to, at + size);
+          const b = el.getBoundingClientRect();
+          cur.size += (down ? b.height : b.width) + gap;
         }
         return out.filter((sp) => sp.els.length);
       };
@@ -4823,8 +4863,14 @@
         frame = 0;
         if (!on) return;
         const box = strip.getBoundingClientRect();
-        const edge = down ? 0 : p < box.left + EDGE ? -1 : p > box.right - EDGE ? 1 : 0;
-        if (edge) strip.scrollLeft += edge * 14;
+        // Faster the nearer the edge, and as fast on any display.
+        const edge = down ? 0 : p < box.left + EDGE ? -Math.min(1, (box.left + EDGE - p) / EDGE) : p > box.right - EDGE ? Math.min(1, (p - box.right + EDGE) / EDGE) : 0;
+        const t = performance.now();
+        if (edge) {
+          const step = edge * PACE * (last ? Math.min(50, t - last) / 1000 : 0.016);
+          strip.scrollLeft += Math.sign(step) * Math.max(1, Math.round(Math.abs(step)));
+        }
+        last = edge ? t : 0;
         const all = spans();
         const a = all.findIndex((s) => s.e.vid === c.vid);
         if (a < 0) return end(null);
@@ -4836,18 +4882,17 @@
         const at = down ? p - pr.top - par.clientTop : p - pr.left - par.clientLeft + strip.scrollLeft;
         const k = others.filter((s) => (s.from + s.to) / 2 < at).length;
         target = k === a ? null : k < a ? others[k].e : others[k - 1].e;
-        const gap = all.length > 1 ? Math.max(0, Math.min(12, all[1].from - all[0].to)) : 0;
-        const size = me.to - me.from + gap;
+        const size = me.size + gap;
         slot = 0;
         others.forEach((s, i) => {
           const d = i >= a && i < k ? -size : i < a && i >= k ? size : 0;
-          if (d) slot -= Math.sign(d) * (s.to - s.from + gap);
+          if (d) slot -= Math.sign(d) * (s.size + gap);
           for (const el of s.els) shift(el, d);
         });
-        const d = p - (down ? y0 : x0) + (down ? 0 : strip.scrollLeft - scroll0);
+        off = p - (down ? y0 : x0) + (down ? 0 : strip.scrollLeft - scroll0);
         for (const el of me.els) {
           el.classList.add('lifted');
-          shift(el, d);
+          shift(el, off);
         }
         if (edge) frame = requestAnimationFrame(place);
       };
@@ -4881,10 +4926,21 @@
         const to = ev && ev.type === 'pointerup' ? target : null;
         app.classList.remove('reordering');
         app.classList.add('settling');
-        dropHold = { els: touched, going: false };
+        // Its lift goes as it glides, and it stays above the ones it passes.
+        const mine = Array.from(touched).filter((el) => el.classList.contains('lifted'));
+        for (const el of mine) el.classList.replace('lifted', 'landing');
+        const hold = (dropHold = { els: touched, going: false, far: to ? slot : off, down });
         if (!to) return releaseDrop(false);
-        for (const el of touched) if (el.classList.contains('lifted')) shift(el, slot);
-        Promise.resolve(moveTo(c, to)).then(() => releaseDrop(false), () => releaseDrop(false));
+        setFocus(c.vid);
+        const ms = glide(slot - off);
+        for (const el of mine) shift(el, slot);
+        if (!down) toStop();
+        const back = () => dropHold === hold && releaseDrop(false);
+        setTimeout(() => {
+          // Taken: drawing the new order lets go of them (remap). Should that
+          // not come, they don't wait for ever.
+          Promise.resolve(moveTo(c, to, true)).then((r) => (r && r.ok ? setTimeout(back, 3000) : back()), back);
+        }, ms);
       };
       // Esc puts it back where it was.
       colDragCancel = () => {
@@ -5109,8 +5165,9 @@
       moveTo(c, neighbor(c, dir));
     }
     // To the place of n, another X Pro column (a drag ends here too, and
-    // waits for the answer).
-    function moveTo(c, n) {
+    // waits for the answer; `placed`: the column is seen in its new place
+    // already, so nothing scrolls to it or points it out).
+    function moveTo(c, n, placed) {
       if (refuseDelegated(c.key)) return;
       const m = mapOf(c);
       if (!m || !n || !n.m || n.vid === c.vid || !removable(m)) return;
@@ -5120,7 +5177,7 @@
       if (a < 0 || b < 0) return toast('X Pro hasn’t shown both columns yet.', 'warn');
       return xproOp(async () => {
         const r = await xpro.moveColumn(m.id, b - a);
-        return r.ok ? { ok: true, id: m.id } : r;
+        return r.ok ? { ok: true, id: m.id, placed } : r;
       });
     }
     function clearInXPro(c) {
@@ -6356,6 +6413,7 @@
           const g = activeGroup();
           if (m && g && !g.vids.includes(m.vid)) saveGroups((settings.groups || []).map((x) => (x.id === g.id ? Object.assign({}, x, { vids: x.vids.concat([m.vid]) }) : x)));
           if (m && cols.has(m.vid)) {
+            if (r.placed) return;
             goCol(m.vid);
             const el = cols.get(m.vid).el;
             el.classList.add('flash');

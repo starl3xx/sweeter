@@ -11,6 +11,7 @@
 		4A5B8F34306AC8D60046AF31 /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F32306AC8D60046AF31 /* Main.html */; };
 		4A5B8F36306AC8D60046AF31 /* Icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F35306AC8D60046AF31 /* Icon.png */; };
 		4A5B8F6C306AC8D80046AF31 /* sweeter-hero.mov in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F6B306AC8D80046AF31 /* sweeter-hero.mov */; };
+		4A5B8FA0306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */; };
 		4A5B8F38306AC8D60046AF31 /* Style.css in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F37306AC8D60046AF31 /* Style.css */; };
 		4A5B8F3A306AC8D60046AF31 /* Script.js in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F39306AC8D60046AF31 /* Script.js */; };
 		4A5B8F3C306AC8D60046AF31 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F3B306AC8D60046AF31 /* ViewController.swift */; };
@@ -78,6 +79,7 @@
 		4A5B8F59306AC8D80046AF31 /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = ../../../extension/icons; sourceTree = "<group>"; };
 		4A5B8F5A306AC8D80046AF31 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../../extension/manifest.json; sourceTree = "<group>"; };
 		4A5B8F5B306AC8D80046AF31 /* src */ = {isa = PBXFileReference; lastKnownFileType = folder; name = src; path = ../../../extension/src; sourceTree = "<group>"; };
+		4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "THIRD-PARTY-NOTICES.txt"; path = "../../../../THIRD-PARTY-NOTICES.txt"; sourceTree = "<group>"; };
 		4A5B8F63306AC8D80046AF31 /* SettingsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindow.swift; sourceTree = "<group>"; };
 		4A5B8F65306AC8D80046AF31 /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
 		4A5B8F67306AC8D80046AF31 /* AboutWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutWindow.swift; sourceTree = "<group>"; };
@@ -159,6 +161,7 @@
 				4A5B8F32306AC8D60046AF31 /* Main.html */,
 				4A5B8F35306AC8D60046AF31 /* Icon.png */,
 				4A5B8F6B306AC8D80046AF31 /* sweeter-hero.mov */,
+				4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */,
 				4A5B8F37306AC8D60046AF31 /* Style.css */,
 				4A5B8F39306AC8D60046AF31 /* Script.js */,
 			);
@@ -275,6 +278,7 @@
 			files = (
 				4A5B8F36306AC8D60046AF31 /* Icon.png in Resources */,
 				4A5B8F6C306AC8D80046AF31 /* sweeter-hero.mov in Resources */,
+				4A5B8FA0306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt in Resources */,
 				4A5B8F3F306AC8D60046AF31 /* Main.storyboard in Resources */,
 				4A5B8F3A306AC8D60046AF31 /* Script.js in Resources */,
 				4A5B8F34306AC8D60046AF31 /* Main.html in Resources */,

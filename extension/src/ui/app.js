@@ -968,17 +968,29 @@
       problemSent.set(id, Date.now());
       signal('problem', { id });
     }
-    function toast(msg, kind) {
+    // `act` ({ label, title, run }) puts a button in it, and it stays longer:
+    // as long as the pointer or the keyboard is on it.
+    let toastAct = null;
+    function toast(msg, kind, act) {
       const k = kind === 'warn' || kind === 'info' ? kind : 'ok';
       if (k === 'warn') {
         lastProblem = { msg: String(msg), at: Date.now() };
         noteProblem(msg);
       }
       toastEl.dataset.kind = k;
-      toastEl.innerHTML = icon(k === 'ok' ? (kind && Sweeter.SYMBOLS && Sweeter.SYMBOLS[kind] ? kind : 'check') : k) + '<span>' + h(msg) + '</span>';
+      toastEl.innerHTML = icon(k === 'ok' ? (kind && Sweeter.SYMBOLS && Sweeter.SYMBOLS[kind] ? kind : 'check') : k) + '<span>' + h(msg) + '</span>' + (act ? '<button type="button" data-cmd="toast-act" title="' + h(act.title || act.label) + '">' + h(act.label) + '</button>' : '');
+      toastAct = act || null;
+      toastEl.classList.toggle('acts', !!act);
       toastEl.hidden = false;
+      toastFor(act ? 7000 : 1800);
+    }
+    function toastFor(ms) {
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => (toastEl.hidden = true), 1800);
+      toastTimer = setTimeout(() => {
+        if (toastAct && (toastEl.matches(':hover') || toastEl.contains(shadow.activeElement))) return toastFor(1500);
+        toastEl.hidden = true;
+        toastAct = null;
+      }, ms);
     }
 
     // ---------- contract addresses ----------
@@ -6620,6 +6632,45 @@
       return found;
     }
 
+    // Shows a post in the first column that has it, `vid` before the others,
+    // with its conversation open. False when no column has it.
+    function showPost(vid, bkey, url) {
+      const sid = (/\/status\/(\d+)/.exec(url || '') || [])[1];
+      const order = layout.filter((e) => !removing.has(e.vid)).sort((a, b) => (a.vid === vid ? -1 : b.vid === vid ? 1 : 0));
+      for (const e of order) {
+        const c = cols.get(e.vid);
+        if (!c) continue;
+        // A reply in the conversation it was written in is on screen there.
+        const here = !bkey && sid && c.detail && c.dlist && c.dlist.querySelector('.cell[data-id="' + sid + '"]');
+        if (here) {
+          goCol(e.vid, true);
+          requestAnimationFrame(() => selectCell(here, true));
+          return true;
+        }
+        let node = (e.vid === vid && bkey && c.nodes.get(bkey)) || (sid && c.list.querySelector('.cell[data-id="' + sid + '"]'));
+        if (!node && c.drawnCount < c.visCount) {
+          // Beyond the drawn window: draw down to it.
+          const s2 = store.get(c.key);
+          const k = s2 ? visibleBlocks(s2, c).findIndex((x) => (e.vid === vid && x.b.key === bkey) || blockHas(x.b, sid)) : -1;
+          if (k >= 0) {
+            c.limit = k + 50;
+            renderColumn(c, false);
+            node = (e.vid === vid && bkey && c.nodes.get(bkey)) || (sid && c.list.querySelector('.cell[data-id="' + sid + '"]'));
+          }
+        }
+        if (!node) continue;
+        goCol(e.vid, true);
+        const cell = node.matches('.cell') ? node : node.querySelector('.cell[data-id], .cell[data-note], .cell[data-person]');
+        requestAnimationFrame(() => {
+          if (cell) selectCell(cell, true);
+          const p = sid && findPost(sid);
+          if (p && cell && cell.dataset.id === sid) openDetail(c, p);
+        });
+        return true;
+      }
+      return false;
+    }
+
     // Change a post everywhere it appears, then redraw only those cells.
     function updatePost(id, fn) {
       eachPost((p) => {
@@ -8284,6 +8335,15 @@
       composeResult(c, r);
     }
 
+    // View, in the “Posted” toast: the new post (a thread's first) in a
+    // column that has it already, or on X. X's answer names its id.
+    function viewAct(r) {
+      const id = String((r.ids && r.ids[0]) || r.id || '');
+      if (!/^\d+$/.test(id)) return null;
+      const url = 'https://x.com/' + (xpro.viewerHandle() || 'i') + '/status/' + id;
+      return { label: 'View', title: 'View your post', run: () => showPost(null, null, url) || openUrl(url) };
+    }
+
     function composeResult(c, r) {
       posting = false;
       if (r.ok) {
@@ -8291,7 +8351,7 @@
         closeCompose(false);
         if (c.when) return toast('Scheduled for ' + Sweeter.text.whenLabel(c.when, Date.now()), 'schedule');
         if (c.kind === 'edit') return toast('Post updated', 'pencil');
-        toast(c.kind === 'reply' ? (thread ? 'Replies sent' : 'Reply sent') : thread ? 'Thread posted' : 'Posted', 'compose');
+        toast(c.kind === 'reply' ? (thread ? 'Replies sent' : 'Reply sent') : thread ? 'Thread posted' : 'Posted', 'compose', viewAct(r));
         return;
       }
       // X refused a post partway through a thread: the posts before it are
@@ -10024,6 +10084,13 @@
         case 'colmenu':
           showColumnMenu(c, el);
           break;
+        case 'toast-act': {
+          const act = toastAct;
+          toastEl.hidden = true;
+          toastAct = null;
+          if (act) act.run();
+          break;
+        }
         case 'utoast-yes':
           utoastYes();
           break;
@@ -12691,32 +12758,7 @@
             // A click on an alert: “<column>\n<block key>\n<url>” (the URL
             // alone from older builds). The column that alerted comes first.
             const [vid, bkey, url] = String(arg || '').split('\n').length === 3 ? String(arg).split('\n') : [null, null, arg];
-            const sid = (/\/status\/(\d+)/.exec(url || '') || [])[1];
-            const order = layout.filter((e) => !removing.has(e.vid)).sort((a, b) => (a.vid === vid ? -1 : b.vid === vid ? 1 : 0));
-            for (const e of order) {
-              const c = cols.get(e.vid);
-              if (!c) continue;
-              let node = (e.vid === vid && bkey && c.nodes.get(bkey)) || (sid && c.list.querySelector('.cell[data-id="' + sid + '"]'));
-              if (!node && c.drawnCount < c.visCount) {
-                // Beyond the drawn window: draw down to it.
-                const s2 = store.get(c.key);
-                const k = s2 ? visibleBlocks(s2, c).findIndex((x) => (e.vid === vid && x.b.key === bkey) || blockHas(x.b, sid)) : -1;
-                if (k >= 0) {
-                  c.limit = k + 50;
-                  renderColumn(c, false);
-                  node = (e.vid === vid && bkey && c.nodes.get(bkey)) || (sid && c.list.querySelector('.cell[data-id="' + sid + '"]'));
-                }
-              }
-              if (!node) continue;
-              goCol(e.vid, true);
-              const cell = node.matches('.cell') ? node : node.querySelector('.cell[data-id], .cell[data-note], .cell[data-person]');
-              requestAnimationFrame(() => {
-                if (cell) selectCell(cell, true);
-                const p = sid && findPost(sid);
-                if (p && cell && cell.dataset.id === sid) openDetail(c, p);
-              });
-              return;
-            }
+            showPost(vid, bkey, url);
             return;
           }
           default:

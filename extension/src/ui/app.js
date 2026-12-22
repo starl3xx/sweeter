@@ -7438,6 +7438,7 @@
       return true;
     }
     function closeSave() {
+      saveWaits = null;
       cmpSave.hidden = true;
       if (compose) cmpText.focus();
     }
@@ -7927,6 +7928,7 @@
     // What would send or save the photos waits for it: true once it is done,
     // false when the photo couldn't be changed.
     let photoWork = null;
+    let saveWaits = null; // a Save of the close question that waits for it
     const PHOTO_FAIL = 'Sweeter couldn’t change this photo.';
     // Does `then` once no photo is being changed, if the same post is still
     // open; a failed change stops what would send it (`sends`).
@@ -8022,7 +8024,7 @@
           // Gone, or the window is closed: nothing changes.
           if (!p) return dropFiles(made), true;
           // Photos were added meanwhile.
-          if (p.files.length - 1 + made.length > MOST) {
+          if (p.files.length + (p.held || []).length - 1 + made.length > MOST) {
             dropFiles(made);
             toast('A post can have up to four photos, so this one wasn’t split.', 'warn');
             return true;
@@ -10220,7 +10222,11 @@
           askClose();
           break;
         case 'cmp-save-keep': {
-          if (photoWork) return afterPhoto(false, () => run(cmd, el));
+          // Cancel, or a new question, takes a waiting Save back.
+          if (photoWork) {
+            const mine = (saveWaits = {});
+            return afterPhoto(false, () => saveWaits === mine && run(cmd, el));
+          }
           const k = compose && draftKey(compose);
           closeCompose(true);
           saveToX(k);

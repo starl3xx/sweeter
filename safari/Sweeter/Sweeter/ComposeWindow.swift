@@ -402,8 +402,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var uploading = false
     /// The page is deciding on new media.
     private var adding = false
-    /// A photo is being fitted or split: what sends or saves the photos, or
-    /// adds more, waits for it. A failed change stops what would send them.
+    private static let mostPhotos = 4
+    /// A photo is being fitted or split: what sends or saves the photos
+    /// waits for it. A failed change stops what would send them.
     private var changing = false
     private var afterChange: [(sends: Bool, then: () -> Void)] = []
     private func waits(sends: Bool, _ then: @escaping () -> Void) -> Bool {
@@ -1631,7 +1632,6 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// New media, as far as X allows (the page decides: app.js mediaCheck).
     private func add(urls: [URL], png: Data?) {
         guard isOpen, !busy, !adding else { return NSSound.beep() }
-        if waits(sends: false, { [weak self] in self?.add(urls: urls, png: png) }) { return }
         var items = urls.compactMap { ComposeMedia(url: $0) }
         if let png { items.append(ComposeMedia(png: png)) }
         guard !items.isEmpty else { return }
@@ -1641,6 +1641,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         d["incoming"] = items.map { ["id": $0.id, "name": $0.name, "type": $0.type, "size": $0.size] as [String: Any] }
         let key = self.key
         guard let vc = deck else { return }
+        // Its own post, whichever is open once the page has answered.
+        let post = thread[at]
         adding = true
         vc.composeOp("add", d) { [weak self] reply in
             guard let self else { return }
@@ -1648,10 +1650,14 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             guard self.isOpen, self.key == key, let text = reply as? String, let data = text.data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let take = (o["take"] as? [Int]) ?? []
-            for i in take where i >= 0 && i < items.count { self.media.append(items[i]) }
             self.stash()
+            guard self.thread.contains(where: { $0 === post }) else { return }
+            // A split may have finished since the page counted.
+            for i in take where i >= 0 && i < items.count && post.media.count < Self.mostPhotos { post.media.append(items[i]) }
+            self.media = self.thread[self.at].media
             self.mediaByKey[key] = self.thread.flatMap(\.media)
             self.rebuildMediaRow()
+            self.rebuildRows()
             // The page's status line says what it didn't take; the sync's state carries it.
             self.sync()
         }
@@ -1761,11 +1767,17 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.changing = false
             let after = self.afterChange
             self.afterChange = []
-            // Another draft is open, or none.
-            guard self.isOpen, self.key == key else { return }
+            // Another draft is open, or none: a close that waited is off too.
+            guard self.isOpen, self.key == key else { return self.savingToClose = false }
+            // One at a time: the rest wait for the bytes a Save sends.
+            let go = { (sends: Bool) in
+                for next in after where sends || !next.sends {
+                    if self.uploading { self.afterBytes.append(next.then) } else { next.then() }
+                }
+            }
             guard let made else {
                 self.say("Sweeter couldn’t change this photo." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
-                return after.forEach { if !$0.sends { $0.then() } }
+                return go(false)
             }
             // In its own post of the thread, which need not be the open one
             // by now; unless it was removed.
@@ -1776,12 +1788,17 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                     if !m.alt.isEmpty { c.alt = fit ? m.alt : ComposePicture.partAlt(m.alt, k + 1, of: made.count) }
                     return c
                 }
-                post.media.replaceSubrange(at ... at, with: new)
-                self.media = self.thread[self.at].media
-                self.rebuildRows()
-                self.mediaChanged()
+                // Photos were added meanwhile.
+                if post.media.count - 1 + new.count > Self.mostPhotos {
+                    self.say("A post can have up to four photos, so this one wasn’t split.")
+                } else {
+                    post.media.replaceSubrange(at ... at, with: new)
+                    self.media = self.thread[self.at].media
+                    self.rebuildRows()
+                    self.mediaChanged()
+                }
             }
-            after.forEach { $0.then() }
+            go(true)
         }
     }
 

@@ -1694,7 +1694,7 @@
     }
     // A protected account answers with a pending request instead.
     const done = await waitFor(() => sel(want ? 'unfollow' : 'follow') || (want && sel('cancel')), 5000);
-    return { ok: !!done };
+    return { ok: !!done, requested: !!done && want && !sel('unfollow') };
   }
 
   async function openProfileMenu(h) {

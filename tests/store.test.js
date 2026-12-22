@@ -433,4 +433,13 @@ test('a complete read of a Following list drops who isn’t followed any more; a
   // The end of a read whose start is unknown only adds.
   page('zz', [8], '0|9');
   eq(now()[0], [1, 3, 5, 6, 8]);
+  // An earlier complete read doesn't make a later, short one complete.
+  s.ingest({ op: 'UserByScreenName', vars: {}, body: { data: { user: { result: Object.assign(user(0), { rest_id: '42', core: { name: 'Me', screen_name: 'me_1' } }) } } } });
+  page('', [1], 'd1');
+  const g = s.gatherFollowing('me_1');
+  page('d1', [3], 'd2');
+  eq([g.pages, g.end, g.done, now()[1]], [1, false, false, true]);
+  page('d2', [5], '0|9');
+  eq([g.end, g.done, now()[0]], [true, true, [1, 3, 5]]);
+  eq(s.gatherFollowing('me_1').done, true, 'X Pro shows it again without asking X');
 });

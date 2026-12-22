@@ -4689,10 +4689,17 @@
         if (u.followers != null) u.followers = Math.max(0, u.followers + (on ? 1 : -1));
         markFollowing(u, on);
       };
+      const hl = u.handle.toLowerCase();
+      if (want) followsAsked.add(hl);
       flip(want);
       renderProfile();
-      const r = await xpro.setFollowing(u.id, want);
-      if (!r.ok) {
+      const r = await xpro.setFollowing(u.id, want).finally(() => followsAsked.delete(hl));
+      if (r.requested) {
+        // A protected account: not followed until they say so.
+        flip(false);
+        u.requested = true;
+        toast('Asked to follow @' + u.handle, 'follow');
+      } else if (!r.ok) {
         flip(!want);
         toast(want ? 'X Pro didn’t confirm the follow.' : 'X Pro didn’t confirm the unfollow.', 'warn');
       } else {
@@ -9728,6 +9735,8 @@
     // X Pro asked for just before can still say otherwise.
     const followsLeft = new Map();
     const FOLLOWS_LEFT = 2 * 6e4;
+    // Shown as followed while X Pro is still asking X: not saved yet.
+    const followsAsked = new Set();
     let followsLookAt = 0; // when to look further down for a way in again
     let followsTryAt = 0; // and at all
     let followsTimer = 0;
@@ -9754,7 +9763,7 @@
         if (mine.list.delete(hl)) followsSave();
         return;
       }
-      if (Date.now() - (followsLeft.get(hl) || 0) < FOLLOWS_LEFT) return;
+      if (followsAsked.has(hl) || Date.now() - (followsLeft.get(hl) || 0) < FOLLOWS_LEFT) return;
       const now = Sweeter.people.followed(u);
       if (!now.avatar && old) now.avatar = old.avatar;
       if (old ? JSON.stringify(old) === JSON.stringify(now) : mine.list.size >= Sweeter.people.FOLLOWS_MAX) return;
@@ -9854,7 +9863,7 @@
       // who isn't on it is followed no more. Anything less only adds to it,
       // and so does a read of days ago, which X Pro shows again as it was.
       const { people, whole } = store.followingOf(pr && pr.id);
-      const all = r.ok && !!whole && (people.size >= Sweeter.people.FOLLOWS_MAX || (!!pr && people.size >= (pr.followingCount || 0) * 0.9));
+      const all = r.ok && got.done && (people.size >= Sweeter.people.FOLLOWS_MAX || (!!pr && people.size >= (pr.followingCount || 0) * 0.9));
       if (all && Date.now() - whole < 864e5) mine.list = new Map();
       for (const u of people.values()) followsSet(u, true);
       // A long list takes a few goes: the next goes on from here.
@@ -11913,6 +11922,9 @@
           if (rd && rd.post && rd.post.id === p.id) closeReader();
         }
         const did = (text) => !!rule[0] && rule[0].test(text);
+        // A protected account is only asked (see profFollow).
+        const asked = did('Follow @x') && p.author.protected;
+        if (asked) return toast('Asked to follow @' + p.author.handle, 'follow');
         if (did('Follow @x')) followChanged(p.author, true);
         else if (did('Unfollow @x') || did('Block @x')) followChanged(p.author, false);
         toast(say(rule[3]) || 'Done: ' + (typeof match === 'string' ? match : 'X Pro'));

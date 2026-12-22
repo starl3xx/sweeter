@@ -382,7 +382,8 @@
   // them (app.js prefRows), and the Mac app’s Settings window draws the
   // same list natively. k: select, check, range, swatches, sep (a divider)
   // or head (a titled group). lbl: the row’s label names a checkbox. app:
-  // the Mac app only.
+  // the Mac app only. `whole` rows are for the whole app, not one account:
+  // with two accounts, the first one's Settings has them (Accounts.swift).
   const PREF_ROWS = {
     general: [
       { k: 'select', key: 'theme', label: 'Theme', opts: [['classic', 'Classic']].concat(Object.entries(Sweeter.PALETTES || {}).map(([id, p]) => [id, p.name])) },
@@ -404,15 +405,15 @@
       { k: 'select', key: 'actions', label: 'Post action buttons', opts: [['always', 'Show always'], ['hover', 'Show on mouseover']] },
       { k: 'sep' },
       { k: 'check', key: 'round', label: 'Avatars', text: 'Round avatars' },
-      { k: 'check', key: 'menuBar', label: 'Menu bar', text: 'Show Sweeter in the menu bar', lbl: true, app: true },
+      { k: 'check', key: 'menuBar', label: 'Menu bar', text: 'Show Sweeter in the menu bar', lbl: true, app: true, whole: true },
       // The Mac app lists the browsers installed (SettingsWindow.swift); the
       // one option is what '' means.
-      { k: 'browser', key: 'linkBrowser', label: 'Open links in', opts: [['', 'Default browser']], app: true },
-      { k: 'browser', key: 'xLinkBrowser', label: 'Open X links in', opts: [['', 'Same as other links']], note: 'Links to x.com and twitter.com, such as a post opened on x.com.', app: true },
-      { k: 'check', key: 'updateCheck', label: 'Updates', text: 'Check for updates once a day', btn: ['Check Now', 'check-updates'], note: 'Asks GitHub for the latest release.', lbl: true },
-      { k: 'check', key: 'updateInstall', text: 'Install updates automatically', note: 'Downloads a new version when a check finds one, and installs it when you quit Sweeter. Off: Sweeter asks first.', app: true },
+      { k: 'browser', key: 'linkBrowser', label: 'Open links in', opts: [['', 'Default browser']], app: true, whole: true },
+      { k: 'browser', key: 'xLinkBrowser', label: 'Open X links in', opts: [['', 'Same as other links']], note: 'Links to x.com and twitter.com, such as a post opened on x.com.', app: true, whole: true },
+      { k: 'check', key: 'updateCheck', label: 'Updates', text: 'Check for updates once a day', btn: ['Check Now', 'check-updates'], note: 'Asks GitHub for the latest release.', lbl: true, whole: true },
+      { k: 'check', key: 'updateInstall', text: 'Install updates automatically', note: 'Downloads a new version when a check finds one, and installs it when you quit Sweeter. Off: Sweeter asks first.', app: true, whole: true },
       { k: 'check', key: 'tips', label: 'Tips', text: 'Show a tip when Sweeter opens', btn: ['Show One Now', 'tip-show'], lbl: true },
-      { k: 'check', key: 'telemetry', label: 'Usage data', text: 'Send anonymous usage counts', note: 'Anonymous counts, through TelemetryDeck, of opens, the welcome and its Follow button, tips turned off, and the warnings Sweeter shows (without names or links), with the Sweeter version, the theme and appearance you use, and facts about the Mac such as its macOS version, model, and language. Never anything from X.', lbl: true, app: true },
+      { k: 'check', key: 'telemetry', label: 'Usage data', text: 'Send anonymous usage counts', note: 'Anonymous counts, through TelemetryDeck, of opens, the welcome and its Follow button, tips turned off, and the warnings Sweeter shows (without names or links), with the Sweeter version, the theme and appearance you use, and facts about the Mac such as its macOS version, model, and language. Never anything from X.', lbl: true, app: true, whole: true },
       { k: 'check', key: 'badges', label: 'Checkmarks', text: 'Show verified checkmarks and organization badges' },
       { k: 'check', key: 'counts', label: 'Engagement counts', text: 'Show counts in columns', note: 'Replies, reposts, likes, and views under each post, and followers in a list of people. Off, the buttons stay, and a post you open still shows its counts.' },
       { k: 'check', key: 'pinToTop', label: 'Timeline', text: 'Pin timeline to top when at top', note: 'Clicking a column header also jumps to the newest post and keeps it pinned. For You never pins: X adds to it all the time.' },
@@ -953,6 +954,7 @@
       viewer = { handle: v.handle, avatar, stand };
       if (avatar) meEl.style.backgroundImage = 'url("' + safeUrl(avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) + '")';
       meEl.title = 'Your profile (@' + v.handle + ')';
+      if (native) reportState();
     }
 
     // The last problem Sweeter showed, for Report a Problem (an hour).
@@ -2598,6 +2600,8 @@
       const fc = focusCol();
       const on = fc ? filterIds(fc) : [];
       native.state({
+        // Who is signed in: with two accounts, the menus and windows say so.
+        handle: xpro.viewerHandle() ? (viewer && viewer.handle) || xpro.viewerHandle() : '',
         skin: settings.skin,
         theme: settings.theme,
         accent: settings.accent,
@@ -11619,13 +11623,14 @@
         '</div>' +
         (editing ? filterEditor(editing) : '<div class="fnew"><button type="button" data-cmd="flt-new">New filter…</button></div>');
     }
+    const rowHere = (r) => (!r.app || !!native) && !(r.whole && native && native.second);
     // Draws a list of PREF_ROWS as the sheet’s label and control grid; a
     // "head" row starts a new titled group.
     function prefRows(rows) {
       let out = '';
       let open = false;
       for (const r of rows) {
-        if (r.app && !native) continue;
+        if (!rowHere(r)) continue;
         // Only the Mac app's own Settings window can list the browsers.
         if (r.k === 'browser') continue;
         if (r.k === 'head') {
@@ -11931,13 +11936,13 @@
       t.innerHTML = html;
       return t.content.textContent;
     };
-    const prefRowList = () => [].concat(PREF_ROWS.general, PREF_ROWS.media, PREF_ROWS.extras).filter((r) => r.key && (!r.app || native));
+    const prefRowList = () => [].concat(PREF_ROWS.general, PREF_ROWS.media, PREF_ROWS.extras).filter((r) => r.key && rowHere(r));
     function prefsSnapshot() {
       const hits = muteHits();
       const values = { muteNotes: !!settings.muteNotes };
       for (const r of prefRowList()) values[r.key] = settings[r.key];
       const n0 = XF.QUICK.length;
-      const keep = (rows) => rows.filter((r) => !r.app || native);
+      const keep = (rows) => rows.filter(rowHere);
       return {
         version,
         values,

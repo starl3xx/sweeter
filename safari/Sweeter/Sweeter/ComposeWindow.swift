@@ -384,13 +384,13 @@ enum ComposeStyle {
 // MARK: - The window
 
 final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTextViewDelegate {
-    static let shared = ComposeWindowController()
+    /// The account it writes for: everything here goes to its page, and only
+    /// there, whichever window is in front.
+    private weak var deck: ViewController?
     static let baseFont = NSFont.systemFont(ofSize: 16)
     static let minWidth: CGFloat = 620
     /// The count's slot in the bar: as wide as “280 / 280”.
     static let countSlot = ceil(("280 / 280" as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)]).width) + 2
-    /// The window exists (a page reload or report may need to reach it).
-    private(set) static var made = false
 
     private(set) var isOpen = false
     private var key = ""
@@ -478,7 +478,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// Split into a Thread: shown while the page says a lone long post can split.
     private let splitItem = NSMenuItem(title: "Split into a Thread", action: nil, keyEquivalent: "")
 
-    private init() {
+    init(deck: ViewController) {
+        self.deck = deck
         // A window like Mail's compose window: it stays while another app is
         // in front, shows in Mission Control, ⌘` and the Window menu, and
         // goes behind Sweeter's window like any other (a floating panel hid
@@ -495,11 +496,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         panel.titleVisibility = .hidden
         panel.isMovableByWindowBackground = true
         super.init(window: panel)
-        Self.made = true
         panel.delegate = self
         build()
-        if !panel.setFrameUsingName("SweeterComposeMac") { panel.center() }
-        panel.setFrameAutosaveName("SweeterComposeMac")
+        let frame = deck.account.frameName("SweeterComposeMac")
+        if !panel.setFrameUsingName(frame) { panel.center() }
+        panel.setFrameAutosaveName(frame)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -882,11 +883,14 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         // An edit still waiting to reach the page goes first.
         flushSync()
         endUpload()
+        // It opens in front, so the colors are its own from here on.
+        takeColors()
         key = snap.key
         kind = snap.kind
         tools = snap.tools
         asked = ""
-        window?.title = snap.title
+        titleShown = snap.title
+        retitle()
         window?.subtitle = ""
         textView.placeholder = snap.placeholder
         noteLabel.stringValue = snap.note
@@ -977,7 +981,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// The page's report: status, progress, the count, links and the card.
     func update(json: String) {
         guard isOpen, let data = json.data(using: .utf8), let s = try? JSONDecoder().decode(ComposeState.self, from: data) else { return }
-        apply(s)
+        inOwnColors { apply(s) }
     }
 
     /// The page closes the window. done: the post was sent or handed on
@@ -1005,7 +1009,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         splitItem.isHidden = parts < 2
         if parts >= 2 { splitItem.title = "Split into \(parts) Posts" }
         postButton.title = postTitle(s.post)
-        if let t = s.title, !t.isEmpty { window?.title = t }
+        if let t = s.title, !t.isEmpty {
+            titleShown = t
+            retitle()
+        }
         if let a = s.at, a != at, a >= 0, a < thread.count, !uploading {
             stash()
             load(a)
@@ -1050,8 +1057,49 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func applyTheme(_ t: ComposeTheme) {
         guard t != themeShown, let resolved = SweeterColor.Resolved(t) else { return }
         themeShown = t
+        colors = resolved
         SweeterColor.theme = resolved
-        window?.appearance = NSAppearance(named: t.dark ? .darkAqua : .aqua)
+        paint(resolved)
+    }
+
+    private var colors: SweeterColor.Resolved?
+
+    /// The colors are the app's, not a window's: with a composer open for
+    /// each account, they are the front one's, and the other borrows them
+    /// only while it changes (update).
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard SweeterColor.shownBy !== self else { return }
+        takeColors()
+        if let colors { paint(colors) }
+    }
+
+    private func takeColors() {
+        SweeterColor.shownBy = self
+        if let colors { SweeterColor.theme = colors }
+    }
+
+    /// Runs `body`, and draws what it changed, in this window's colors, then
+    /// gives the front composer its own back.
+    private func inOwnColors(_ body: () -> Void) {
+        guard let front = SweeterColor.shownBy, front !== self, front.isOpen else {
+            SweeterColor.shownBy = self
+            return body()
+        }
+        let theirs = SweeterColor.theme
+        if let colors { SweeterColor.theme = colors }
+        body()
+        window?.displayIfNeeded()
+        SweeterColor.theme = theirs
+    }
+
+    /// With two accounts, the title says whose post it is.
+    private var titleShown = "New post"
+    func retitle() {
+        if let deck { window?.title = Accounts.title(deck, titleShown) }
+    }
+
+    private func paint(_ resolved: SweeterColor.Resolved) {
+        window?.appearance = NSAppearance(named: resolved.dark ? .darkAqua : .aqua)
         window?.backgroundColor = resolved.bar
         func redraw(_ v: NSView) {
             v.needsDisplay = true
@@ -1361,7 +1409,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     /// One request to the page; its reply, when it has one, is a state.
     private func send(_ op: String, _ arg: Any?) {
-        guard let vc = ViewController.shared else { return }
+        guard let vc = deck else { return }
         vc.composeOp(op, arg) { [weak self] reply in
             guard let self, self.isOpen, let text = reply as? String, !text.isEmpty else { return }
             self.update(json: text)
@@ -1530,7 +1578,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// Each file's bytes to the page in base64 parts, in order (app.js
     /// macFile); nil when all arrived, or what went wrong.
     private func upload(_ items: [ComposeMedia], run: Int, done: @escaping (String?) -> Void) {
-        guard let vc = ViewController.shared else { return done("X Pro’s page isn’t open. Nothing was posted.") }
+        guard let vc = deck else { return done("X Pro’s page isn’t open. Nothing was posted.") }
         var queue: [(ComposeMedia, Data)] = []
         for m in items {
             guard let data = try? m.bytes() else { return done("Sweeter couldn’t read “\(m.name)”. Nothing was posted.") }
@@ -1579,7 +1627,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         var d = draft()
         d["incoming"] = items.map { ["id": $0.id, "name": $0.name, "type": $0.type, "size": $0.size] as [String: Any] }
         let key = self.key
-        guard let vc = ViewController.shared else { return }
+        guard let vc = deck else { return }
         adding = true
         vc.composeOp("add", d) { [weak self] reply in
             guard let self else { return }
@@ -1707,8 +1755,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         guard poll == nil else { return say("A post can have a poll or media, not both.") }
         let picker = ComposeGifPicker()
         let key = self.key
-        picker.search = { q, done in
-            ViewController.shared?.composeOp("gifs", ["q": q]) { reply in
+        picker.search = { [weak deck] q, done in
+            deck?.composeOp("gifs", ["q": q]) { reply in
                 guard let text = reply as? String, let data = text.data(using: .utf8),
                       let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["stale"] == nil else { return }
                 let list = (o["items"] as? [[String: Any]]) ?? []
@@ -1725,8 +1773,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.rebuildMediaRow()
             self.sync()
         }
-        picker.onClose = {
-            ViewController.shared?.composeOp("gifsClose", nil) { _ in }
+        picker.onClose = { [weak deck] in
+            deck?.composeOp("gifsClose", nil) { _ in }
         }
         picker.show(from: view)
     }
@@ -1748,7 +1796,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             return false
         }
         // The page keeps the draft; the window closes whether or not it answers.
-        ViewController.shared?.composeOp("close", draft()) { _ in }
+        deck?.composeOp("close", draft()) { _ in }
         return true
     }
 
@@ -1764,14 +1812,14 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         alert.beginSheetModal(for: w) { [weak self] response in
             guard let self, self.isOpen, response != .alertSecondButtonReturn else { return }
             guard response == .alertFirstButtonReturn else {
-                ViewController.shared?.composeOp("discard", self.draft()) { _ in }
+                self.deck?.composeOp("discard", self.draft()) { _ in }
                 self.closeDecided = true
                 return w.close()
             }
             self.savingToClose = true
             self.withBytes {
                 self.savingToClose = false
-                ViewController.shared?.composeOp("close", self.draft()) { _ in }
+                self.deck?.composeOp("close", self.draft()) { _ in }
                 self.closeDecided = true
                 w.close()
             }

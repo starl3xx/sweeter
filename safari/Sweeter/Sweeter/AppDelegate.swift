@@ -60,6 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         setUpStatusItem()
         setUpMenus()
         registerHotKeys()
+        Accounts.start()
         NotificationCenter.default.addObserver(self, selector: #selector(countsChanged(_:)), name: .sweeterCounts, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: .sweeterHotKey, object: nil)
     }
@@ -72,11 +73,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
         menu.addItem(menuItem("Next Unread", "nextUnread", "", [], nil))
-        if !columnCounts.isEmpty { menu.addItem(.separator()) }
-        for (i, c) in columnCounts.prefix(12).enumerated() {
-            let n = c["n"] as? Int ?? 0
-            let title = (c["title"] as? String ?? "Column") + (n > 0 ? " (\(n > 999 ? "999+" : String(n)))" : "")
-            menu.addItem(menuItem(title, "column:\(i + 1)", "", [], nil))
+        let two = Accounts.second != nil
+        for vc in Accounts.all {
+            guard let columns = columnCounts[vc.account.id], !columns.isEmpty else { continue }
+            menu.addItem(.separator())
+            if two { menu.addItem(.sectionHeader(title: vc.account.name)) }
+            for (i, c) in columns.prefix(12).enumerated() {
+                let n = c["n"] as? Int ?? 0
+                let title = (c["title"] as? String ?? "Column") + (n > 0 ? " (\(n > 999 ? "999+" : String(n)))" : "")
+                let item = menuItem(title, "column:\(i + 1)", "", [], nil)
+                // The account it's in, whichever is in front (runCommand).
+                item.identifier = NSUserInterfaceItemIdentifier(vc.account.id)
+                menu.addItem(item)
+            }
         }
         return menu
     }
@@ -92,11 +101,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     // MARK: - Counts
 
-    private var columnCounts: [[String: Any]] = []
+    /// By account: each page reports its own.
+    private var columnCounts: [String: [[String: Any]]] = [:]
+    private var noteCounts: [String: Int] = [:]
 
     @objc func countsChanged(_ note: Notification) {
-        columnCounts = note.userInfo?["columns"] as? [[String: Any]] ?? []
-        let notes = note.userInfo?["notifications"] as? Int ?? 0
+        let account = note.userInfo?["account"] as? String ?? ""
+        columnCounts[account] = note.userInfo?["columns"] as? [[String: Any]] ?? []
+        noteCounts[account] = note.userInfo?["notifications"] as? Int ?? 0
+        let notes = noteCounts.values.reduce(0, +)
         // Only a change reaches the Dock and the menu bar.
         let label: String? = notes > 0 ? String(notes) : nil
         if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
@@ -117,6 +130,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         menu.addItem(item(title: "Show Sweeter", action: #selector(showMain), hint: Self.showHideHotKey.label))
         menu.addItem(item(title: "New Post", action: #selector(newPost), hint: Self.newPostHotKey.label))
         menu.addItem(item(title: "Reload X Pro", action: #selector(reloadXPro), hint: nil))
+        menu.addItem(accountsItem())
         menu.addItem(.separator())
         let login = item(title: "Open at Login", action: #selector(toggleLogin), hint: nil)
         loginItem = login
@@ -201,6 +215,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // matters most: ⌘C, ⌘V, ⌘Z and ⌘A reach the web view through it.
         let file = NSMenu(title: "File")
         file.addItem(menuItem("New Post", "newPost", "n", [.command], "square.and.pencil"))
+        file.addItem(.separator())
+        file.addItem(accountsItem())
         file.addItem(.separator())
         let close = NSMenuItem(title: "Close", action: #selector(closeFront(_:)), keyEquivalent: "w")
         close.target = self
@@ -382,6 +398,43 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         return item
     }
 
+    /// The Accounts submenu (File, and the menu bar's bird): who is signed
+    /// in, and adding or removing the second one. Filled as it opens.
+    private var accountMenus: [NSMenu] = []
+    private func accountsItem() -> NSMenuItem {
+        let menu = NSMenu(title: "Accounts")
+        menu.delegate = self
+        accountMenus.append(menu)
+        let item = NSMenuItem(title: "Accounts", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "person.2", accessibilityDescription: nil)
+        item.submenu = menu
+        return item
+    }
+
+    private func fillAccounts(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for vc in Accounts.all {
+            let item = NSMenuItem(title: vc.account.name, action: #selector(showAccount(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = vc.account.id
+            item.state = vc === Accounts.front ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let change = Accounts.second == nil
+            ? NSMenuItem(title: "Open a Second Account…", action: #selector(addAccount), keyEquivalent: "")
+            : NSMenuItem(title: "Remove \(Accounts.second?.account.name ?? "")…", action: #selector(removeAccount), keyEquivalent: "")
+        change.target = self
+        menu.addItem(change)
+    }
+
+    @objc private func showAccount(_ sender: NSMenuItem) {
+        (sender.representedObject as? String).flatMap { Accounts.with(id: $0) }?.showWindow()
+    }
+
+    @objc private func addAccount() { Accounts.add() }
+    @objc private func removeAccount() { Accounts.remove() }
+
     private var goMenu: NSMenu?
     private var filterMenu: NSMenu?
 
@@ -436,22 +489,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             ViewController.shared?.compose()
             return
         }
-        ViewController.shared?.showWindow()
-        ViewController.shared?.command(command)
+        let vc = sender.identifier.flatMap { Accounts.with(id: $0.rawValue) } ?? ViewController.shared
+        vc?.showWindow()
+        vc?.command(command)
     }
 
     /// ⌘W: in Sweeter's window, its top sheet (Settings, the composer, a
     /// profile…) closes first, as a Mac sheet would; then the window.
     @objc func closeFront(_ sender: Any?) {
         guard let window = NSApp.keyWindow else { return }
-        guard let vc = ViewController.shared, window === vc.view.window else { return window.performClose(sender) }
+        guard let vc = Accounts.all.first(where: { $0.view.window === window }) else { return window.performClose(sender) }
         vc.closeTop { closed in
             if !closed { window.performClose(sender) }
         }
     }
 
     @objc func openSettings() {
-        SettingsWindowController.shared.show(tab: "")
+        SettingsWindowController.shared.show(tab: "", for: Accounts.front)
     }
 
     /// Theme checkmarks follow what the page reports.
@@ -547,7 +601,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     @objc func hotKeyPressed(_ note: Notification) {
         switch note.userInfo?["id"] as? UInt32 {
-        case 1: ViewController.shared?.toggleWindow()
+        case 1: Accounts.toggle()
         case 2: ViewController.shared?.compose()
         default: break
         }
@@ -556,26 +610,32 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     // MARK: - Notifications
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        let info = response.notification.request.content.userInfo
-        let url = info["url"] as? String ?? ""
-        let column = info["column"] as? String ?? ""
-        let key = info["key"] as? String ?? ""
+        let info = response.notification.request.content.userInfo.reduce(into: [String: String]()) { out, pair in
+            if let k = pair.key as? String, let v = pair.value as? String { out[k] = v }
+        }
         let action = response.actionIdentifier
-        DispatchQueue.main.async {
-            // The column that alerted and the post’s block, then its URL.
-            let target = column + "\n" + key + "\n" + url
-            guard let vc = ViewController.shared else { return }
-            if action != "like" { vc.showWindow() }
-            // After a quit or a reload the page needs a moment first.
-            vc.whenMounted {
-                switch action {
-                case "like": vc.command("notifyLike:" + target)
-                case "reply": vc.command("notifyReply:" + target)
-                default: if !url.isEmpty || !key.isEmpty { vc.command("openPost:" + target) }
-                }
+        DispatchQueue.main.async { Self.answer(info, action) }
+        completionHandler()
+    }
+
+    /// An alert was clicked, or its Like or Reply: done by the account that
+    /// alerted, whichever is in front (an alert from before accounts had
+    /// names is the first's). An account removed since does nothing.
+    static func answer(_ info: [String: String], _ action: String) {
+        let url = info["url"] ?? ""
+        let key = info["key"] ?? ""
+        // The column that alerted and the post’s block, then its URL.
+        let target = (info["column"] ?? "") + "\n" + key + "\n" + url
+        guard let vc = Accounts.with(id: info["account"] ?? "") else { return }
+        if action != "like" { vc.showWindow() }
+        // After a quit or a reload the page needs a moment first.
+        vc.whenMounted {
+            switch action {
+            case "like": vc.command("notifyLike:" + target)
+            case "reply": vc.command("notifyReply:" + target)
+            default: if !url.isEmpty || !key.isEmpty { vc.command("openPost:" + target) }
             }
         }
-        completionHandler()
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -589,6 +649,7 @@ extension AppDelegate: NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if accountMenus.contains(where: { $0 === menu }) { return fillAccounts(menu) }
         if menu === filterMenu {
             menu.removeAllItems()
             let filters = ViewController.shared?.pageState["filters"] as? [[String: Any]] ?? []

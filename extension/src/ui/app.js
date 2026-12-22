@@ -2897,7 +2897,10 @@
       // While a conversation is open, X Pro’s column shows the stack, not the
       // timeline, so matching by post IDs would go wrong: keep the mapping.
       if (holds.size || (!force && Array.from(cols.values()).some((c) => c.detail))) return false;
-      const next = xpro.order(store);
+      let next = xpro.order(store);
+      if (next.some(isReal)) drew = true;
+      // A new account's page can load posts, but it has no columns.
+      if (isNew(next)) next = next.filter(isReal);
       for (const m of next) {
         m.vid = vidOf(m);
         // A column X Pro’s model names exists before its first posts do (a
@@ -2998,14 +3001,32 @@
     // where X Pro has no place to add one, Sweeter offers only that.
     const NEW_WAIT = 12000; // ms before a page without a deck counts as new
     let noColsTimer = 0;
+    let drew = false; // a column of X Pro's own has been here
+    // One of X Pro's columns, not a stand-in for loaded posts (xpro.order).
+    const isReal = (m) => !!(m.dom || m.bound);
+    // A saved deck of another account says nothing about this one.
+    function deckKnown() {
+      const d = store.decks;
+      if (!d.ready()) return false;
+      const me = xpro.viewerHandle();
+      return d.synced() || !me || !d.viewer() || d.viewer() === me;
+    }
+    // Every account looks new until X Pro has had time to draw its deck.
+    const hadTime = () => Date.now() - bootStart > NEW_WAIT && (deckKnown() || (!drew && !!xpro.viewerHandle()));
+    const isNew = (ms) => !ms.some((m) => isReal(m) && !offStage(m.key)) && hadTime() && !xpro.canAdd();
     const onStageNow = () => mapping.filter((m) => !offStage(m.key)).length;
+    function checkNoCols() {
+      // The stand-ins go once the account is known to be new.
+      if (!mapping.every(isReal) && isNew(mapping) && remap(false)) return;
+      paintNoCols(onStageNow());
+    }
     function paintNoCols(n) {
-      const none = !n && (store.decks.ready() || (Date.now() - bootStart > NEW_WAIT && !!xpro.viewerHandle()));
+      const none = !n && (hadTime() || (deckKnown() && xpro.canAdd()));
       nocolsEl.hidden = !none;
       clearTimeout(noColsTimer);
-      if (n || (booting && !none)) return;
+      if (drew ? n : booting && !none) return;
       // X Pro draws its deck after its data: what it offers may change.
-      noColsTimer = setTimeout(() => paintNoCols(onStageNow()), 1500);
+      noColsTimer = setTimeout(checkNoCols, 1500);
       if (!none) return;
       const add = xpro.canAdd();
       if (nocolsEl.dataset.add === String(add)) return;
@@ -3056,8 +3077,10 @@
       }
       const waited = Date.now() - bootStart;
       // The deck can be known before X Pro draws its columns.
-      if (!total) paintNoCols(onStageNow());
-      if ((total && loaded >= total) || (mapping.length && waited > 10000) || (!nocolsEl.hidden && waited > 1500)) finishBoot();
+      if (!total) checkNoCols();
+      // Stand-ins wait until the account is known to be new, or not.
+      const most = drew || !xpro.viewerHandle() ? 10000 : NEW_WAIT + 1500;
+      if ((total && loaded >= total) || (mapping.length && waited > most) || (!nocolsEl.hidden && waited > 1500)) finishBoot();
     }
 
     function finishBoot() {
@@ -6532,7 +6555,7 @@
     function openAddSheet() {
       if (addState && addState.step === 'busy') return;
       // An account new to X Pro has no place for a column yet.
-      if (!mapping.length && !xpro.canAdd()) return setUpInXPro();
+      if (isNew(mapping)) return setUpInXPro();
       // The list step’s placeholder column is Sweeter’s to remove.
       if (addState && addState.pickerId) xpro.removePicker(addState.pickerId);
       closePop();
@@ -6796,6 +6819,7 @@
     function openSearchStep(q) {
       if (addState && addState.step === 'busy') return;
       openAddSheet();
+      if (isNew(mapping)) return; // X Pro has the screen
       addState = { step: 'search', q };
       redrawSearchStep();
     }

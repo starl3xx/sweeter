@@ -1063,11 +1063,16 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .sf-checks{display:flex;flex-wrap:wrap;gap:4px 16px;padding-left:128px}
 .sf-check{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--t2)}
 .sf-check input{margin:0;accent-color:var(--accent-solid)}
-.col.lifted{z-index:4;opacity:.94;box-shadow:0 0 0 1px var(--accent-solid),0 10px 34px rgba(0,0,0,.35)}
+.col.lifted,.col.landing,.tab.landing{z-index:4}
+.col.lifted{box-shadow:0 0 0 1px var(--accent-solid),0 10px 34px rgba(0,0,0,.35)}
 .tab.lifted{z-index:4;color:var(--side-on);background:rgba(255,255,255,.18)}
 .app.reordering,.app.reordering *{cursor:grabbing!important}
-.app.reordering .cols,.app.settling .cols{scroll-snap-type:none}
-.app.reordering .col:not(.lifted),.app.reordering .tab:not(.lifted),.app.settling .col,.app.settling .tab{transition:transform .18s ease-out}
+/* The pointer moves the lifted one; the others, and the drop, glide. Each has
+   a layer of its own meanwhile, so nothing is painted again as it moves. */
+.app.reordering .col,.app.reordering .tab,.app.settling .col,.app.settling .tab{will-change:transform;transition:transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .2s ease-out,background-color .2s ease-out}
+.app.reordering .lifted{transition-property:box-shadow,background-color}
+.app.settling .col,.app.settling .tab{transition-duration:var(--glide,.3s),.3s,.3s;transition-timing-function:cubic-bezier(.22,1,.36,1),ease-out,ease-out}
+.app.settling .ch,.app.settling .tab{cursor:progress}
 /* The columns on screen, in a deck wider than the window. */
 .tab.inview::before{content:"";position:absolute;right:-9px;top:3px;bottom:3px;width:3px;border-radius:2px;background:var(--side-on);opacity:.45}
 .asearch .done{background:var(--accent-solid);color:var(--on-accent);border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer}
@@ -1253,7 +1258,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .app[data-fit="equal"] .col{flex:1 1 0;max-width:none;min-width:240px}
 .app[data-fit="equal"] .col.sized{flex:0 0 var(--w)}
 .app[data-fit^="fit"] .col,.app[data-fit^="fit"] .col.sized{flex:0 0 var(--fitw,345px);max-width:none;min-width:0}
-.app[data-snap] .cols{scroll-snap-type:x proximity}
+.app[data-snap]:not(.reordering,.settling) .cols{scroll-snap-type:x proximity}
 .app[data-snap] .col{scroll-snap-align:start}
 .app[data-fit] .col.collapsed,.app[data-fit] .col.collapsed.sized{flex:0 0 34px;min-width:34px;max-width:34px}
 .tab.ismerge::after{content:"";position:absolute;right:5px;bottom:6px;width:7px;height:7px;border-radius:50%;box-shadow:0 0 0 1.5px currentColor}

@@ -9724,7 +9724,8 @@
     // loads and, about once a week, from the reader's Following list, which
     // X Pro opens over one of its columns (xpro.readFollowing). That column
     // is X Pro's own, under Sweeter, but it can't be used meanwhile: so only
-    // after a minute without a key or the mouse, and either one ends it.
+    // after a minute without a key or the mouse, and either one ends it, and
+    // not in the first minutes, which X Pro needs to load its columns.
     const followLists = Sweeter.people.unpackFollows(opts.follows);
     const FOLLOWS_IDLE = 60e3;
     const FOLLOWS_PAGES = 50; // 50 people each, about a second a page
@@ -9739,7 +9740,8 @@
     // Shown as followed while X Pro is still asking X: not saved yet.
     const followsAsked = new Set();
     let followsLookAt = 0; // when to look further down for a way in again
-    let followsTryAt = 0; // and at all
+    const FOLLOWS_START = 5 * 6e4;
+    let followsTryAt = Date.now() + FOLLOWS_START; // and at all
     let followsTimer = 0;
 
     function followsMine() {

@@ -79,6 +79,26 @@
     return openWindow.apply(window, arguments);
   };
 
+  // X Pro's video player swaps its <video> for a new one each time anything
+  // in its player store changes while its video is in an error state, and
+  // calls pause() and load() on the old one, which never held a video
+  // (PlayerBase's render and teardownPlayer, read 2026-12-22). WebKit then
+  // checks every video there is, once a call: a few broken videos froze X
+  // Pro, and Sweeter with it, for seconds at a time (eight, on the live
+  // page: 3.9 s of 5, and 0.9 s without those calls). load() on a video with
+  // no source finds nothing to load, so that call is skipped. Any video with
+  // a source, or that ever had one, loads as X Pro asks.
+  const media = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+  if (media && typeof media.load === 'function') {
+    const load = media.load;
+    media.load = function () {
+      // 0: empty. 3: no source; pause() on an empty one leaves it there.
+      const none = (this.networkState === 0 || this.networkState === 3) && !this.currentSrc && !this.srcObject;
+      if (none && !this.hasAttribute('src') && !this.querySelector('source')) return undefined;
+      return load.apply(this, arguments);
+    };
+  }
+
   const OPS = new Set([
     'HomeLatestTimeline',
     'HomeTimeline',

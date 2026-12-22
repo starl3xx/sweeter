@@ -686,13 +686,17 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 @media (hover:hover){.pf-btn.on:hover .a{display:none}.pf-btn.on:hover .b{display:inline}.pf-btn.on:hover{color:var(--fav);border-color:color-mix(in srgb,var(--fav) 40%,transparent)}.pf-icon:hover,.pf-btn:not(.solid):not([disabled]):hover{background:var(--sub)}.pf-tab:hover{color:var(--t1)}}
 .prefs-back{position:absolute;inset:0;background:rgba(0,0,0,.28);display:grid;place-items:center;z-index:5;padding:24px}
 .prefs-back[hidden]{display:none}
-.prefs{width:min(600px,100%);max-height:min(720px,100%);display:flex;flex-direction:column;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px}
+.prefs{width:min(600px,100%);max-height:min(720px,100%);display:flex;flex-direction:column;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;animation:sweeter-sheet .22s cubic-bezier(.2,.85,.25,1)}
 .ptitle{position:relative;text-align:center;font-weight:600;color:var(--t1);padding:12px 40px 4px;font-size:13px}
 .ptitle .x{position:absolute;right:8px;top:6px}
 .ptabs{display:flex;justify-content:center;gap:4px;padding:6px 10px 10px;border-bottom:1px solid var(--div)}
 .ptab{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:74px;padding:6px 8px 5px;border:0;border-radius:7px;background:none;color:var(--t3);font-size:11px;cursor:pointer}
 .ptab svg{width:22px;height:22px}
-.ptab[aria-selected="true"]{background:var(--sub);color:var(--accent-solid)}
+.ptab[aria-selected="true"]{color:var(--accent-solid)}
+/* The highlight, under the labels, so it can slide between tabs. */
+.ptabs{isolation:isolate}
+.ptab{position:relative}
+.ptab[aria-selected="true"]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:inherit;background:var(--sub);z-index:-1}
 .pbody{overflow-y:auto;padding:18px 26px 22px}
 .pgrid{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:11px 12px;align-items:center}
 .pgrid > .pl{text-align:right;color:var(--t1)}
@@ -860,6 +864,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .dl-x:hover{background:var(--div);color:var(--t1)}
 .dl-foot{padding:8px 8px 4px;margin-top:4px;border-top:1px solid var(--div);font-size:11px;color:var(--t3)}
 .cmp{position:relative}
+.app:not(.cmpwin) .cmp{animation:sweeter-sheet .22s cubic-bezier(.2,.85,.25,1)}
 .cmp-tools{display:flex;align-items:center;gap:1px;padding:0 12px 8px 60px;flex-wrap:wrap}
 .cmp-tools .tb{width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--accent-solid);display:grid;place-items:center;cursor:pointer}
 .cmp-tools .tb svg{width:19px;height:19px}
@@ -1056,7 +1061,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .banner .x{color:rgba(255,255,255,.6)}
 
 /* toast and the way back */
-.toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100% - 32px);box-sizing:border-box;background:var(--accent-solid);color:var(--on-accent);border-radius:10px;padding:8px 15px 8px 11px;font-size:13px;font-weight:500;line-height:1.3;box-shadow:0 8px 26px rgba(0,0,0,.22);z-index:6;pointer-events:none;transition:opacity .2s}
+.toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100% - 32px);box-sizing:border-box;background:var(--accent-solid);color:var(--on-accent);border-radius:10px;padding:8px 15px 8px 11px;font-size:13px;font-weight:500;line-height:1.3;box-shadow:0 8px 26px rgba(0,0,0,.22);z-index:6;pointer-events:none}
 .toast svg{width:16px;height:16px;flex:none}
 .peekbar{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);box-sizing:border-box;background:var(--accent-solid);color:var(--on-accent);border-radius:10px;padding:6px 6px 6px 14px;font-size:13px;font-weight:500;line-height:1.3;box-shadow:0 8px 26px rgba(0,0,0,.22);z-index:6}
 .peekbar[hidden]{display:none}
@@ -1185,7 +1190,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .nt-ic{width:34px;height:34px;border-radius:9px;background:var(--accent-solid);color:var(--on-accent);display:grid;place-items:center;flex:none}
 .nt-ic svg{width:19px;height:19px}
 .nt-b{margin:0;line-height:1.45}
-.ip{width:min(470px,100%);max-height:min(620px,100%);display:flex;flex-direction:column;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;--ipc:var(--t2)}
+.ip{width:min(470px,100%);max-height:min(620px,100%);display:flex;flex-direction:column;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;--ipc:var(--t2);animation:sweeter-sheet .22s cubic-bezier(.2,.85,.25,1)}
 .ip-head{display:flex;align-items:center;gap:10px;padding:8px 16px 10px}
 .ip-prev{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;color:var(--t1)}
 .ip-prev b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1211,7 +1216,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .ip-foot .grow{flex:1}
 .ip-foot button{font:inherit;border:0;border-radius:6px;padding:5px 14px;background:var(--chip,rgba(127,127,127,.14));color:var(--t2);cursor:pointer}
 .ip-foot button.done{background:var(--accent-solid);color:var(--on-accent);font-weight:600}
-.ask{width:min(360px,100%);background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);padding:16px;display:flex;flex-direction:column;gap:10px;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px}
+.ask{width:min(360px,100%);background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);padding:16px;display:flex;flex-direction:column;gap:10px;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;animation:sweeter-sheet .22s cubic-bezier(.2,.85,.25,1)}
 .ask-t{font-weight:600;color:var(--t1)}
 .ask-in{font:inherit;padding:6px 8px;border:1px solid var(--div);border-radius:6px;background:var(--field);color:var(--t1);outline:none}
 .ask-in:focus{border-color:var(--accent-solid);box-shadow:0 0 0 2px var(--accent-hl)}
@@ -1261,7 +1266,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .tip-f{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .tip-f label{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--t3);flex-basis:100%;margin-bottom:4px}
 .tip-f button{font-size:12px;padding:4px 10px}
-.ov{width:min(620px,100%);max-height:min(720px,100%);display:flex;flex-direction:column;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px}
+.ov{width:min(620px,100%);max-height:min(720px,100%);display:flex;flex-direction:column;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;animation:sweeter-sheet .22s cubic-bezier(.2,.85,.25,1)}
 .ov-body{overflow:auto;padding:6px 10px}
 .ov-deck{padding:8px 4px;border-bottom:1px solid var(--div)}
 .ov-deck:last-child{border-bottom:0}
@@ -1359,6 +1364,36 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 /* like and repost: the new icon scales in from .25 with a 4px blur */
 @keyframes sweeter-swap{from{scale:.25;opacity:0;filter:blur(4px)}to{scale:1;opacity:1;filter:blur(0)}}
 .acts .swap svg{animation:sweeter-swap .28s cubic-bezier(.2,.85,.25,1)}
+
+/* A highlight slides to the tab that was clicked (app.js slideTo). */
+@keyframes sweeter-slide{from{translate:var(--from) 0;width:var(--was)}}
+@keyframes sweeter-mark{from{translate:0 var(--from)}}
+.ptab.slid::before{animation:sweeter-slide .18s cubic-bezier(.2,.8,.2,1)}
+@keyframes sweeter-slide-line{from{translate:var(--from) 0}}
+.pf-tab.slid::after{animation:sweeter-slide-line .18s cubic-bezier(.2,.8,.2,1)}
+.tabmark{position:absolute;border-radius:8px;background:rgba(255,255,255,.08);pointer-events:none;animation:sweeter-mark .18s cubic-bezier(.2,.8,.2,1)}
+.tabs.sliding .tab.on{background:none}
+
+/* Your own like or repost: the number rolls, up for one more. */
+.cnt.roll{display:inline-grid}
+.cnt.roll > *{grid-area:1/1;font-style:normal;font-weight:inherit;--y:9px}
+.cnt.roll.down > *{--y:-9px}
+.cnt.roll i{animation:sweeter-roll-out .16s ease-out both}
+.cnt.roll b{animation:sweeter-roll-in .2s cubic-bezier(.2,.8,.2,1)}
+@keyframes sweeter-roll-in{from{transform:translateY(var(--y));opacity:0}}
+@keyframes sweeter-roll-out{to{transform:translateY(calc(var(--y) * -1));opacity:0}}
+
+/* Messages rise a little; a check draws itself when a post is out. */
+@keyframes sweeter-rise{from{opacity:0;translate:0 8px}}
+.toast,.utoast{animation:sweeter-rise .18s cubic-bezier(.2,.8,.2,1)}
+.toast .drawn{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;animation:sweeter-draw .26s .1s ease-out both}
+@keyframes sweeter-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+
+/* Closing: windows and messages fade quickly, and what is behind them takes
+   the pointer at once. The rule is on [hidden] alone, so opening waits for
+   nothing. Where Safari can't animate display (before 18) they just go. */
+:is(.prefs-back,.prof-back,.rd-back,.add-back,.ask-back,.ov-back,.ip-back,.nt-back,.up-back,.wc-back,.lb,.toast,.utoast,.peekbar,.tip)[hidden],.app:not(.cmpwin) .cmp-back[hidden]{opacity:0;pointer-events:none;transition:opacity .14s ease-out,display .14s allow-discrete}
+:is(.prefs-back,.prof-back,.rd-back,.add-back,.ask-back,.ov-back,.ip-back,.nt-back,.up-back,.wc-back,.cmp-back)[hidden] > *{scale:.985;transition:scale .14s ease-out}
 
 /* arrivals */
 @keyframes sweeter-in{from{opacity:0}to{opacity:1}}

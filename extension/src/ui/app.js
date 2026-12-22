@@ -6,6 +6,7 @@
   const Sweeter = root.Sweeter || (root.Sweeter = {});
   const { escapeHtml: h, compareSort, safeUrl } = Sweeter.util;
   const icon = Sweeter.icon;
+  const composeIcon = Sweeter.composeIcon;
   const R = Sweeter.render;
 
   const DEFAULTS = {
@@ -685,13 +686,13 @@
       // What Sweeter does itself comes first; after the divider, the tools
       // that hand the post to X Pro’s own composer, in gray.
       '<div class="cmp-tools">' +
-      '<button class="tb" type="button" data-cmd="cmp-photo" title="Add photos or a video. Paste or drop works too." aria-label="Add photos or a video. Paste or drop works too.">' + icon('photo') + '</button>' +
-      '<button class="tb" type="button" data-cmd="cmp-gif" title="Add a GIF" aria-label="Add a GIF">' + icon('gif') + '</button>' +
-      '<button class="tb" type="button" data-cmd="cmp-emoji" title="Emoji" aria-label="Emoji">' + icon('emoji') + '</button>' +
-      '<button class="tb" type="button" data-cmd="cmp-bold" title="Bold (⌘B)" aria-label="Bold (⌘B)">' + icon('bold') + '</button>' +
-      '<button class="tb" type="button" data-cmd="cmp-italic" title="Italic (⌘I)" aria-label="Italic (⌘I)">' + icon('italic') + '</button>' +
-      '<button class="tb" type="button" data-cmd="cmp-poll" title="Add a poll" aria-label="Add a poll" aria-pressed="false">' + icon('poll') + '</button>' +
-      '<button class="tb" type="button" data-cmd="cmp-schedule" title="Schedule" aria-label="Schedule" aria-pressed="false">' + icon('schedule') + '</button>' +
+      '<button class="tb" type="button" data-cmd="cmp-photo" title="Add photos or a video. Paste or drop works too." aria-label="Add photos or a video. Paste or drop works too.">' + composeIcon('media') + '</button>' +
+      '<button class="tb" type="button" data-cmd="cmp-gif" title="Add a GIF" aria-label="Add a GIF">' + composeIcon('gif') + '</button>' +
+      '<button class="tb" type="button" data-cmd="cmp-emoji" title="Emoji" aria-label="Emoji">' + composeIcon('emoji') + '</button>' +
+      '<button class="tb" type="button" data-cmd="cmp-bold" title="Bold (⌘B)" aria-label="Bold (⌘B)">' + composeIcon('bold') + '</button>' +
+      '<button class="tb" type="button" data-cmd="cmp-italic" title="Italic (⌘I)" aria-label="Italic (⌘I)">' + composeIcon('italic') + '</button>' +
+      '<button class="tb" type="button" data-cmd="cmp-poll" title="Add a poll" aria-label="Add a poll" aria-pressed="false">' + composeIcon('poll') + '</button>' +
+      '<button class="tb" type="button" data-cmd="cmp-schedule" title="Schedule" aria-label="Schedule" aria-pressed="false">' + composeIcon('schedule') + '</button>' +
       '<button class="tb tb-add" type="button" data-cmd="cmp-thread-add" title="Add a post to make a thread" aria-label="Add a post to make a thread"><span aria-hidden="true">+</span></button>' +
       '<span class="sepv"></span>' +
       '<span class="xp-l" title="These open X Pro’s own composer with your text">X Pro' + icon('open') + '</span>' +

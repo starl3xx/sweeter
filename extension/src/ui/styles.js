@@ -868,6 +868,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cmp-tools{display:flex;align-items:center;gap:1px;padding:0 12px 8px 60px;flex-wrap:wrap}
 .cmp-tools .tb{width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--accent-solid);display:grid;place-items:center;cursor:pointer}
 .cmp-tools .tb svg{width:19px;height:19px}
+.cmp-tools .tb:not(.xp) svg{width:20px;height:20px}
 .cmp-tools .sepv{width:1px;height:18px;background:var(--div);margin:0 8px 0 6px}
 .cmp-tools .tb.xp{color:var(--t3)}
 .cmp-tools .xp-l{display:inline-flex;align-items:center;gap:2px;margin-right:4px;font-size:11px;font-weight:600;color:var(--t3);cursor:default;white-space:nowrap}

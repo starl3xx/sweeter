@@ -41,6 +41,7 @@
         "src/ui/icons.js",
         "src/ui/emoji.js",
         "src/ui/styles.js",
+        "src/ui/art.js",
         "src/ui/render.js",
         "src/ui/palette.js",
         "src/ui/tips.js",

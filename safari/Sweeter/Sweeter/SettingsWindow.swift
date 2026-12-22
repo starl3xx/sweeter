@@ -40,7 +40,8 @@ enum JValue: Decodable, Equatable {
     }
 }
 
-/// One row of PREF_ROWS: select, check, range, swatches, sep or head.
+/// One row of PREF_ROWS: select, tiles, check, range, size, swatches, sep
+/// or head.
 struct PrefRow: Decodable {
     let k: String
     let key: String?
@@ -53,6 +54,10 @@ struct PrefRow: Decodable {
     let step: Double?
     let unit: String?
     let btn: [String]?
+    /// tiles: the drawings bring their own colors (else they are one ink).
+    let color: Bool?
+    /// size: a drawing for each step, from min to max (art.js, SVG).
+    let arts: [String]?
 }
 
 struct Accent: Decodable {
@@ -312,7 +317,7 @@ struct SettingsPane: View {
         }
     }
 
-    static let height: [String: CGFloat] = ["general": 660, "media": 440, "filters": 620, "layouts": 420, "keys": 600, "extras": 260]
+    static let height: [String: CGFloat] = ["general": 660, "media": 660, "filters": 620, "layouts": 420, "keys": 600, "extras": 260]
 }
 
 /// General, Media and Extras: PREF_ROWS as grouped sections (a "sep"
@@ -414,6 +419,25 @@ struct PrefRowView: View {
             } label: {
                 Text(row.label ?? "")
             }
+        case "tiles":
+            // Beside its name, as System Settings ▸ Appearance has them.
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.label ?? "")
+                    if let note = row.note, !note.isEmpty { Text(note).font(.callout).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Tiles(model: model, row: row, key: key)
+            }
+        case "size":
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.label ?? "")
+                    if let note = row.note, !note.isEmpty { Text(note).font(.callout).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                SizePicker(model: model, row: row, key: key)
+            }
         case "swatches":
             LabeledContent {
                 Swatches(model: model, key: key)
@@ -423,6 +447,108 @@ struct PrefRowView: View {
         default:
             EmptyView()
         }
+    }
+}
+
+/// The page's small drawings (art.js), as images; each is made once.
+enum Art {
+    private static var made: [String: NSImage] = [:]
+    static func image(_ svg: String, color: Bool) -> NSImage? {
+        if let i = made[svg] { return i }
+        guard let i = NSImage(data: Data(svg.replacingOccurrences(of: "currentColor", with: "#000000").utf8)) else { return nil }
+        i.isTemplate = !color
+        if made.count > 200 { made = [:] }
+        made[svg] = i
+        return i
+    }
+}
+
+/// Choices as drawings, the chosen one's whole name under them.
+struct Tiles: View {
+    @ObservedObject var model: SettingsModel
+    let row: PrefRow
+    let key: String
+
+    var body: some View {
+        let opts = (row.opts ?? []).filter { $0.count > 3 }
+        let current = model.string(key).wrappedValue
+        VStack(alignment: .leading, spacing: 7) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(72), spacing: 10, alignment: .top), count: 4), alignment: .leading, spacing: 9) {
+                ForEach(opts, id: \.[0]) { o in tile(o, on: o[0] == current) }
+            }
+            if let o = opts.first(where: { $0[0] == current }), o[2] != o[1] {
+                Text(o[2]).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 318)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(row.label ?? "")
+    }
+
+    private func tile(_ o: [String], on: Bool) -> some View {
+        Button {
+            model.set(key, .string(o[0]))
+        } label: {
+            VStack(spacing: 5) {
+                Group {
+                    if let art = Art.image(o[3], color: row.color == true) { Image(nsImage: art) } else { Color.clear }
+                }
+                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                .frame(width: 72, height: 48)
+                .background(Color(nsColor: .textBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.14)))
+                .overlay(RoundedRectangle(cornerRadius: 9.5, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2.5).padding(-3.5).opacity(on ? 1 : 0))
+                Text(o[1])
+                    .font(.callout.weight(on ? .semibold : .regular))
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(o[2])
+        .accessibilityLabel(o[2])
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A slider between a small and a large picture, and a column drawn at
+/// that size: more of its posts come into view as the pictures shrink.
+struct SizePicker: View {
+    @ObservedObject var model: SettingsModel
+    let row: PrefRow
+    let key: String
+
+    var body: some View {
+        let lo = row.min ?? 30, hi = row.max ?? 100, step = row.step ?? 5
+        let size = model.number(key, fallback: hi, step: step)
+        let arts = row.arts ?? []
+        let at = Int(((size.wrappedValue - lo) / step).rounded())
+        let name = size.wrappedValue >= hi ? "Full size" : "\(Int(size.wrappedValue))\(row.unit ?? "")"
+        VStack(alignment: .leading, spacing: 9) {
+            Group {
+                if arts.indices.contains(at), let art = Art.image(arts[at], color: false) { Image(nsImage: art) } else { Color.clear }
+            }
+            .foregroundStyle(.secondary)
+            .frame(width: 220, height: 150)
+            .background(Color(nsColor: .textBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.14)))
+            .accessibilityHidden(true)
+            HStack(spacing: 7) {
+                Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(.secondary).accessibilityHidden(true)
+                Slider(value: size, in: lo ... hi)
+                    .labelsHidden()
+                    .frame(width: 176)
+                    .accessibilityLabel(row.label ?? "")
+                    .accessibilityValue(name)
+                Image(systemName: "photo").font(.system(size: 15)).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(name).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            }
+        }
+        .frame(width: 318, alignment: .leading)
     }
 }
 

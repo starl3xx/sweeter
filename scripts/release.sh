@@ -11,7 +11,8 @@
 # notes.md is the release's text. The update window shows it up to its
 # "### Install" heading.
 #
-# The feed is signed with Sweeter's own key, from the login keychain
+# The feed carries the zip's signature, made with Sweeter's own key from
+# the login keychain
 # (account "sweeter", made with Sparkle's generate_keys). Installed copies
 # accept only updates signed with it, so keep a copy of the key somewhere
 # safe: generate_keys --account sweeter -x <file>. SWEETER_UPDATE_KEY=<file>
@@ -72,7 +73,7 @@ KEY=(--account sweeter)
 "$DD/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast" "${KEY[@]}" --embed-release-notes --maximum-deltas 0 \
   --download-url-prefix "https://github.com/starl3xx/sweeter/releases/download/v$VERSION/" \
   --link "https://github.com/starl3xx/sweeter" -o "$OUT/appcast.xml" "$FEED"
-grep -q 'sparkle:edSignature=' "$OUT/appcast.xml" || { echo "error: the feed is not signed" >&2; exit 1; }
+grep -q 'sparkle:edSignature=' "$OUT/appcast.xml" || { echo "error: the feed has no signature for the zip" >&2; exit 1; }
 rm -rf "$DD"
 echo "$ZIP"
 shasum -a 256 "$ZIP"

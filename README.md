@@ -109,7 +109,7 @@ node license/test.mjs        # the license server (license/README.md)
 scripts/build-safari.sh      # builds and installs /Applications/Sweeter.app
 ```
 
-Without a Team ID the build is signed ad hoc. To sign with your own Apple Development certificate, put `SWEETER_TEAM=<your Team ID>` in `scripts/local.env` (git ignores it). `scripts/release.sh notes.md` makes the downloadable zip and `appcast.xml`, the signed feed the app reads for updates; both go on the GitHub release.
+Without a Team ID the build is signed ad hoc. To sign with your own Apple Development certificate, put `SWEETER_TEAM=<your Team ID>` in `scripts/local.env` (git ignores it). `scripts/release.sh notes.md` makes the downloadable zip and `appcast.xml`, the feed the app reads for updates, with the zip’s signature; both go on the GitHub release.
 
 How it works: `extension/src/page/recorder.js` listens to the responses X Pro’s page receives (it never sends anything); `extension/src/lib` turns them into timelines; `extension/src/ui` draws Sweeter; `extension/src/content/xpro.js` presses X Pro’s buttons. `safari/Sweeter` is the Mac app, which runs the same scripts in its own web view.
 

@@ -2834,7 +2834,7 @@
       ? new IntersectionObserver((entries) => {
           for (const e of entries) {
             const c = cols.get(e.target.dataset.vid);
-            if (c) c.inView = e.isIntersecting && e.intersectionRatio > 0.49;
+            if (c && c.el === e.target) c.inView = e.isIntersecting && e.intersectionRatio > 0.49;
           }
           markTabs();
         }, { root: colsEl, threshold: [0, 0.5] })
@@ -2949,6 +2949,7 @@
       for (const [k, c] of cols) {
         if (!layout.some((e) => e.vid === k)) {
           c.el.remove();
+          if (viewIO) viewIO.unobserve(c.el);
           reportFit();
           cols.delete(k);
           redrawPopFor(k);
@@ -10405,6 +10406,8 @@
       const t = e.target;
       const nav = t.closest('.mnav');
       if (nav) return stepRow(nav);
+      // The click that ends a sidebar icon's drag is not a click on it.
+      if (Date.now() - colDragEnd < 400 && t.closest('.tab')) return;
       const cmd = t.closest('[data-cmd]');
       if (cmd) {
         run(cmd.dataset.cmd, cmd);
@@ -10486,7 +10489,7 @@
       }
       if (t.closest('.prefs') || t.closest('.pop') || t.closest('.cmp') || t.closest('.emo') || t.closest('.gifp') || t.closest('.find')) return;
       // The click that ends a column drag is not a click.
-      if (Date.now() - colDragEnd < 400 && t.closest('.col > .ch, .tab')) return;
+      if (Date.now() - colDragEnd < 400 && t.closest('.col > .ch')) return;
       // A collapsed column opens again on a click anywhere on it.
       const strip = t.closest('.col.collapsed');
       if (strip) {

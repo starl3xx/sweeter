@@ -7681,7 +7681,7 @@
       c.gif = p.gif || null;
       c.poll = p.poll && !(c.kind === 'quote' && i === 0) ? draftPoll(p.poll) : null;
       cmpText.removeAttribute('aria-invalid');
-      atClose();
+      atReset();
       emoEl.hidden = true;
       closeGifs(false);
       renderMedia();
@@ -8711,7 +8711,7 @@
       cmpReply.value = draft.reply;
       syncWho();
       cmpReply.closest('.cmp-who').hidden = kind === 'reply' || kind === 'edit';
-      atClose();
+      atReset();
       emoEl.hidden = true;
       closeGifs(false);
       closeDesc(false);
@@ -8898,7 +8898,7 @@
           for (const p of compose.thread || []) if (p.files !== compose.files) dropFiles(p.files);
         }
       }
-      atClose();
+      atReset();
       emoEl.hidden = true;
       closeGifs(false);
       closeDesc(false);
@@ -9638,8 +9638,11 @@
     // followed. Sweeter asks X for nothing, so someone it hasn't seen isn't
     // listed; a handle typed in full posts as ever, and is remembered.
     let at = null; // the open list: { start, end, q, list, sel }
-    let atOff = -1; // the @ whose list Esc closed
+    // The @ whose list stays closed: { start, q }. Esc closed it (q null), or
+    // q was just picked there, until that handle is edited.
+    let atOff = null;
     let atKnown = null; // knownPeople(), kept while a handle is typed
+    const AT_FRESH = 10e3; // and how long, as posts keep loading
     const AT_KEEP = 60;
 
     function knownPeople() {
@@ -9667,7 +9670,7 @@
       }
       for (const u of store.people()) add(u);
       for (const u of settings.atRecent || []) add(u, true);
-      return { all: Array.from(all.values()), seen };
+      return { all: Array.from(all.values()), seen, at: Date.now() };
     }
     // The people in what this post answers, nearest first.
     function atHere() {
@@ -9678,18 +9681,19 @@
       for (const b of d ? d.blocks : []) for (const q of b.kind === 'post' ? [b.post] : b.kind === 'thread' ? b.posts : []) if (q && !q.unavailable) out.push(q.author.handle);
       return Array.from(new Set(out.map((x) => x.toLowerCase())));
     }
-    // What to list for the caret's place in this text; null for nothing.
+    // The handle at the caret and who matches it (nobody: an empty list);
+    // null where no handle is typed.
     function atFind(text, caret) {
       const f = Sweeter.people.handleAt(text, caret);
       if (!f) {
         atKnown = null;
         return null;
       }
-      atKnown = atKnown || knownPeople();
+      if (!atKnown || Date.now() - atKnown.at > AT_FRESH) atKnown = knownPeople();
       f.list = Sweeter.people.suggest(atKnown.all, f.q, { here: atHere(), recent: (settings.atRecent || []).map((u) => u.handle), me: viewer && viewer.handle, seen: atKnown.seen });
       // Nothing is chosen until a letter is typed: Return is still a new line.
       f.sel = f.q ? 0 : -1;
-      return f.list.length ? f : null;
+      return f;
     }
     function atKeep(handles) {
       const known = handles.length ? atKnown || knownPeople() : null;
@@ -9711,11 +9715,17 @@
       cmpText.removeAttribute('aria-activedescendant');
       cmpText.removeAttribute('aria-controls');
     }
+    // Another post or window: nothing is remembered from the last one.
+    function atReset() {
+      atOff = null;
+      atKnown = null;
+      atClose();
+    }
     function atUpdate() {
       const a = cmpText.selectionStart;
       const f = compose && !macCmp && a === cmpText.selectionEnd ? atFind(cmpText.value, a) : null;
-      if (!f || f.start !== atOff) atOff = -1;
-      if (!f || atOff >= 0) return atClose();
+      if (!f || !atOff || f.start !== atOff.start || (atOff.q !== null && atOff.q !== f.q)) atOff = null;
+      if (!f || atOff || !f.list.length) return atClose();
       // The same person stays chosen while the list only narrows.
       const was = at && at.start === f.start && at.q === f.q && at.sel >= 0 ? at.list[at.sel] : null;
       if (was) f.sel = Math.max(f.sel, f.list.findIndex((u) => u.handle === was.handle));
@@ -9766,6 +9776,7 @@
       // One space after it, unless something already follows.
       const next = cmpText.value[f.end];
       const text = '@' + u.handle + (next && /[\s.,;:!?)\]'’”]/.test(next) ? '' : ' ');
+      atOff = { start: f.start, q: u.handle };
       cmpText.setRangeText(text, f.start, f.end, 'end');
       atKeep([u.handle]);
       updateCount();
@@ -9778,7 +9789,7 @@
       if (e.key === 'ArrowUp' && !e.shiftKey) return atChoose(at.sel <= 0 ? n - 1 : at.sel - 1), true;
       if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && at.sel >= 0) return atPick(at.sel), true;
       if (e.key === 'Escape') {
-        atOff = at.start;
+        atOff = { start: at.start, q: null };
         atClose();
         return true;
       }

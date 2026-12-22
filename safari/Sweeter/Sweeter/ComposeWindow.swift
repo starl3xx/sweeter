@@ -1298,12 +1298,19 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }()
     /// Each question to the page; only the last one's answer counts.
     private var peopleRun = 0
-    /// The @ whose list Escape closed; it stays closed for that one.
-    private var peopleOff = -1
+    /// The @ whose list stays closed: Escape closed it (no handle), or the
+    /// handle was just picked there, until it is edited.
+    private var peopleOff: (start: Int, handle: String?)?
 
     private func hidePeople() {
         peopleRun += 1
         if people.shown != nil { people.hide() }
+    }
+
+    /// Another post or window: nothing is remembered from the last one.
+    private func resetPeople() {
+        peopleOff = nil
+        hidePeople()
     }
 
     /// Asks the page who matches the @handle at the caret.
@@ -1316,19 +1323,24 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         // An @ close enough before the caret, or there is nothing to ask.
         let near = text.substring(with: NSRange(location: from, length: caret.location - from))
         guard isOpen, !busy, !uploading, let deck, caret.length == 0, !textView.hasMarkedText(), near.contains("@") else {
-            peopleOff = -1
+            if !near.contains("@") { peopleOff = nil }
             return hidePeople()
         }
         let asked = textView.string
         deck.composeOp("people", ["text": asked, "caret": caret.location]) { [weak self] reply in
             guard let self, self.peopleRun == run, self.isOpen, self.textView.string == asked, self.textView.selectedRange() == caret else { return }
-            guard let json = (reply as? String)?.data(using: .utf8), let list = try? JSONDecoder().decode(ComposePeople.self, from: json), !list.people.isEmpty,
-                  let window = self.window, window.firstResponder === self.textView, list.start >= 0, list.end <= (asked as NSString).length, list.start < list.end else {
-                self.peopleOff = -1
+            guard let json = (reply as? String)?.data(using: .utf8), let list = try? JSONDecoder().decode(ComposePeople.self, from: json),
+                  list.start >= 0, list.end <= (asked as NSString).length, list.start < list.end else {
+                self.peopleOff = nil
                 return self.hidePeople()
             }
-            if self.peopleOff == list.start { return }
-            self.peopleOff = -1
+            if let off = self.peopleOff {
+                let typed = (asked as NSString).substring(with: NSRange(location: list.start + 1, length: list.end - list.start - 1))
+                if off.start == list.start, off.handle == nil || off.handle == typed { return self.hidePeople() }
+                self.peopleOff = nil
+            }
+            // Nobody matches: closed, and an @ that Escape closed stays so.
+            guard !list.people.isEmpty, let window = self.window, window.firstResponder === self.textView else { return self.hidePeople() }
             let at = self.textView.firstRect(forCharacterRange: NSRange(location: list.start, length: 1), actualRange: nil)
             self.inOwnColors { self.people.show(list, at: at, over: window) }
             // Once more for pictures that were still loading.
@@ -1352,6 +1364,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         window?.makeFirstResponder(textView)
         // One step to undo, apart from the typing around it.
         textView.breakUndoCoalescing()
+        peopleOff = (list.start, p.handle)
         textView.insertText("@" + p.handle + (follows ? "" : " "), replacementRange: NSRange(location: list.start, length: list.end - list.start))
         textView.breakUndoCoalescing()
         deck?.composeOp("people", ["picked": p.handle]) { _ in }
@@ -1393,7 +1406,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             guard let p = people.chosen else { return false }
             pickPerson(p)
         case #selector(NSResponder.cancelOperation(_:)):
-            peopleOff = list.start
+            peopleOff = (list.start, nil)
             hidePeople()
         default:
             return false
@@ -1567,7 +1580,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     /// Post i into the text view, the media row and the poll.
     private func load(_ i: Int) {
-        hidePeople()
+        resetPeople()
         at = max(0, min(thread.count - 1, i))
         let p = thread[at]
         setText(p.text)
@@ -2128,7 +2141,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     func windowWillClose(_ notification: Notification) {
-        hidePeople()
+        resetPeople()
         endUpload()
         isOpen = false
         closingFromPage = false

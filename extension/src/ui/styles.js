@@ -326,16 +326,18 @@ img{display:block}
 .gone{color:var(--t3);font-style:italic}
 
 /* media */
-/* --ms: Settings ▸ Media ▸ Image size, a share of the height (1 is X’s) */
+/* --ms: Settings ▸ Media ▸ Photo and video size, a share of the height (1 is X’s) */
 .media{position:relative;margin-top:8px;display:grid;gap:2px;border-radius:6px;overflow:hidden;grid-template-columns:1fr 1fr;height:calc(var(--fs) * 12 * var(--ms,1));background:var(--sub)}
 .media.n1{grid-template-columns:1fr}
 .media.n3 .m:first-child{grid-row:span 2}
 .media .m{position:relative;overflow:hidden;cursor:zoom-in;background:var(--sub);min-height:0}
 .media img,.media video{width:100%;height:100%;object-fit:cover}
 .media.n1.tall{height:calc(var(--fs) * 18 * var(--ms,1))}
-.media .play{position:absolute;inset:0;display:grid;place-items:center;cursor:pointer}
+/* One track, exactly the picture's: left to its content, a track takes the
+   icon's default 150px, and the button sits low in a shorter video. */
+.media .play{position:absolute;inset:0;display:grid;grid-template:100%/100%;place-items:center;cursor:pointer}
 .media .play i{height:min(42px,84%);aspect-ratio:1;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center}
-.media .play svg{width:43%;height:43%;color:#fff;margin-left:3px}
+.media .play svg{width:43%;height:43%;color:#fff;margin-left:7%}
 .media .dur{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;border-radius:4px;padding:1px 5px;font-variant-numeric:tabular-nums}
 .media .gif{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px}
 /* one image, whole, in its own shape */

@@ -142,6 +142,7 @@ enum Accounts {
         let from = NativeStorage.shared.get(["settings"])["settings"] as? [String: Any] ?? [:]
         var settings = from.filter { key, value in key == "keyMap" || value is String || value is NSNumber }
         settings["group"] = nil
+        settings["alertsMuted"] = nil
         settings["welcomed"] = 1
         settings["starClosed"] = 1
         settings["tips"] = false
@@ -181,6 +182,7 @@ enum Accounts {
         secondWindow = nil
         second = nil
         if last === vc { last = nil }
+        hidden = []
         NSWindow.removeFrame(usingName: main)
         NotificationCenter.default.post(name: .sweeterCounts, object: nil, userInfo: ["account": vc.account.id])
         retitle()
@@ -221,12 +223,12 @@ enum Accounts {
     /// With two accounts, the Window menu and Mission Control say whose
     /// window it is.
     static func retitle() {
-        for vc in all { vc.view.window?.title = title(vc) }
+        for vc in all { vc.retitle() }
         if SettingsWindowController.made { SettingsWindowController.shared.nameOwner() }
     }
 
-    static func title(_ vc: ViewController) -> String {
-        second == nil ? "Sweeter" : "Sweeter – " + vc.account.name
+    static func title(_ vc: ViewController, _ title: String = "Sweeter") -> String {
+        second == nil ? title : title + " – " + vc.account.name
     }
 
     private static var hidden: [ViewController] = []

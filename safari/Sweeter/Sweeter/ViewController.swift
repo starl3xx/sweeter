@@ -973,6 +973,16 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         window === view.window || window === composer?.window || popoutWindows.contains { $0 === window }
     }
 
+    /// Every window of the account, named by it while there are two.
+    func retitle() {
+        view.window?.title = Accounts.title(self)
+        for window in popoutWindows {
+            let page = window === composePanel ? (window.contentView as? WKWebView)?.title ?? "" : ""
+            window.title = Accounts.title(self, window !== composePanel ? "Sweeter" : page.isEmpty ? "New post" : page)
+        }
+        composer?.retitle()
+    }
+
     /// The account is being removed: its windows close and its page ends.
     func shutDown() {
         closePopouts()
@@ -1116,7 +1126,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             let window = QuietWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = popup
-            window.title = "Sweeter"
+            window.title = Accounts.title(self)
             window.setFrameAutosaveName("")
             window.center()
             window.makeKeyAndOrderFront(nil)
@@ -1149,7 +1159,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         panel.isReleasedWhenClosed = false
         panel.tabbingMode = .disallowed
         panel.collectionBehavior = [.fullScreenAuxiliary]
-        panel.title = "New post"
+        panel.title = Accounts.title(self, "New post")
         panel.contentView = popup
         panel.contentMinSize = NSSize(width: 380, height: 260)
         panel.delegate = self
@@ -1161,9 +1171,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             }
         }
         panel.setFrameAutosaveName(account.frameName("SweeterCompose"))
-        composeTitle = popup.observe(\.title, options: [.new]) { [weak panel] web, _ in
+        composeTitle = popup.observe(\.title, options: [.new]) { [weak self, weak panel] web, _ in
             let title = web.title ?? ""
-            MainActor.assumeIsolated { panel?.title = title }
+            MainActor.assumeIsolated { if let self { panel?.title = Accounts.title(self, title) } }
         }
         popoutWindows.append(panel)
         composePanel = panel
@@ -1764,7 +1774,9 @@ final class LiveVideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, W
     }
 
     func close(for account: Account) {
-        if account === self.account { window?.close() }
+        guard account === self.account else { return }
+        window?.close()
+        self.account = .first
     }
 
     func show(_ url: URL, for account: Account) {

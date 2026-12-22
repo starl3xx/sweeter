@@ -883,11 +883,14 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         // An edit still waiting to reach the page goes first.
         flushSync()
         endUpload()
+        // It opens in front, so the colors are its own from here on.
+        takeColors()
         key = snap.key
         kind = snap.kind
         tools = snap.tools
         asked = ""
-        window?.title = snap.title
+        titleShown = snap.title
+        retitle()
         window?.subtitle = ""
         textView.placeholder = snap.placeholder
         noteLabel.stringValue = snap.note
@@ -978,7 +981,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// The page's report: status, progress, the count, links and the card.
     func update(json: String) {
         guard isOpen, let data = json.data(using: .utf8), let s = try? JSONDecoder().decode(ComposeState.self, from: data) else { return }
-        apply(s)
+        inOwnColors { apply(s) }
     }
 
     /// The page closes the window. done: the post was sent or handed on
@@ -1006,7 +1009,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         splitItem.isHidden = parts < 2
         if parts >= 2 { splitItem.title = "Split into \(parts) Posts" }
         postButton.title = postTitle(s.post)
-        if let t = s.title, !t.isEmpty { window?.title = t }
+        if let t = s.title, !t.isEmpty {
+            titleShown = t
+            retitle()
+        }
         if let a = s.at, a != at, a >= 0, a < thread.count, !uploading {
             stash()
             load(a)
@@ -1052,21 +1058,48 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         guard t != themeShown, let resolved = SweeterColor.Resolved(t) else { return }
         themeShown = t
         colors = resolved
-        paint(resolved, dark: t.dark)
-    }
-
-    /// The colors are the app's, not a window's: with a composer open for
-    /// each account, the one in front has its own back.
-    func windowDidBecomeKey(_ notification: Notification) {
-        guard let colors, let themeShown, SweeterColor.shownBy !== self else { return }
-        paint(colors, dark: themeShown.dark)
+        SweeterColor.theme = resolved
+        paint(resolved)
     }
 
     private var colors: SweeterColor.Resolved?
-    private func paint(_ resolved: SweeterColor.Resolved, dark: Bool) {
-        SweeterColor.theme = resolved
+
+    /// The colors are the app's, not a window's: with a composer open for
+    /// each account, they are the front one's, and the other borrows them
+    /// only while it changes (update).
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard SweeterColor.shownBy !== self else { return }
+        takeColors()
+        if let colors { paint(colors) }
+    }
+
+    private func takeColors() {
         SweeterColor.shownBy = self
-        window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        if let colors { SweeterColor.theme = colors }
+    }
+
+    /// Runs `body`, and draws what it changed, in this window's colors, then
+    /// gives the front composer its own back.
+    private func inOwnColors(_ body: () -> Void) {
+        guard let front = SweeterColor.shownBy, front !== self, front.isOpen else {
+            SweeterColor.shownBy = self
+            return body()
+        }
+        let theirs = SweeterColor.theme
+        if let colors { SweeterColor.theme = colors }
+        body()
+        window?.displayIfNeeded()
+        SweeterColor.theme = theirs
+    }
+
+    /// With two accounts, the title says whose post it is.
+    private var titleShown = "New post"
+    func retitle() {
+        if let deck { window?.title = Accounts.title(deck, titleShown) }
+    }
+
+    private func paint(_ resolved: SweeterColor.Resolved) {
+        window?.appearance = NSAppearance(named: resolved.dark ? .darkAqua : .aqua)
         window?.backgroundColor = resolved.bar
         func redraw(_ v: NSView) {
             v.needsDisplay = true

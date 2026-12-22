@@ -874,6 +874,21 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cmp-tools .tb-add span{font-size:25px;line-height:1;font-weight:300;margin-top:-3px}
 .cmp-tools .tb-add[disabled]{opacity:.4;cursor:default}
 .cm{position:relative;height:96px;border-radius:10px;overflow:hidden;background:var(--sub);border:1px solid var(--div)}
+.cmp-media > .cm:only-child{height:auto;max-width:100%}
+.cmp-media > .cm:only-child :is(img,video){width:auto;height:auto;max-width:100%;max-height:min(260px,34vh);min-width:96px;min-height:72px;object-fit:contain}
+/* The row X will make of several photos (lib/carousel.js), up to 320 px high
+   and in X's proportions: narrower, not shorter, when it would be taller. */
+.cm-view{width:min(100%,calc(min(320px,40vh) / var(--k)))}
+.cm-box{position:relative}
+.cm-row{position:absolute;inset:0;display:flex;gap:4px;overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+.cm-row::-webkit-scrollbar{display:none}
+.cm-row > .cm{flex:none;height:100%;aspect-ratio:var(--r);border-radius:8px;cursor:grab;touch-action:pan-x;user-select:none;-webkit-user-select:none}
+.cm-row > .cm > :is(img,video){width:100%;height:100%;max-width:none;object-fit:cover;pointer-events:none}
+.cm-row > .cm:focus-visible{outline:2px solid var(--accent-hl);outline-offset:-3px}
+.cm-row.moving > .cm{cursor:grabbing;transition:transform .16s ease}
+.cm-row.moving > .cm.lifted{z-index:2;transition:none;opacity:.92;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+@media (prefers-reduced-motion:reduce){.cm-row.moving > .cm{transition:none}}
+.cm-cut{position:absolute;right:6px;bottom:6px;height:20px;line-height:20px;padding:0 6px;border-radius:5px;background:rgba(0,0,0,.65);color:#fff;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .cm img,.cm video{height:100%;width:auto;max-width:220px;object-fit:cover;display:block}
 .cm button{position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;display:grid;place-items:center;cursor:pointer}
 .cm button svg{width:14px;height:14px}

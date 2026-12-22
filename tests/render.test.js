@@ -79,6 +79,18 @@ test('up to 20 photos and videos: a row holds them all, the grid shows four and 
   ok(R.post(of(20), as('small')).includes('title="20 items"'), 'the small thumbnail counts them all');
 });
 
+test('a post box says how much of a photo the row leaves out', () => {
+  const C = globalThis.Sweeter.carousel;
+  const near = (a, b, msg) => ok(Math.abs(a - b) < 0.005, msg + ': ' + a + ' for ' + b);
+  const three = C([4 / 3, 2 / 3, 1]);
+  near(three.cuts[0], 0.118, 'a 4:3 photo held at 80% of the width');
+  eq(three.cuts.slice(1), [0, 0]);
+  near(C([4000 / 900, 1, 1]).cuts[0], 0.735, 'a panorama');
+  eq(C([null, 1, NaN]).cuts, [0, 0, 0]);
+  // The order decides what is cut only through the row's own size.
+  eq(C([1, 2 / 3, 4 / 3]).cuts.length, 3);
+});
+
 test('the row is sized as x.com sizes it', () => {
   const C = globalThis.Sweeter.carousel;
   const at = (shapes, w) => { const c = C(shapes); return { h: c.k * w + c.px, w: c.shapes.map((s) => s * (c.k * w + c.px)) }; };

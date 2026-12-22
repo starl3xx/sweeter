@@ -426,8 +426,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private let pollView = ComposePollView()
     private let whenPill = ComposePill("", tone: .pink, symbol: "calendar")
     private let whenRow = NSStackView()
-    private let mediaRow = NSStackView()
+    private let mediaRow = ComposeMediaRow()
     private let mediaScroll = NSScrollView()
+    private var mediaWidth: NSLayoutConstraint!
+    private var mediaHeight: NSLayoutConstraint!
     private let textView = ComposeTextView(usingTextLayoutManager: false)
     /// The body's scroll view, and the stack it scrolls.
     private let scroll = NSScrollView()
@@ -568,27 +570,28 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         textView.onEscape = { [weak self] in self?.window?.performClose(nil) }
         textView.onStyle = { [weak self] style in self?.toggle(style) }
         textView.onFiles = { [weak self] urls, png in self?.add(urls: urls, png: png) }
-        textView.onWidth = { [weak self] in self?.fitSoon() }
+        textView.onWidth = { [weak self] in
+            self?.placeMedia()
+            self?.fitSoon()
+        }
         textView.acceptPromises()
-        mediaRow.orientation = .horizontal
-        mediaRow.spacing = 10
-        // Room for the tiles' soft shadows.
-        mediaRow.edgeInsets = NSEdgeInsets(top: 4, left: 2, bottom: 14, right: 10)
-        mediaRow.alignment = .centerY
-        mediaRow.translatesAutoresizingMaskIntoConstraints = false
+        mediaRow.onMove = { [weak self] from, to in self?.moveMedia(from, to) }
+        mediaRow.onDragEnd = { [weak self] dragged in
+            guard let self else { return }
+            self.askRow()
+            // After a drag, on with the writing.
+            if dragged { self.window?.makeFirstResponder(self.textView) }
+        }
         // Wider than the window: the row scrolls sideways.
         mediaScroll.documentView = mediaRow
-        mediaScroll.hasHorizontalScroller = true
+        mediaScroll.hasHorizontalScroller = false
         mediaScroll.hasVerticalScroller = false
-        mediaScroll.autohidesScrollers = true
         mediaScroll.drawsBackground = false
         mediaScroll.borderType = .noBorder
         mediaScroll.verticalScrollElasticity = .none
-        mediaScroll.heightAnchor.constraint(equalToConstant: ComposeMediaTile.height + 18).isActive = true
-        NSLayoutConstraint.activate([
-            mediaRow.leadingAnchor.constraint(equalTo: mediaScroll.contentView.leadingAnchor),
-            mediaRow.topAnchor.constraint(equalTo: mediaScroll.contentView.topAnchor),
-        ])
+        mediaWidth = mediaScroll.widthAnchor.constraint(equalToConstant: 100)
+        mediaHeight = mediaScroll.heightAnchor.constraint(equalToConstant: 100)
+        NSLayoutConstraint.activate([mediaWidth, mediaHeight])
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
@@ -722,7 +725,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         body.alignment = .leading
         body.spacing = 10
         body.translatesAutoresizingMaskIntoConstraints = false
-        for v in [prevRows, textView, mediaScroll, pollView, cardBox, cardBig, addRow, nextRows] as [NSView] {
+        for v in [prevRows, textView, pollView, cardBox, cardBig, addRow, nextRows] as [NSView] {
             v.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         }
         let page = ComposeFlippedView()
@@ -1654,10 +1657,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     private func rebuildMediaRow() {
-        for v in mediaRow.arrangedSubviews {
-            mediaRow.removeArrangedSubview(v)
-            v.removeFromSuperview()
-        }
+        var tiles: [ComposeMediaTile] = []
         for m in media {
             let tile = ComposeMediaTile(media: m)
             tile.onRemove = { [weak self] in self?.removeMedia(m.id) }
@@ -1668,7 +1668,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                     self?.sync()
                 }.show(from: anchor)
             }
-            mediaRow.addArrangedSubview(tile)
+            tiles.append(tile)
         }
         if let gif {
             let tile = ComposeMediaTile(gif: gif)
@@ -1678,10 +1678,51 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                 self.rebuildMediaRow()
                 self.sync()
             }
-            mediaRow.addArrangedSubview(tile)
+            tiles.append(tile)
         }
-        mediaScroll.isHidden = media.isEmpty && gif == nil
+        // A photo that has the keyboard leaves with its tile: the text gets it
+        // (a move by the keys gives it back to the photo).
+        let had = (window?.firstResponder as? NSView)?.isDescendant(of: mediaRow) == true
+        mediaRow.show(tiles)
+        if had { window?.makeFirstResponder(textView) }
+        for t in tiles { t.onAspect = { [weak self] in self?.askRow() } }
+        mediaScroll.isHidden = tiles.isEmpty
+        askRow()
+    }
+
+    /// Asks the page how X lays these photos out (it has X's rule), and
+    /// places them so. One photo needs no asking.
+    private func askRow() {
+        placeMedia()
         fitSoon()
+        let tiles = mediaRow.tiles
+        guard tiles.count > 1, !mediaRow.dragging else { return }
+        let shapes: [Any] = tiles.map { $0.aspect.map { Double($0) as Any } ?? NSNull() }
+        deck?.composeOp("row", shapes) { [weak self] reply in
+            guard let self, !self.mediaRow.dragging, self.mediaRow.tiles.elementsEqual(tiles, by: ===),
+                  let text = reply as? String, let data = text.data(using: .utf8),
+                  let x = try? JSONDecoder().decode(ComposeRowLayout.self, from: data) else { return }
+            self.mediaRow.layoutOfX = x
+            self.placeMedia()
+            self.fitSoon()
+        }
+    }
+
+    private func placeMedia() {
+        guard !mediaRow.tiles.isEmpty, !mediaRow.dragging, let width = bodyStack?.frame.width, width > 0 else { return }
+        let size = mediaRow.place(width: width)
+        if mediaWidth.constant != size.width { mediaWidth.constant = size.width }
+        if mediaHeight.constant != size.height { mediaHeight.constant = size.height }
+    }
+
+    /// A photo's new place: the order they are posted in.
+    private func moveMedia(_ from: Int, _ to: Int) {
+        guard !busy, gif == nil, media.indices.contains(from), media.indices.contains(to) else { return }
+        media.insert(media.remove(at: from), at: to)
+        stash()
+        mediaByKey[key] = thread.flatMap(\.media)
+        rebuildMediaRow()
+        sync()
     }
 
     // MARK: A poll and a send time

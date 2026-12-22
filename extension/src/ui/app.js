@@ -2898,8 +2898,7 @@
       // timeline, so matching by post IDs would go wrong: keep the mapping.
       if (holds.size || (!force && Array.from(cols.values()).some((c) => c.detail))) return false;
       let next = xpro.order(store);
-      if (next.some(isShown)) goneAt = 0;
-      else goneAt = goneAt || Date.now();
+      noteCols(next);
       // A new account's page can load posts, but it has no columns.
       if (isNew(next)) next = next.filter(isReal);
       for (const m of next) {
@@ -3002,10 +3001,14 @@
     // where X Pro has no place to add one, Sweeter offers only that.
     const NEW_WAIT = 12000; // ms before a page without a deck counts as new
     let noColsTimer = 0;
-    let goneAt = bootStart; // since when X Pro has had no column to show; 0: it has one
+    let goneAt = bootStart; // since when X Pro has had no column at all; 0: it has one
     // One of X Pro's columns, not a stand-in for loaded posts (xpro.order).
     const isReal = (m) => !!(m.dom || m.bound);
     const isShown = (m) => isReal(m) && !offStage(m.key);
+    // Any column on X Pro's page counts: Drafts, or one not matched yet.
+    function noteCols(ms) {
+      goneAt = ms.some(isReal) || xpro.domColumns().some((d) => !d.picker) ? 0 : goneAt || Date.now();
+    }
     // A saved deck of another account says nothing about this one.
     function deckKnown() {
       const d = store.decks;
@@ -3019,6 +3022,7 @@
     const isNew = (ms) => !ms.some(isShown) && hadTime() && !xpro.canAdd();
     const onStageNow = () => mapping.filter((m) => !offStage(m.key)).length;
     function checkNoCols() {
+      noteCols(mapping);
       // The stand-ins go once the account is known to be new.
       if (!mapping.every(isReal) && isNew(mapping) && remap(false)) return;
       paintNoCols(onStageNow());

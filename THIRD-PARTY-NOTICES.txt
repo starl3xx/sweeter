@@ -174,7 +174,7 @@ Software.)
 
 ========================================================================
 Post Preview for X (https://github.com/gtmcknight/post-preview-for-x)
-How a row of photos is sized
+How a row of photos is sized, and a photo fitted or split for it
 ========================================================================
 
 MIT License

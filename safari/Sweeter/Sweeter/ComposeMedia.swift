@@ -10,6 +10,7 @@
 
 import AVFoundation
 import Cocoa
+import ImageIO
 import UniformTypeIdentifiers
 
 /// One photo, GIF or video, from a file or the clipboard.
@@ -23,6 +24,13 @@ final class ComposeMedia {
     private let data: Data?
     var alt = ""
     var thumb: NSImage?
+    /// Made from another photo by Fit or Split (ComposePicture): the
+    /// original, which Undo brings back, and which piece this is.
+    private(set) var from: ComposeMedia?
+    private(set) var piece: (number: Int, of: Int)?
+    /// The color along its top and bottom edges if that is one flat color (a
+    /// screenshot's); nil if not, or not known.
+    private(set) lazy var edge: CGColor? = thumb?.cgImage(forProposedRect: nil, context: nil, hints: nil).flatMap(ComposePicture.edge)
     /// Kept while it works: a generator let go of never calls back.
     private var generator: AVAssetImageGenerator?
 
@@ -49,7 +57,20 @@ final class ComposeMedia {
         size = png.count
     }
 
+    /// A photo made from `from`.
+    init(made: ComposePicture.Made, from: ComposeMedia, tag: String, piece: (number: Int, of: Int)? = nil) {
+        url = nil
+        data = made.data
+        type = made.png ? "image/png" : "image/jpeg"
+        name = (from.name as NSString).deletingPathExtension + "-" + tag + (made.png ? ".png" : ".jpg")
+        size = made.data.count
+        self.from = from
+        self.piece = piece
+    }
+
     var isPhoto: Bool { type.hasPrefix("image/") }
+    /// A photo Fit and Split can work with (a GIF would stop moving).
+    var isStill: Bool { isPhoto && type != "image/gif" }
     var badge: String? { type == "image/gif" ? "GIF" : type.hasPrefix("video/") ? "VIDEO" : nil }
 
     /// The bytes, read when the post goes (a video is mapped, not copied).
@@ -94,6 +115,9 @@ final class ComposeMediaTile: NSView {
     let media: ComposeMedia?
     var onRemove: (() -> Void)?
     var onAlt: ((NSView) -> Void)?
+    /// Fit (true), Split (false), and Undo of either.
+    var onChange: ((Bool) -> Void)?
+    var onUndo: (() -> Void)?
     /// Its width over its height, once the picture has loaded.
     private(set) var aspect: CGFloat?
     var onAspect: (() -> Void)?
@@ -106,6 +130,10 @@ final class ComposeMediaTile: NSView {
     private let altButton = ComposePill("ALT", tone: .dark)
     private let badge = NSTextField(labelWithString: "")
     private let crop = NSTextField(labelWithString: "")
+    private let fit = ComposePill("Fit", tone: .chip)
+    private let split = ComposePill("Split", tone: .chip)
+    private let undo = ComposePill("Undo", tone: .chip)
+    private let tools = NSStackView()
 
     convenience init(media: ComposeMedia) {
         self.init(media: media, badge: media.badge, alt: media.isPhoto)
@@ -156,7 +184,19 @@ final class ComposeMediaTile: NSView {
         badge.stringValue = text.map { " \($0) " } ?? ""
         badge.isHidden = text == nil
 
-        for v in [remove, altButton, badge, crop] as [NSView] {
+        for pill in [fit, split, undo] {
+            pill.pillHeight = 20
+            pill.pillFont = .systemFont(ofSize: 10, weight: .bold)
+            pill.target = self
+            pill.action = #selector(toolPressed(_:))
+            pill.isHidden = true
+        }
+        fit.toolTip = "Show all of it in the feed, with a plain band above and below"
+        undo.toolTip = "Bring the original photo back"
+        tools.spacing = 4
+        tools.setViews([crop, fit, split, undo], in: .trailing)
+
+        for v in [remove, altButton, badge, tools] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -165,8 +205,8 @@ final class ComposeMediaTile: NSView {
             remove.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             altButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
             altButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
-            crop.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            crop.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            tools.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+            tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
             badge.topAnchor.constraint(equalTo: topAnchor, constant: 7),
             badge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
         ])
@@ -188,12 +228,28 @@ final class ComposeMediaTile: NSView {
         didSet { picture.contentsGravity = showsWhole ? .resizeAspect : .resizeAspectFill }
     }
 
-    /// How much of the photo's width X leaves out in the feed, 0 to 1.
-    func showCrop(_ cut: Double) {
+    /// How much of the photo's width X leaves out in the feed, 0 to 1, and
+    /// what can be done about it: Fit, or Split into so many pieces.
+    func showCrop(_ cut: Double, fits: Bool = false, pieces: Int = 0) {
         let percent = Int((cut * 100).rounded())
-        crop.isHidden = percent < 1
-        crop.stringValue = " \(percent)% cropped "
-        crop.toolTip = "In the feed, X shows the middle of this photo and leaves \(percent)% of its width out. Opened, it shows whole."
+        if percent >= 1 {
+            crop.stringValue = " \(percent)% cropped "
+            crop.toolTip = "In the feed, X shows the middle of this photo and leaves \(percent)% of its width out. Opened, it shows whole."
+        } else if let p = media?.piece {
+            crop.stringValue = " \(p.number) of \(p.of) "
+            crop.toolTip = nil
+        }
+        crop.isHidden = percent < 1 && media?.piece == nil
+        let still = media?.isStill == true
+        fit.isHidden = !(fits && still && media?.piece == nil)
+        // Not a screenshot: its lines of text would be cut.
+        split.isHidden = !(pieces > 1 && still && media?.from == nil && aspect != nil && media?.edge == nil)
+        split.toolTip = "Cut it into \(pieces) photos to swipe through"
+        undo.isHidden = media?.from == nil
+    }
+
+    @objc private func toolPressed(_ sender: NSButton) {
+        if sender === undo { onUndo?() } else { onChange?(sender === fit) }
     }
 
     // Moving it in the row: a drag, or ⇧← and ⇧→ while it has the keyboard.
@@ -203,7 +259,7 @@ final class ComposeMediaTile: NSView {
     // A press on a label is a press on the picture.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        return hit === crop || hit === badge ? self : hit
+        return hit === crop || hit === badge || hit === tools ? self : hit
     }
     override var focusRingMaskBounds: NSRect { bounds }
     // Inside the picture: the row's edge would cut a ring around it.
@@ -258,6 +314,132 @@ struct ComposeRowLayout: Decodable {
     let px: Double
     let shapes: [Double]
     let cuts: [Double]
+    /// For each photo, the shape Fit pads it to, and the pieces Split cuts it
+    /// into (shares of its width), when they can help.
+    var fits: [Double?] = []
+    var splits: [[ComposePicture.Part]?] = []
+}
+
+/// Fit and Split's work on a photo's bytes, off the main thread. The numbers
+/// come from the page (lib/carousel.js). After Post Preview for X.
+nonisolated enum ComposePicture {
+    struct Part: Decodable, Sendable {
+        let x: Double
+        let w: Double
+    }
+    struct Made: Sendable {
+        let data: Data
+        let png: Bool
+    }
+    /// X keeps no more pixels of a photo, and takes no more bytes.
+    static let longest = 4096.0
+    static let heaviest = 5 * 1024 * 1024
+
+    /// Upright, at its full size.
+    private static func open(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(w, h),
+        ] as CFDictionary)
+    }
+
+    /// All of it, on a band of its edge's color (else black or white) above
+    /// and below that makes it `shape` wide for its height.
+    static func fitted(_ data: Data, png: Bool, shape: Double, dark: Bool) -> Made? {
+        guard shape > 0, let img = open(data) else { return nil }
+        let w = Double(img.width), h = Double(img.height)
+        return draw(img, x: 0, w: w, tall: max(h, (w / shape).rounded(.up)), pad: edge(img) ?? CGColor(gray: dark ? 0 : 1, alpha: 1), png: png)
+    }
+
+    static func pieces(_ data: Data, png: Bool, webp: Bool, parts: [Part]) -> [Made]? {
+        guard let img = open(data) else { return nil }
+        let w = Double(img.width)
+        let png = png || (webp && seeThrough(img))
+        var made: [Made] = []
+        for p in parts {
+            let x = (p.x * w).rounded()
+            guard let one = draw(img, x: x, w: min((p.w * w).rounded(), w - x), tall: Double(img.height), pad: nil, png: png) else { return nil }
+            made.append(one)
+        }
+        return made
+    }
+
+    private static func draw(_ img: CGImage, x: Double, w: Double, tall: Double, pad: CGColor?, png: Bool) -> Made? {
+        let s = min(1, longest / max(w, tall))
+        let width = max(1, Int((w * s).rounded())), height = max(1, Int((tall * s).rounded()))
+        let rgb = img.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let alpha = pad == nil && png ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast
+        guard width <= 16384, let g = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: alpha.rawValue) else { return nil }
+        if let pad {
+            g.setFillColor(pad)
+            g.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        } else if !png {
+            g.setFillColor(CGColor(gray: 1, alpha: 1))
+            g.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        g.interpolationQuality = .high
+        let high = Double(img.height) * s
+        g.draw(img, in: CGRect(x: -x * s, y: ((Double(height) - high) / 2).rounded(), width: Double(img.width) * s, height: high))
+        guard let out = g.makeImage() else { return nil }
+        if png, let data = encode(out, .png, 1), data.count <= heaviest { return Made(data: data, png: true) }
+        // A JPEG has nothing to see through: that is white.
+        var flat = out
+        if alpha == .premultipliedLast {
+            g.setBlendMode(.destinationOver)
+            g.setFillColor(CGColor(gray: 1, alpha: 1))
+            g.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            flat = g.makeImage() ?? out
+        }
+        for q in [0.92, 0.85, 0.75, 0.6] {
+            guard let data = encode(flat, .jpeg, q) else { return nil }
+            if data.count <= heaviest || q == 0.6 { return Made(data: data, png: false) }
+        }
+        return nil
+    }
+
+    private static func seeThrough(_ img: CGImage) -> Bool {
+        guard let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let g = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        g.draw(img, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+        guard let bytes = g.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return (0 ..< 4096).contains { bytes[$0 * 4 + 3] < 250 }
+    }
+
+    /// A piece's description: the photo's, with room for which part it is
+    /// (X counts UTF-16 units).
+    static func partAlt(_ alt: String, _ k: Int, of n: Int) -> String {
+        var cut = alt
+        while cut.utf16.count > 975 { cut.removeLast() }
+        return cut + " (part \(k) of \(n))"
+    }
+
+    private static func encode(_ img: CGImage, _ type: UTType, _ quality: Double) -> Data? {
+        let data = NSMutableData()
+        guard let to = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(to, img, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(to) ? data as Data : nil
+    }
+
+    /// The one color of its top and bottom edges, or nil (carousel.js
+    /// flatColor's rule).
+    static func edge(_ img: CGImage) -> CGColor? {
+        guard img.width > 0, img.height > 0, let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let g = CGContext(data: nil, width: 64, height: 2, bitsPerComponent: 8, bytesPerRow: 256, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        for (row, y) in [(1, 0), (0, img.height - 1)] {
+            guard let line = img.cropping(to: CGRect(x: 0, y: y, width: img.width, height: 1)) else { return nil }
+            g.draw(line, in: CGRect(x: 0, y: row, width: 64, height: 1))
+        }
+        guard let bytes = g.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let px = (0 ..< 128).map { i in (0 ..< 4).map { Int(bytes[i * 4 + $0]) } }
+        let mid = (0 ..< 4).map { c in px.map { $0[c] }.sorted()[64] }
+        let off = px.filter { p in (0 ..< 4).contains { abs(p[$0] - mid[$0]) > 12 } }.count
+        guard off * 10 <= px.count, mid[3] > 250 else { return nil }
+        return CGColor(srgbRed: Double(mid[0]) / 255, green: Double(mid[1]) / 255, blue: Double(mid[2]) / 255, alpha: 1)
+    }
 }
 
 /// The post's media. One picture shows whole; several show as the row X will
@@ -314,7 +496,7 @@ final class ComposeMediaRow: NSView {
             let w = min(width, 260 * shape)
             let size = NSSize(width: max(110, w).rounded(), height: max(84, w / shape).rounded())
             tiles[0].frame = NSRect(origin: .zero, size: size)
-            tiles[0].showCrop(0)
+            tiles[0].showCrop(0, pieces: layoutOfX?.splits.first??.count ?? 0)
             frame = tiles[0].frame
             return size
         }
@@ -327,7 +509,8 @@ final class ComposeMediaRow: NSView {
         for (i, t) in tiles.enumerated() {
             let tw = (h * (x?.shapes[i] ?? 1)).rounded()
             t.frame = NSRect(x: left, y: 0, width: tw, height: h)
-            t.showCrop(x?.cuts[i] ?? 0)
+            let pieces = x.flatMap { $0.splits.indices.contains(i) ? $0.splits[i]?.count : nil }
+            t.showCrop(x?.cuts[i] ?? 0, fits: x.map { $0.fits.indices.contains(i) && $0.fits[i] != nil } ?? false, pieces: pieces ?? 0)
             left += tw + Self.gap
         }
         frame = NSRect(x: 0, y: 0, width: left - Self.gap, height: h)

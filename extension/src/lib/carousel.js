@@ -121,5 +121,77 @@
     };
   }
 
+  // ---------- photos the row would crop ----------
+  // Fit pads a photo to the widest box X shows whole; Split cuts a panorama
+  // into boxes like that, to swipe through. After Post Preview for X too.
+
+  // The widest box: a photo held at 80% of the width in the lowest row, a
+  // hair under, so rounding to pixels never cuts one.
+  const WHOLE = (WIDEST / LOW) * 0.995;
+  const FEED = 516; // px, the width of a post's photos on x.com
+  const PANORAMA = 2.4; // at least this wide for its height
+  const SEEN = 0.05; // less than this cut off is not worth a change
+
+  const swap = (list, i, ...now) => list.slice(0, i).concat(now, list.slice(i + 1));
+
+  // The shape to pad photo i to, so that all of it shows in this row.
+  function fitShape(list, i) {
+    let a = WIDEST / LOW;
+    for (let t = 0; t < 8; t++) {
+      const box = carousel(swap(list, i, a)).shapes[i];
+      if (box >= a - 1e-6) break;
+      a = box;
+    }
+    return a * 0.995;
+  }
+
+  // Photo i as pieces, left to right: { x, w }, shares of its width; or null
+  // when it isn't a panorama, or the post (of at most `most` photos) has no
+  // room for enough. Between two boxes X leaves 4 px and two 1 px edges:
+  // that much of the picture is left out there, so its lines run on.
+  function splitPhoto(list, i, most) {
+    const whole = list[i];
+    if (!(whole >= PANORAMA)) return null;
+    for (let n = Math.max(2, Math.ceil(whole / WHOLE)); n <= most - list.length + 1; n++) {
+      let a = WHOLE;
+      let seam = 0;
+      for (let t = 0; t < 6; t++) {
+        const row = carousel(swap(list, i, ...Array(n).fill(a)));
+        seam = (GAP + 2) / Math.max(1, row.k * FEED + row.px - 2);
+        a = (whole - (n - 1) * seam) / n;
+      }
+      // Each piece whole in the row they make, or more of them.
+      const row = carousel(swap(list, i, ...Array(n).fill(a)));
+      if (row.shapes.slice(i, i + n).some((box) => box < a * 0.999)) continue;
+      return Array.from({ length: n }, (_, k) => ({ x: (k * (a + seam)) / whole, w: a / whole }));
+    }
+    return null;
+  }
+
+  // The row, and what can be done for each photo: fits (a shape, or null)
+  // and splits (its pieces, or null).
+  function photoRow(list, most) {
+    const row = carousel(list);
+    const many = list.length > 1;
+    row.fits = list.map((a, i) => (many && row.cuts[i] >= SEEN ? fitShape(list, i) : null));
+    row.splits = list.map((a, i) => splitPhoto(list, i, most));
+    return row;
+  }
+
   Sweeter.carousel = carousel;
+  Sweeter.photoRow = photoRow;
+
+  // The one color of these pixels (RGBA bytes: a photo's top and bottom
+  // edges), or '' when they are not one flat color. The middle value, not
+  // the average: a line that touches the edge must not tint it.
+  Sweeter.flatColor = (d) => {
+    const mid = [0, 1, 2, 3].map((c) => {
+      const v = [];
+      for (let i = c; i < d.length; i += 4) v.push(d[i]);
+      return v.sort((x, y) => x - y)[v.length >> 1];
+    });
+    let off = 0;
+    for (let i = 0; i < d.length; i += 4) if ([0, 1, 2, 3].some((c) => Math.abs(d[i + c] - mid[c]) > 12)) off++;
+    return off * 40 <= d.length && mid[3] > 250 ? 'rgb(' + mid.slice(0, 3).join(',') + ')' : '';
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

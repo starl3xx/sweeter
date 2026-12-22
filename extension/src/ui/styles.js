@@ -888,7 +888,11 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cm-row.moving > .cm{cursor:grabbing;transition:transform .16s ease}
 .cm-row.moving > .cm.lifted{z-index:2;transition:none;opacity:.92;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 @media (prefers-reduced-motion:reduce){.cm-row.moving > .cm{transition:none}}
-.cm-cut{position:absolute;right:6px;bottom:6px;height:20px;line-height:20px;padding:0 6px;border-radius:5px;background:rgba(0,0,0,.65);color:#fff;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.cm-do{position:absolute;right:6px;bottom:6px;display:flex;gap:4px;align-items:center}
+.cm .cm-act{position:static;width:auto;height:20px;border-radius:5px;padding:0 7px;font:inherit;font-size:10.5px;font-weight:700;background:rgba(255,255,255,.94);color:#0f1419;box-shadow:0 0 0 1px rgba(0,0,0,.14)}
+.cm .cm-act:hover{background:#fff}
+.cm .cm-act:focus-visible{outline:2px solid var(--accent-hl);outline-offset:1px}
+.cm-cut{height:20px;line-height:20px;padding:0 6px;border-radius:5px;background:rgba(0,0,0,.65);color:#fff;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .cm img,.cm video{height:100%;width:auto;max-width:220px;object-fit:cover;display:block}
 .cm button{position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;display:grid;place-items:center;cursor:pointer}
 .cm button svg{width:14px;height:14px}

@@ -90,6 +90,57 @@
       .slice(0, 100);
   }
 
-  Sweeter.util = { escapeHtml, unescapeEntities, compareSort, snowflakeMs, relativeTime, absoluteTime, compactCount, safeUrl, fullTime, problemKey };
+  // ---------- an article card's color ----------
+  // X colors an article's card from its cover (x.com, seen 2026-12-22): the
+  // palette's most common color, as it is when it is light or (in the light
+  // appearance) already dark; anything between goes dark, a little less
+  // vivid, with its hue kept, so the words always read on it. The words are
+  // black or white, whichever reads better. Lightness, chroma and hue are
+  // OKLab's (Björn Ottosson's published matrices), rgb is 0 to 255.
+  const TONE_LIGHT = 0.8;
+  const TONE_DARK = 0.4;
+  const toLinear = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  const toSrgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+  function toLch(rgb) {
+    const [r, g, b] = rgb.map((v) => toLinear(v / 255));
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const x = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+    const y = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return { L: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, C: Math.hypot(x, y), H: Math.atan2(y, x) };
+  }
+  function fromLch(c) {
+    const x = c.C * Math.cos(c.H);
+    const y = c.C * Math.sin(c.H);
+    const l = (c.L + 0.3963377774 * x + 0.2158037573 * y) ** 3;
+    const m = (c.L - 0.1055613458 * x - 0.0638541728 * y) ** 3;
+    const s = (c.L - 0.0894841775 * x - 1.291485548 * y) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+      .map((v) => Math.round(Math.min(1, Math.max(0, toSrgb(Math.max(0, v)))) * 255));
+  }
+  function contrast(a, b) {
+    const lum = (c) => 0.2126 * toLinear(c[0] / 255) + 0.7152 * toLinear(c[1] / 255) + 0.0722 * toLinear(c[2] / 255);
+    const [x, y] = [lum(a), lum(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  // X's palette ([{ percentage, rgb: { red, green, blue } }]) as
+  // { light, dark }, each { bg, ink } in CSS; null without a palette.
+  function articleTone(palette) {
+    let top = null;
+    for (const c of Array.isArray(palette) ? palette : []) {
+      if (c && c.rgb && [c.rgb.red, c.rgb.green, c.rgb.blue].every((v) => typeof v === 'number' && v >= 0 && v <= 255) && (!top || c.percentage > top.percentage)) top = c;
+    }
+    if (!top) return null;
+    const rgb = [top.rgb.red, top.rgb.green, top.rgb.blue];
+    const c = toLch(rgb);
+    const tone = (v) => ({ bg: 'rgb(' + v.join(',') + ')', ink: contrast(v, [255, 255, 255]) >= contrast(v, [15, 20, 25]) ? '#fff' : '#000' });
+    return {
+      light: tone(c.L >= TONE_LIGHT || c.L <= TONE_DARK ? rgb : fromLch({ L: 0.32, C: Math.min(c.C, 0.1), H: c.H })),
+      dark: tone(c.L >= TONE_LIGHT ? rgb : fromLch({ L: Math.min(c.L, 0.28), C: Math.min(c.C, 0.07), H: c.H })),
+    };
+  }
+
+  Sweeter.util = { articleTone, contrast, escapeHtml, unescapeEntities, compareSort, snowflakeMs, relativeTime, absoluteTime, compactCount, safeUrl, fullTime, problemKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.util;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

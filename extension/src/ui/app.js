@@ -2898,7 +2898,8 @@
       // timeline, so matching by post IDs would go wrong: keep the mapping.
       if (holds.size || (!force && Array.from(cols.values()).some((c) => c.detail))) return false;
       let next = xpro.order(store);
-      if (next.some(isReal)) drew = true;
+      if (next.some(isShown)) goneAt = 0;
+      else goneAt = goneAt || Date.now();
       // A new account's page can load posts, but it has no columns.
       if (isNew(next)) next = next.filter(isReal);
       for (const m of next) {
@@ -3001,9 +3002,10 @@
     // where X Pro has no place to add one, Sweeter offers only that.
     const NEW_WAIT = 12000; // ms before a page without a deck counts as new
     let noColsTimer = 0;
-    let drew = false; // a column of X Pro's own has been here
+    let goneAt = bootStart; // since when X Pro has had no column to show; 0: it has one
     // One of X Pro's columns, not a stand-in for loaded posts (xpro.order).
     const isReal = (m) => !!(m.dom || m.bound);
+    const isShown = (m) => isReal(m) && !offStage(m.key);
     // A saved deck of another account says nothing about this one.
     function deckKnown() {
       const d = store.decks;
@@ -3012,8 +3014,9 @@
       return d.synced() || !me || !d.viewer() || d.viewer() === me;
     }
     // Every account looks new until X Pro has had time to draw its deck.
-    const hadTime = () => Date.now() - bootStart > NEW_WAIT && (deckKnown() || (!drew && !!xpro.viewerHandle()));
-    const isNew = (ms) => !ms.some((m) => isReal(m) && !offStage(m.key)) && hadTime() && !xpro.canAdd();
+    // Without a deck, columns that go may only be redrawn: wait again.
+    const hadTime = () => (deckKnown() ? Date.now() - bootStart > NEW_WAIT : !!goneAt && Date.now() - goneAt > NEW_WAIT && !!xpro.viewerHandle());
+    const isNew = (ms) => !ms.some(isShown) && hadTime() && !xpro.canAdd();
     const onStageNow = () => mapping.filter((m) => !offStage(m.key)).length;
     function checkNoCols() {
       // The stand-ins go once the account is known to be new.
@@ -3024,7 +3027,7 @@
       const none = !n && (hadTime() || (deckKnown() && xpro.canAdd()));
       nocolsEl.hidden = !none;
       clearTimeout(noColsTimer);
-      if (drew ? n : booting && !none) return;
+      if (goneAt ? booting && !none : n) return;
       // X Pro draws its deck after its data: what it offers may change.
       noColsTimer = setTimeout(checkNoCols, 1500);
       if (!none) return;
@@ -3079,7 +3082,7 @@
       // The deck can be known before X Pro draws its columns.
       if (!total) checkNoCols();
       // Stand-ins wait until the account is known to be new, or not.
-      const most = drew || !xpro.viewerHandle() ? 10000 : NEW_WAIT + 1500;
+      const most = !goneAt || !xpro.viewerHandle() ? 10000 : NEW_WAIT + 1500;
       if ((total && loaded >= total) || (mapping.length && waited > most) || (!nocolsEl.hidden && waited > 1500)) finishBoot();
     }
 

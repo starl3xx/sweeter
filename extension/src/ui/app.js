@@ -2305,17 +2305,30 @@
       return null;
     }
 
-    // Where each column is read, and back there once heights have changed. A
-    // column at its top stays at the top.
+    // Where each column, open conversation and pop-out window is read, and
+    // back there once heights have changed. One at its top stays there.
     function readingPlaces() {
       const at = [];
+      const note = (scroll, list) => {
+        if (!scroll || !list || scroll.scrollTop <= PIN_SLOP) return;
+        const top = scroll.getBoundingClientRect().top;
+        for (const cell of list.querySelectorAll('.cell')) {
+          const r = cell.getBoundingClientRect();
+          if (r.height && r.bottom > top + 1) return at.push([scroll, cell, (top - r.top) / r.height]);
+        }
+      };
       for (const c of cols.values()) {
-        const st = c.scroll.scrollTop;
-        const node = st > PIN_SLOP && !modeOf(c.vid) ? firstVisible(c) : null;
-        if (node) at.push([c, node, (st - node.offsetTop) / (node.offsetHeight || 1)]);
+        if (modeOf(c.vid)) continue;
+        note(c.scroll, c.list);
+        if (c.detail) note(c.dscroll, c.dlist);
       }
+      for (const rec of popouts.values()) if (!rec.w.closed) note(rec.scroll, rec.list);
       return () => {
-        for (const [c, node, part] of at) if (node.isConnected) c.scroll.scrollTop = node.offsetTop + part * node.offsetHeight;
+        for (const [scroll, cell, part] of at) {
+          if (!cell.isConnected) continue;
+          const r = cell.getBoundingClientRect();
+          scroll.scrollTop += r.top + part * r.height - scroll.getBoundingClientRect().top;
+        }
       };
     }
 
@@ -12101,10 +12114,11 @@
       settings[key] = val;
       applySettings();
       if (places) {
+        for (const rec of popouts.values()) if (!rec.w.closed) popLook(rec);
         places();
         // Which rows still have more to see.
-        for (const el of app.querySelectorAll('.media.row[data-at]')) markRow(el.querySelector('.mrow'));
-        for (const rec of popouts.values()) if (!rec.w.closed) popLook(rec);
+        const roots = [app, ...[...popouts.values()].filter((rec) => !rec.w.closed).map((rec) => rec.root)];
+        for (const root of roots) for (const el of root.querySelectorAll('.media.row[data-at]')) markRow(el.querySelector('.mrow'));
       }
       persist();
       if (REBUILD.has(key) || R.avatarSmall(settings) !== avBefore) rebuildAll();

@@ -3373,13 +3373,14 @@
       slid = null;
     }
     function slideTo(e, box, sel, change) {
-      const old = e.detail && !reduceMotion.matches ? box.querySelector(sel) : null;
+      const old = box.querySelector(sel);
       const side = box === tabsEl;
-      const a = old && (side && tabMark ? tabMark : old).getBoundingClientRect();
-      if (!side) endSlide();
+      const a = old && e.detail && !reduceMotion.matches && (side && tabMark ? tabMark : old).getBoundingClientRect();
       change();
-      const now = a && box.querySelector(sel);
-      if (!now) return;
+      const now = box.querySelector(sel);
+      // A second click on the same tab leaves its slide to finish.
+      if (!side && now !== old) endSlide();
+      if (!a || !now) return;
       const b = now.getBoundingClientRect();
       if (!b.width || (a.left === b.left && a.top === b.top)) return;
       if (!side) {

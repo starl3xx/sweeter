@@ -5701,13 +5701,18 @@
     const STAR_INPUT = ['pointerdown', 'keydown', 'wheel', 'focus'];
     let inputAt = 0;
     let idleTimer = 0;
-    function onInput() {
-      inputAt = Date.now();
-      if (idleTimer || !settings.visible) return;
-      idleTimer = setTimeout(onIdle, T.STAR_IDLE);
+    const countInput = () => {
       if (T.countDay(settings, inputAt)) persist();
+    };
+    function onInput() {
+      if (!settings.visible) return;
+      inputAt = Date.now();
+      if (idleTimer) return;
+      idleTimer = setTimeout(onIdle, T.STAR_IDLE);
+      countInput();
     }
     function onIdle() {
+      countInput(); // again here: reading can run past midnight
       const left = inputAt + T.STAR_IDLE - Date.now();
       idleTimer = left > 0 ? setTimeout(onIdle, left) : 0;
       // Not over something else, nor while another window or app has the

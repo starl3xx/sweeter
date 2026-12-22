@@ -7842,16 +7842,130 @@
       return { take: good, msg: good.length < incoming.length ? 'X takes JPEG, PNG, WebP, GIF, MP4 or MOV.' : '' };
     }
 
+    // One photo shows whole. Several show as the row X will make of them
+    // (lib/carousel.js), smaller, in their order: a drag, or ⇧← and ⇧→ on a
+    // photo, changes it. After Post Preview for X.
     function renderMedia() {
       const g = compose && compose.gif;
-      cmpMedia.innerHTML =
-        (compose ? compose.files : [])
-          .map((f, i) => {
-            const preview = /^video\//.test(f.type) ? '<video src="' + h(f.__url) + '" muted playsinline></video><span class="kind">VIDEO</span>' : '<img src="' + h(f.__url) + '" alt="' + h(f.__alt || '') + '">' + (f.type === 'image/gif' ? '<span class="kind">GIF</span>' : '');
-            const alt = /^image\//.test(f.type) ? '<button class="cm-alt' + (f.__alt ? ' on' : '') + '" type="button" data-cmd="cmp-desc" data-i="' + i + '" title="' + h(f.__alt || 'Add a description') + '" aria-label="' + (f.__alt ? 'Edit the description' : 'Add a description') + '">' + (f.__alt ? '✓ ALT' : 'ALT') + '</button>' : '';
-            return '<div class="cm">' + preview + alt + '<button type="button" data-cmd="cmp-unfile" data-i="' + i + '" title="Remove" aria-label="Remove">' + icon('x') + '</button></div>';
-          })
-          .join('') + (g ? '<div class="cm" title="' + h(g.alt) + '"><img src="' + h(g.url) + '" alt="' + h(g.alt) + '"><span class="kind">GIF</span><button type="button" data-cmd="cmp-ungif" title="Remove" aria-label="Remove the GIF">' + icon('x') + '</button></div>' : '');
+      const files = compose ? compose.files : [];
+      const row = files.length > 1 ? Sweeter.carousel(files.map((f) => f.__shape || null)) : null;
+      const was = cmpMedia.querySelector('.cm-row');
+      const at = was ? was.scrollLeft : 0;
+      const tiles = files.map((f, i) => {
+        const video = /^video\//.test(f.type);
+        const preview = video ? '<video src="' + h(f.__url) + '" muted playsinline></video><span class="kind">VIDEO</span>' : '<img draggable="false" src="' + h(f.__url) + '" alt="' + h(f.__alt || '') + '">' + (f.type === 'image/gif' ? '<span class="kind">GIF</span>' : '');
+        const alt = /^image\//.test(f.type) ? '<button class="cm-alt' + (f.__alt ? ' on' : '') + '" type="button" data-cmd="cmp-desc" data-i="' + i + '" title="' + h(f.__alt || 'Add a description') + '" aria-label="' + (f.__alt ? 'Edit the description' : 'Add a description') + '">' + (f.__alt ? '✓ ALT' : 'ALT') + '</button>' : '';
+        const cut = row ? Math.round(row.cuts[i] * 100) : 0;
+        const crop = cut >= 1 ? '<span class="cm-cut" title="In the feed, X shows the middle of this photo and leaves ' + cut + '% of its width out. Opened, it shows whole.">' + cut + '% cropped</span>' : '';
+        const place = row ? ' data-i="' + i + '" tabindex="0" role="group" aria-label="Photo ' + (i + 1) + ' of ' + files.length + '. Shift and the arrow keys move it." title="Drag to change the order" style="--r:' + row.shapes[i].toFixed(4) + '"' : '';
+        return '<div class="cm"' + place + '>' + preview + alt + crop + '<button type="button" data-cmd="cmp-unfile" data-i="' + i + '" title="Remove" aria-label="Remove">' + icon('x') + '</button></div>';
+      }).join('');
+      cmpMedia.innerHTML = (row ? '<div class="cm-view" style="--k:' + row.k.toFixed(4) + '"><div class="cm-box" style="padding-bottom:' + row.height + '"><div class="cm-row">' + tiles + '</div></div></div>' : tiles) +
+        (g ? '<div class="cm" title="' + h(g.alt) + '"><img src="' + h(g.url) + '" alt="' + h(g.alt) + '"><span class="kind">GIF</span><button type="button" data-cmd="cmp-ungif" title="Remove" aria-label="Remove the GIF">' + icon('x') + '</button></div>' : '');
+      const now = cmpMedia.querySelector('.cm-row');
+      if (now) now.scrollLeft = at;
+      files.forEach(measure);
+    }
+    // A photo's shape, once: the row waits for none (an unknown one is
+    // square until then, as X's own is).
+    function measure(f) {
+      if (f.__shape || f.__measured || !f.__url || !/^image\//.test(f.type)) return;
+      f.__measured = true;
+      const img = new Image();
+      img.onload = () => {
+        if (!img.naturalWidth || !img.naturalHeight) return;
+        f.__shape = img.naturalWidth / img.naturalHeight;
+        if (!compose || !compose.files.includes(f) || compose.files.length < 2) return;
+        // Not under a drag: it draws again when it ends.
+        if (cmDrag) cmDrag.late = true;
+        else renderMedia();
+        fitCompose();
+      };
+      img.src = f.__url;
+    }
+    function moveMedia(from, to) {
+      const n = compose ? compose.files.length : 0;
+      if (posting || from === to || from < 0 || to < 0 || from >= n || to >= n) return false;
+      const files = compose.files.slice();
+      files.splice(to, 0, files.splice(from, 1)[0]);
+      compose.files = files;
+      renderMedia();
+      fitCompose();
+      updateCount();
+      return true;
+    }
+    let cmDrag = null;
+    cmpMedia.addEventListener('pointerdown', (e) => {
+      const tile = e.target.closest('.cm-row > .cm');
+      if (!tile || e.button !== 0 || e.ctrlKey || cmDrag || !compose || e.target.closest('button')) return;
+      const row = tile.parentElement;
+      const tiles = Array.from(row.children);
+      const from = tiles.indexOf(tile);
+      const c = compose;
+      const x0 = e.clientX;
+      const at0 = row.scrollLeft;
+      const spots = tiles.map((t) => ({ x: t.offsetLeft, w: t.offsetWidth }));
+      const drag = (cmDrag = { late: false });
+      let x = x0;
+      let to = from;
+      let lifted = false;
+      let timer = 0;
+      const place = () => {
+        const dx = x - x0 + row.scrollLeft - at0;
+        const mid = spots[from].x + spots[from].w / 2 + dx;
+        // The place whose middle it has passed.
+        to = from;
+        while (to < tiles.length - 1 && mid > spots[to + 1].x + spots[to + 1].w / 2) to++;
+        while (to > 0 && mid < spots[to - 1].x + spots[to - 1].w / 2) to--;
+        const step = spots[from].w + 4;
+        tiles.forEach((t, i) => {
+          const by = i === from ? dx : i > from && i <= to ? -step : i < from && i >= to ? step : 0;
+          t.style.transform = by ? 'translateX(' + by + 'px)' : '';
+        });
+      };
+      const move = (ev) => {
+        x = ev.clientX;
+        if (!lifted) {
+          if (Math.abs(x - x0) < 5) return;
+          lifted = true;
+          row.classList.add('moving');
+          tile.classList.add('lifted');
+          // At an edge the row scrolls on.
+          timer = setInterval(() => {
+            const r = row.getBoundingClientRect();
+            const by = x > r.right - 28 ? 8 : x < r.left + 28 ? -8 : 0;
+            if (by) row.scrollLeft += by;
+            if (by) place();
+          }, 16);
+        }
+        place();
+      };
+      const end = (ev) => {
+        clearInterval(timer);
+        tile.removeEventListener('pointermove', move);
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) tile.removeEventListener(t, end);
+        cmDrag = null;
+        row.classList.remove('moving');
+        tile.classList.remove('lifted');
+        for (const t of tiles) t.style.transform = '';
+        const same = compose === c && c.files.length === tiles.length && row.isConnected;
+        if (!(lifted && ev.type === 'pointerup' && same && moveMedia(from, to)) && drag.late && compose) renderMedia();
+      };
+      tile.setPointerCapture(e.pointerId);
+      tile.addEventListener('pointermove', move);
+      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) tile.addEventListener(t, end);
+    });
+    // ⇧← and ⇧→ on a photo of the row.
+    function mediaKey(e, t) {
+      if (!e.shiftKey || e.metaKey || e.altKey || e.ctrlKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return false;
+      if (!t || !t.matches || !t.matches('.cm-row > .cm')) return false;
+      const to = Number(t.dataset.i) + (e.key === 'ArrowLeft' ? -1 : 1);
+      if (!cmDrag && moveMedia(Number(t.dataset.i), to)) {
+        const now = cmpMedia.querySelectorAll('.cm-row > .cm')[to];
+        now.focus({ preventScroll: true });
+        now.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      return true;
     }
 
     // ---------- a poll ----------
@@ -8310,6 +8424,8 @@
         handled = true;
       } else if (e.metaKey && t.id === 'cmp-text' && (e.key === 'b' || e.key === 'i')) {
         applyStyle(e.key === 'b' ? 'bold' : 'italic');
+        handled = true;
+      } else if (mediaKey(e, t)) {
         handled = true;
       } else if (t.id === 'emo-q' && emojiKey(e)) {
         handled = true;
@@ -8903,6 +9019,8 @@
         return reply();
       }
       if (op === 'file') return macFile(arg);
+      // How X will lay the open post's photos out: their shapes in.
+      if (op === 'row') return JSON.stringify(Sweeter.carousel((Array.isArray(arg) ? arg : []).slice(0, 20).map((a) => Number(a) || null)));
       if (op === 'gifs') return macGifSearch(String((arg && arg.q) || '').trim());
       if (op === 'gifsClose') {
         macGifsClose();
@@ -12575,7 +12693,7 @@
           } else if (t.id === 'gif-q' && gifKey(e)) {
             handled = true;
           } else if (e.key === 'Escape') handled = handleKey(e);
-        } else handled = handleKey(e);
+        } else handled = mediaKey(e, t) || handleKey(e);
         if (handled) e.preventDefault();
       }
       // While Sweeter is showing, X Pro must not act on keys it cannot see.

@@ -85,7 +85,8 @@
 
   // shapes: width / height of each photo, in order; null when unknown.
   // height: CSS, for a box's padding-bottom. shapes: each photo's box.
-  // scrolls: whether the row is wider than its place.
+  // scrolls: whether the row is wider than its place. cuts: how much of each
+  // photo's width X leaves out, 0 to 1 (0 when its shape is unknown).
   function carousel(list, compact) {
     const shapes = list.map((a) => (Number.isFinite(a) && a > 0 ? a : null));
     const most = compact ? HIGH_COMPACT : HIGH;
@@ -115,6 +116,7 @@
       px: row.px,
       height: 'calc(' + n(row.k * 100, 4) + '% - ' + n(-row.px, 3) + 'px)',
       shapes: boxes,
+      cuts: shapes.map((a, i) => (a == null || boxes[i] >= a ? 0 : 1 - boxes[i] / a)),
       scrolls: row.k * total(boxes) > 1 + 1e-6,
     };
   }

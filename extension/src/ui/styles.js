@@ -1048,10 +1048,13 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .sf-checks{display:flex;flex-wrap:wrap;gap:4px 16px;padding-left:128px}
 .sf-check{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--t2)}
 .sf-check input{margin:0;accent-color:var(--accent-solid)}
-.col.lifted{opacity:.45}
+.col.lifted{z-index:4;opacity:.94;box-shadow:0 0 0 1px var(--accent-solid),0 10px 34px rgba(0,0,0,.35)}
+.tab.lifted{z-index:4;color:var(--side-on);background:rgba(255,255,255,.18)}
 .app.reordering,.app.reordering *{cursor:grabbing!important}
-.app.reordering .cols{scroll-snap-type:none}
-.dropbar{position:fixed;width:4px;border-radius:2px;background:var(--accent-solid);z-index:9;pointer-events:none;box-shadow:0 0 0 1px var(--bg)}
+.app.reordering .cols,.app.settling .cols{scroll-snap-type:none}
+.app.reordering .col:not(.lifted),.app.reordering .tab:not(.lifted),.app.settling .col,.app.settling .tab{transition:transform .18s ease-out}
+/* The columns on screen, in a deck wider than the window. */
+.tab.inview::before{content:"";position:absolute;right:-9px;top:3px;bottom:3px;width:3px;border-radius:2px;background:var(--side-on);opacity:.45}
 .asearch .done{background:var(--accent-solid);color:var(--on-accent);border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer}
 /* Saved and recent searches: the bookmark beside the query, and chips under it. */
 .asearch .as-save{flex:none;width:32px;display:grid;place-items:center;background:none;border:1px solid var(--div);border-radius:6px;color:var(--t2);cursor:pointer;padding:0}

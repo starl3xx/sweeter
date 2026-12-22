@@ -2817,7 +2817,40 @@
     // Columns X Pro keeps that Sweeter shows another way.
     const offStage = (key) => key === 'x:drafts' && settings.xDrafts !== false;
 
+    // While an icon is dragged, and until its drop is done, the icons are
+    // left alone: drawn again, they would drop the drag.
+    let tabsHeld = false;
+    let tabsLate = false;
+    function heldTabs(on) {
+      tabsHeld = on;
+      if (on || !tabsLate) return;
+      tabsLate = false;
+      renderTabs();
+    }
+
+    // The icons of the columns on screen get a line beside them, when the
+    // deck is wider than the window. (Half a column counts.)
+    const viewIO = 'IntersectionObserver' in window
+      ? new IntersectionObserver((entries) => {
+          for (const e of entries) {
+            const c = cols.get(e.target.dataset.vid);
+            if (c && c.el === e.target) c.inView = e.isIntersecting && e.intersectionRatio > 0.49;
+          }
+          markTabs();
+        }, { root: colsEl, threshold: [0, 0.5] })
+      : null;
+    function markTabs() {
+      const list = shown().map((x) => cols.get(x.vid)).filter(Boolean);
+      const wide = !!viewIO && list.some((c) => c.inView === false);
+      const seen = new Set(wide ? list.filter((c) => c.inView).map((c) => c.vid) : []);
+      for (const t of tabsEl.querySelectorAll('.tab')) t.classList.toggle('inview', seen.has(t.dataset.vid));
+    }
+
     function renderTabs() {
+      if (tabsHeld) {
+        tabsLate = true;
+        return;
+      }
       let n = 0;
       tabsEl.innerHTML = layout
         .filter((e) => !removing.has(e.vid) && inGroup(e.vid))
@@ -2834,6 +2867,7 @@
         })
         .join('');
       for (const c of cols.values()) updatePill(c);
+      markTabs();
     }
 
     function remap(force) {
@@ -2869,6 +2903,7 @@
       mapping = next;
       layout = lay;
       mapSig = sig;
+      releaseDrop(true);
 
       let prev = null;
       const redraw = [];
@@ -2879,6 +2914,7 @@
           // again soon (X Pro serves a column it remounts from its cache).
           c = makeCol(e);
           cols.set(e.vid, c);
+          if (viewIO) viewIO.observe(c.el);
           redraw.push(c);
         } else if (c.key !== e.key) {
           // The same X Pro column now shows another source (its route
@@ -2913,6 +2949,7 @@
       for (const [k, c] of cols) {
         if (!layout.some((e) => e.vid === k)) {
           c.el.remove();
+          if (viewIO) viewIO.unobserve(c.el);
           reportFit();
           cols.delete(k);
           redrawPopFor(k);
@@ -4709,104 +4746,162 @@
       hnd.addEventListener('pointerup', up);
       hnd.addEventListener('pointercancel', up);
     });
-    // Drag an X Pro column by its title bar to move it: X Pro gets the new
-    // order, as with Move Left and Right, so every device follows. Views and
-    // merged columns ride along after their column. A press that doesn’t
-    // move stays a click.
+    // Drag an X Pro column by its title bar, or its icon in the sidebar, to
+    // move it: X Pro gets the new order, as with Move Left and Right, so
+    // every device follows. Views and merged columns ride along after their
+    // column. The others slide aside to show where it lands; after the drop
+    // they stay there until X Pro has the new order (or slide back when it
+    // doesn't take it). A press that doesn’t move stays a click.
     let colDragEnd = 0;
     let colDragCancel = null; // while a drag is on: Esc ends it (onWindowKey)
-    colsEl.addEventListener('pointerdown', (e) => {
-      const head = e.target.closest && e.target.closest('.col > .ch');
-      if (!head || e.button !== 0 || e.target.closest('button, input')) return;
-      const c = cols.get(head.parentElement.dataset.vid);
-      if (!c || c.view || c.merge || removing.has(c.vid) || actingAs(c.vid) !== null || !removable(mapOf(c))) return;
+    let dropHold = null; // after a drop, until X Pro's order is drawn
+    const EDGE = 48; // near an edge of the deck, the columns scroll
+    // `now`: the new order is being drawn, so nothing slides. Until it is
+    // done no other drag starts.
+    function releaseDrop(now) {
+      const hold = dropHold;
+      if (!hold || (hold.going && !now)) return;
+      const done = () => {
+        if (dropHold !== hold) return;
+        dropHold = null;
+        app.classList.remove('settling');
+        for (const el of hold.els) el.classList.remove('lifted');
+        heldTabs(false);
+      };
+      for (const el of hold.els) el.style.transform = '';
+      if (now) return done();
+      hold.going = true;
+      setTimeout(done, 200);
+    }
+    // `strip` holds the handles' columns or icons, `elOf` finds one by its
+    // view id, and `down` is true for the sidebar, which runs top to bottom.
+    function dragMove(e, c, hnd, strip, elOf, down) {
+      if (!c || c.view || c.merge || dropHold || colDragCancel || removing.has(c.vid) || actingAs(c.vid) !== null || !removable(mapOf(c))) return;
       e.preventDefault();
-      head.setPointerCapture(e.pointerId);
+      hnd.setPointerCapture(e.pointerId);
       const x0 = e.clientX;
       const y0 = e.clientY;
-      let x = x0;
+      const scroll0 = strip.scrollLeft;
+      let p = down ? y0 : x0;
       let on = false;
       let target = null;
       let frame = 0;
-      const bar = document.createElement('div');
-      bar.className = 'dropbar';
-      bar.hidden = true;
+      let slot = 0; // where the lifted one lands, from its own place
+      const touched = new Set();
+      const shift = (el, d) => {
+        touched.add(el);
+        el.style.transform = d ? (down ? 'translateY(' : 'translateX(') + Math.round(d) + 'px)' : '';
+      };
       // Each X Pro column with the views or merged column that follow it
       // (buildLayout puts them right after it), as far as they are on
-      // screen, left to right. A hidden column whose view shows still
-      // owns that view’s place; a follower of one that can’t move has none.
+      // screen, in order. A hidden column whose view shows still owns that
+      // view’s place; a follower of one that can’t move has none. Offsets
+      // leave the slide's own transforms out.
       const spans = () => {
         const out = [];
         let cur = null;
         for (const x of layout) {
           if (!x.view && !x.merge) {
-            cur = x.m && x.m.id && !removing.has(x.vid) ? { e: x, left: Infinity, right: -Infinity } : null;
+            cur = x.m && x.m.id && !removing.has(x.vid) ? { e: x, els: [], from: Infinity, to: -Infinity } : null;
             if (cur) out.push(cur);
           }
-          const k = cols.get(x.vid);
-          const r = cur && k && k.el.isConnected ? k.el.getBoundingClientRect() : null;
-          if (!r || !r.width) continue;
-          cur.left = Math.min(cur.left, r.left);
-          cur.right = Math.max(cur.right, r.right);
+          const el = cur && elOf(x.vid);
+          const size = el && el.isConnected ? (down ? el.offsetHeight : el.offsetWidth) : 0;
+          if (!size) continue;
+          const at = down ? el.offsetTop : el.offsetLeft;
+          cur.els.push(el);
+          cur.from = Math.min(cur.from, at);
+          cur.to = Math.max(cur.to, at + size);
         }
-        return out.filter((sp) => sp.right > sp.left);
+        return out.filter((sp) => sp.els.length);
       };
       const place = () => {
         frame = 0;
         if (!on) return;
-        const box = colsEl.getBoundingClientRect();
-        // Near an edge, the columns scroll.
-        const edge = x < box.left + 48 ? -1 : x > box.right - 48 ? 1 : 0;
-        if (edge) colsEl.scrollLeft += edge * 14;
+        const box = strip.getBoundingClientRect();
+        const edge = down ? 0 : p < box.left + EDGE ? -1 : p > box.right - EDGE ? 1 : 0;
+        if (edge) strip.scrollLeft += edge * 14;
         const all = spans();
         const a = all.findIndex((s) => s.e.vid === c.vid);
-        const others = all.filter((s) => s.e.vid !== c.vid);
-        const k = others.filter((s) => (s.left + s.right) / 2 < x).length;
-        target = a < 0 || k === a ? null : k < a ? others[k].e : others[k - 1].e;
-        if (target) {
-          const at = k < others.length ? others[k].left : others[others.length - 1].right;
-          bar.style.left = Math.round(Math.max(box.left, Math.min(box.right, at)) - 2) + 'px';
-          bar.style.top = Math.round(box.top) + 'px';
-          bar.style.height = Math.round(box.height) + 'px';
+        if (a < 0) return end(null);
+        const me = all[a];
+        const others = all.filter((s) => s !== me);
+        // The pointer, in the offsets' own coordinates.
+        const par = me.els[0].offsetParent || strip;
+        const pr = par.getBoundingClientRect();
+        const at = down ? p - pr.top - par.clientTop : p - pr.left - par.clientLeft + strip.scrollLeft;
+        const k = others.filter((s) => (s.from + s.to) / 2 < at).length;
+        target = k === a ? null : k < a ? others[k].e : others[k - 1].e;
+        const gap = all.length > 1 ? Math.max(0, Math.min(12, all[1].from - all[0].to)) : 0;
+        const size = me.to - me.from + gap;
+        slot = 0;
+        others.forEach((s, i) => {
+          const d = i >= a && i < k ? -size : i < a && i >= k ? size : 0;
+          if (d) slot -= Math.sign(d) * (s.to - s.from + gap);
+          for (const el of s.els) shift(el, d);
+        });
+        const d = p - (down ? y0 : x0) + (down ? 0 : strip.scrollLeft - scroll0);
+        for (const el of me.els) {
+          el.classList.add('lifted');
+          shift(el, d);
         }
-        bar.hidden = !target;
         if (edge) frame = requestAnimationFrame(place);
       };
       const move = (ev) => {
-        x = ev.clientX;
+        p = down ? ev.clientY : ev.clientX;
         if (!on) {
-          if (Math.abs(x - x0) < 6 && Math.abs(ev.clientY - y0) < 6) return;
+          if (Math.abs(ev.clientX - x0) < 6 && Math.abs(ev.clientY - y0) < 6) return;
           on = true;
           closePop();
-          c.el.classList.add('lifted');
+          if (down) heldTabs(true);
           app.classList.add('reordering');
-          app.appendChild(bar);
         }
         if (!frame) frame = requestAnimationFrame(place);
       };
       const end = (ev) => {
-        head.removeEventListener('pointermove', move);
-        head.removeEventListener('pointerup', end);
-        head.removeEventListener('pointercancel', end);
-        cancelAnimationFrame(frame);
+        hnd.removeEventListener('pointermove', move);
+        hnd.removeEventListener('pointerup', end);
+        hnd.removeEventListener('pointercancel', end);
+        hnd.removeEventListener('lostpointercapture', end);
+        // The last move may not be placed yet.
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+          if (ev && ev.type === 'pointerup') place();
+          cancelAnimationFrame(frame);
+        }
         colDragCancel = null;
         if (!on) return;
+        on = false;
         colDragEnd = Date.now();
-        c.el.classList.remove('lifted');
+        const to = ev && ev.type === 'pointerup' ? target : null;
         app.classList.remove('reordering');
-        bar.remove();
-        if (ev && ev.type === 'pointerup' && target) moveTo(c, target);
+        app.classList.add('settling');
+        dropHold = { els: touched, going: false };
+        if (!to) return releaseDrop(false);
+        for (const el of touched) if (el.classList.contains('lifted')) shift(el, slot);
+        Promise.resolve(moveTo(c, to)).then(() => releaseDrop(false), () => releaseDrop(false));
       };
       // Esc puts it back where it was.
       colDragCancel = () => {
         if (!on) return false;
-        target = null;
         end(null);
         return true;
       };
-      head.addEventListener('pointermove', move);
-      head.addEventListener('pointerup', end);
-      head.addEventListener('pointercancel', end);
+      hnd.addEventListener('pointermove', move);
+      hnd.addEventListener('pointerup', end);
+      hnd.addEventListener('pointercancel', end);
+      hnd.addEventListener('lostpointercapture', end);
+    }
+    colsEl.addEventListener('pointerdown', (e) => {
+      const head = e.target.closest && e.target.closest('.col > .ch');
+      if (!head || e.button !== 0 || e.ctrlKey || e.target.closest('button, input')) return;
+      dragMove(e, cols.get(head.parentElement.dataset.vid), head, colsEl, (vid) => (cols.get(vid) || {}).el, false);
+    });
+    tabsEl.addEventListener('pointerdown', (e) => {
+      const tab = e.target.closest && e.target.closest('.tab[data-vid]');
+      if (!tab || e.button !== 0 || e.ctrlKey) return;
+      dragMove(e, cols.get(tab.dataset.vid), tab, tabsEl, (vid) => tabsEl.querySelector('.tab[data-vid="' + CSS.escape(vid) + '"]'), true);
     });
     colsEl.addEventListener('dblclick', (e) => {
       const hnd = e.target.closest && e.target.closest('.rsz');
@@ -5009,7 +5104,8 @@
     function moveBy(c, dir) {
       moveTo(c, neighbor(c, dir));
     }
-    // To the place of n, another X Pro column (a drag ends here too).
+    // To the place of n, another X Pro column (a drag ends here too, and
+    // waits for the answer).
     function moveTo(c, n) {
       if (refuseDelegated(c.key)) return;
       const m = mapOf(c);
@@ -5018,7 +5114,7 @@
       const a = order.indexOf(m.id);
       const b = order.indexOf(n.m.id);
       if (a < 0 || b < 0) return toast('X Pro hasn’t shown both columns yet.', 'warn');
-      xproOp(async () => {
+      return xproOp(async () => {
         const r = await xpro.moveColumn(m.id, b - a);
         return r.ok ? { ok: true, id: m.id } : r;
       });
@@ -10310,6 +10406,8 @@
       const t = e.target;
       const nav = t.closest('.mnav');
       if (nav) return stepRow(nav);
+      // The click that ends a sidebar icon's drag is not a click on it.
+      if (Date.now() - colDragEnd < 400 && t.closest('.tab')) return;
       const cmd = t.closest('[data-cmd]');
       if (cmd) {
         run(cmd.dataset.cmd, cmd);

@@ -50,6 +50,8 @@ enum SweeterColor {
 
     /// The page's theme; nil until it sends one.
     static var theme: Resolved?
+    /// The compose window whose theme it is.
+    static weak var shownBy: ComposeWindowController?
 
     /// A CSS color as WebKit computes it.
     static func css(_ value: String) -> NSColor? {

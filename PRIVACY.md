@@ -14,6 +14,7 @@ Sweeter is a Mac app and a Safari extension that gives X Pro a different interfa
 ## What stays on your Mac
 
 - **Your X sign-in.** You sign in on X’s own pages. Sweeter never reads your password, cookies, or tokens, and never sends them anywhere.
+- **A second X account (Mac app).** If you open one, its sign-in is kept apart from the first account’s, and so are its settings and drafts. So that the menus can name your accounts, the Mac app also saves the @handle of each, on your Mac only. Removing the second account signs it out and deletes all of this for it.
 - **What X Pro shows you.** Sweeter reads the timelines the X Pro page loads in your window and draws them in its own columns. That content stays in memory on your Mac.
 - **Your drafts on X.** Sweeter reads the drafts X Pro loads into the Drafts column of your deck and lists them in its own Drafts, keeping them in memory only. When you save a draft, Sweeter saves it to X through X Pro’s own composer, as you could there, and adds a Drafts column to your deck if it has none. To turn it off: Settings ▸ Media ▸ Drafts.
 - **Your settings and drafts.** Settings, filters, mute filters, saved and recent searches, layouts, where you stopped reading in each column, and drafts of posts you haven’t sent (their text, for up to 30 days; attached photos and videos are not saved) are saved on your Mac: in `~/Library/Containers/fun.starl3xx.Sweeter` for the Mac app, and in Safari’s storage for the extension. The Mac app also keeps a small log of errors there. Neither is sent anywhere.

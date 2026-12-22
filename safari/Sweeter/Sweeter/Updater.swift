@@ -61,7 +61,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
 
     private func tellPage() {
         guard let data = try? JSONSerialization.data(withJSONObject: state), let json = String(data: data, encoding: .utf8) else { return }
-        ViewController.shared?.command("updates:" + json)
+        for vc in Accounts.all { vc.command("updates:" + json) }
     }
 
     // MARK: - SPUUpdaterDelegate

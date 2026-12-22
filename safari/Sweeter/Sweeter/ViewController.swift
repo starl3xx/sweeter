@@ -28,11 +28,39 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     @IBOutlet var webView: WKWebView!
 
-    static weak var shared: ViewController?
+    /// The account in front, for menus, hotkeys and Shortcuts. Whatever acts
+    /// for one account (a composer, an alert, Settings) keeps its own
+    /// controller instead: the front can change while it works.
+    static var shared: ViewController? { Accounts.front }
+
+    let account: Account
+
+    /// The first account's, from the storyboard.
+    required init?(coder: NSCoder) {
+        account = .first
+        super.init(coder: coder)
+    }
+
+    init(account: Account) {
+        self.account = account
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    /// The second account's view, as the storyboard makes the first one's.
+    /// A web view's data store can only be chosen as it is made.
+    override func loadView() {
+        guard !account.isFirst else { return super.loadView() }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = account.dataStore
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 1440, height: 900))
+        webView = WKWebView(frame: view.bounds, configuration: configuration)
+        view.addSubview(webView)
+    }
 
     /// Sweeter’s scripts run in their own world, like a Safari content script.
     let world = WKContentWorld.world(name: "Sweeter")
-    let storage = NativeStorage.shared
+    var storage: NativeStorage { account.storage }
     private var cover: LaunchCover?
     /// The web view's top: the window's top edge while Sweeter covers X Pro
     /// (its sidebar leaves the window buttons room), or below the title bar
@@ -79,7 +107,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        ViewController.shared = self
+        Accounts.opened(self)
         // The template storyboard gives the web view a fixed frame; pin it to
         // every edge so it follows the window.
         webView.translatesAutoresizingMaskIntoConstraints = false
@@ -186,7 +214,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // The template window is titled and closable only.
         window.styleMask.insert([.resizable, .miniaturizable, .fullSizeContentView])
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.title = "Sweeter"
+        window.title = Accounts.title(self)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -195,11 +223,11 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // of about 280 points). X Pro keeps its layout at this width
         // (checked 2026-10-06 down to 360), so Sweeter's actions still work.
         window.minSize = NSSize(width: 360, height: 420)
-        if !window.setFrameUsingName("SweeterMain") {
+        if !window.setFrameUsingName(account.frameName("SweeterMain")) {
             window.setContentSize(NSSize(width: 1440, height: 900))
             window.center()
         }
-        window.setFrameAutosaveName("SweeterMain")
+        window.setFrameAutosaveName(account.frameName("SweeterMain"))
         // Once the window is up: a sheet needs it on screen.
         if let problem = storage.takeProblem() {
             DispatchQueue.main.async { [weak self] in self?.tellUnreadableSettings(problem.file, saves: problem.saves) }
@@ -256,7 +284,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 // The recorder must run in X Pro’s own page, before X’s code.
                 controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
             } else {
-                controller.addUserScript(WKUserScript(source: Self.bridge(version: version, translucent: translucentSidebar) + "\n;\n" + source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+                controller.addUserScript(WKUserScript(source: Self.bridge(version: version, translucent: translucentSidebar, second: !account.isFirst) + "\n;\n" + source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
             }
         }
         controller.addScriptMessageHandler(self, contentWorld: world, name: "sweeter")
@@ -265,12 +293,13 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     /// Stands in for the WebExtension APIs Sweeter uses (storage, manifest) and
     /// adds the native hooks (counts, notifications, log).
-    static func bridge(version: String, translucent: Bool) -> String {
+    static func bridge(version: String, translucent: Bool, second: Bool) -> String {
         """
         (function () {
           const post = (m) => window.webkit.messageHandlers.sweeter.postMessage(m);
           globalThis.SweeterNative = {
             translucent: \(translucent ? "true" : "false"),
+            second: \(second ? "true" : "false"),
             osVersion: '\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.minorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.patchVersion)',
             counts: (c) => { post({ type: 'counts', notifications: c.notifications | 0, posts: c.posts | 0, columns: JSON.stringify(c.columns || []) }); },
             state: (s) => { post({ type: 'state', json: JSON.stringify(s) }); },
@@ -337,6 +366,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 "notifications": body["notifications"] as? Int ?? 0,
                 "posts": body["posts"] as? Int ?? 0,
                 "columns": perColumn,
+                "account": account.id,
             ])
             replyHandler(nil, nil)
         case "notify":
@@ -350,17 +380,18 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             if text == "mounted" {
                 mounted = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.dismissCover() }
-                if SettingsWindowController.made { SettingsWindowController.shared.pageMounted() }
+                if SettingsWindowController.made { SettingsWindowController.shared.pageMounted(self) }
             }
             replyHandler(nil, nil)
         case "state":
             if let d = (body["json"] as? String)?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
                 let before = pageState["columns"] as? [String]
                 pageState = o
-                Telemetry.noteLook(o)
+                if account.isFirst { Telemetry.noteLook(o) }
+                Accounts.named(self, o["handle"] as? String ?? "")
                 NotificationCenter.default.post(name: .sweeterState, object: nil)
                 // Shortcuts and Spotlight list the columns (Open Column).
-                if (o["columns"] as? [String]) != before { SweeterShortcuts.updateAppShortcutParameters() }
+                if (o["columns"] as? [String]) != before, Accounts.front === self { SweeterShortcuts.updateAppShortcutParameters() }
             }
             replyHandler(nil, nil)
         // ⌘Y: a post's photos in Quick Look (full size, downloaded first).
@@ -385,10 +416,10 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // Settings is a native window (SettingsWindow.swift); the page opens
         // it and, while it is open, sends every change to it.
         case "openSettings":
-            SettingsWindowController.shared.show(tab: body["tab"] as? String ?? "")
+            SettingsWindowController.shared.show(tab: body["tab"] as? String ?? "", for: self)
             replyHandler(nil, nil)
         case "prefsChanged":
-            SettingsWindowController.shared.model.apply(json: body["json"] as? String ?? "")
+            if SettingsWindowController.made, SettingsWindowController.shared.deck === self { SettingsWindowController.shared.model.apply(json: body["json"] as? String ?? "") }
             replyHandler(nil, nil)
         // A usage count (Telemetry): a name the page chose and a few short
         // string values, never anything from X.
@@ -401,11 +432,13 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             }
             if name.range(of: "^Sweeter\\.[A-Za-z][A-Za-z.]{0,60}$", options: .regularExpression) != nil { Telemetry.signal(name, parameters) }
             replyHandler(nil, nil)
+        // Usage data, the menu bar and updates are the app's own: the first
+        // account's page has their settings, the second's never changes them.
         case "telemetry":
-            Telemetry.setEnabled(body["on"] as? Bool ?? false)
+            if account.isFirst { Telemetry.setEnabled(body["on"] as? Bool ?? false) }
             replyHandler(nil, nil)
         case "menuBar":
-            (NSApp.delegate as? AppDelegate)?.setMenuBarVisible(body["on"] as? Bool ?? true)
+            if account.isFirst { (NSApp.delegate as? AppDelegate)?.setMenuBarVisible(body["on"] as? Bool ?? true) }
             replyHandler(nil, nil)
         // Tokens' pairs from DexScreener's public API, for a contract address
         // the reader clicked or ticker cards on screen (up to 30 addresses,
@@ -446,7 +479,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         case "updates":
             switch body["do"] as? String {
             case "check": Updater.shared.check()
-            case "set": Updater.shared.set(checks: body["checks"] as? Bool, installs: body["installs"] as? Bool)
+            case "set" where account.isFirst: Updater.shared.set(checks: body["checks"] as? Bool, installs: body["installs"] as? Bool)
             default: break
             }
             replyHandler(Updater.shared.state, nil)
@@ -560,13 +593,15 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // a draft, reports while it posts, and closes it when done.
         case "composeShow":
             showWindow()
-            ComposeWindowController.shared.show(json: body["json"] as? String ?? "")
+            let composer = composer ?? ComposeWindowController(deck: self)
+            self.composer = composer
+            composer.show(json: body["json"] as? String ?? "")
             replyHandler(nil, nil)
         case "composeState":
-            if ComposeWindowController.made { ComposeWindowController.shared.update(json: body["json"] as? String ?? "") }
+            composer?.update(json: body["json"] as? String ?? "")
             replyHandler(nil, nil)
         case "composeHide":
-            if ComposeWindowController.made { ComposeWindowController.shared.closeFromPage(done: body["done"] as? Bool ?? false) }
+            composer?.closeFromPage(done: body["done"] as? Bool ?? false)
             replyHandler(nil, nil)
         case "covered":
             xProShown = !(body["on"] as? Bool ?? true)
@@ -871,7 +906,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             // x.com's own player in a window (X Pro has none for live video).
             guard LiveVideoWindow.isBroadcast(url) else { return done(.failed) }
             Log.write("live video: opened in a window")
-            LiveVideoWindow.shared.show(url)
+            LiveVideoWindow.shared.show(url, for: account)
             done(.done)
         case "readingList":
             guard let service = NSSharingService(named: .addToSafariReadingList), service.canPerform(withItems: [url]) else { return done(.failed) }
@@ -933,12 +968,22 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         view.window?.makeKeyAndOrderFront(nil)
     }
 
-    func toggleWindow() {
-        if let w = view.window, w.isVisible, NSApp.isActive {
-            w.orderOut(nil)
-        } else {
-            showWindow()
-        }
+    /// This account's own windows: its deck, its composer and its pop-outs.
+    func owns(_ window: NSWindow) -> Bool {
+        window === view.window || window === composer?.window || popoutWindows.contains { $0 === window }
+    }
+
+    /// The account is being removed: its windows close and its page ends.
+    func shutDown() {
+        closePopouts()
+        mounted = false
+        let controller = webView.configuration.userContentController
+        controller.removeAllScriptMessageHandlers()
+        controller.removeAllUserScripts()
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.removeFromSuperview()
     }
 
     func compose() {
@@ -955,7 +1000,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     /// Pop-out windows draw from the main page: they close when it reloads.
     func closePopouts() {
         for window in popoutWindows { window.close() }
-        if ComposeWindowController.made { ComposeWindowController.shared.closeFromPage(done: false) }
+        composer?.closeFromPage(done: false)
     }
 
     /// Closing hides the window, so X Pro keeps refreshing for the Dock badge.
@@ -987,13 +1032,14 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         if NSApp.isActive, view.window?.isKeyWindow == true { return }
         let content = UNMutableNotificationContent()
         content.title = title
-        content.subtitle = subtitle
+        // With two accounts, an alert says whose it is.
+        content.subtitle = Accounts.second == nil ? subtitle : [account.name, subtitle].filter { !$0.isEmpty }.joined(separator: " · ")
         content.body = body
         content.threadIdentifier = thread
         content.sound = sound ? .default : nil
         // A post's alert has Like and Reply (AppDelegate registers "post").
         if isPost { content.categoryIdentifier = "post" }
-        content.userInfo = ["url": url, "column": thread, "key": key]
+        content.userInfo = ["url": url, "column": thread, "key": key, "account": account.id]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
@@ -1048,6 +1094,8 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private var popupKind = ""
     /// The compose window, while one is open, and its title binding.
     private var composePanel: NSWindow?
+    /// The Mac compose window (ComposeWindow.swift), this account's own.
+    private var composer: ComposeWindowController?
     private var composeTitle: NSKeyValueObservation?
     private let popoutNav = PopoutNavigation()
 
@@ -1105,14 +1153,14 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         panel.contentView = popup
         panel.contentMinSize = NSSize(width: 380, height: 260)
         panel.delegate = self
-        if !panel.setFrameUsingName("SweeterCompose") {
+        if !panel.setFrameUsingName(account.frameName("SweeterCompose")) {
             if let main = view.window?.frame {
                 panel.setFrameOrigin(NSPoint(x: main.midX - panel.frame.width / 2, y: main.maxY - panel.frame.height - 120))
             } else {
                 panel.center()
             }
         }
-        panel.setFrameAutosaveName("SweeterCompose")
+        panel.setFrameAutosaveName(account.frameName("SweeterCompose"))
         composeTitle = popup.observe(\.title, options: [.new]) { [weak panel] web, _ in
             let title = web.title ?? ""
             MainActor.assumeIsolated { panel?.title = title }
@@ -1383,7 +1431,8 @@ enum LinkOpener {
             NSWorkspace.shared.open(url)
             return
         }
-        let settings = ViewController.shared?.storage.get(["settings"])["settings"] as? [String: Any] ?? [:]
+        // For the whole app: the first account's Settings has them.
+        let settings = NativeStorage.shared.get(["settings"])["settings"] as? [String: Any] ?? [:]
         let host = (url.host ?? "").lowercased()
         let isX = ["x.com", "twitter.com"].contains { host == $0 || host.hasSuffix("." + $0) }
         let chosen = { (key: String) -> String in (settings[key] as? String) ?? "" }
@@ -1421,7 +1470,12 @@ enum LinkOpener {
 /// renamed and kept, Sweeter starts with its defaults, and `setAside` says
 /// where it went. If it can't be renamed either, nothing is saved this time.
 final class NativeStorage {
-    static let shared = NativeStorage(folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Sweeter", isDirectory: true))
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Sweeter", isDirectory: true)
+    /// The first account's, where the app's own settings are too.
+    static let shared = NativeStorage(folder: folder)
+    /// Settings for the whole app, not for one account (app.js PREF_ROWS,
+    /// `whole`; tests/accounts.test.js keeps the two the same).
+    static let wholeApp = ["menuBar", "linkBrowser", "xLinkBrowser", "updateCheck", "updateInstall", "telemetry"]
 
     private var data: [String: Any] = [:]
     private let url: URL
@@ -1429,7 +1483,11 @@ final class NativeStorage {
     /// The unreadable file under its new name, or where it still is.
     private(set) var setAside: URL?
 
-    init(folder: URL) {
+    /// Where the whole app's settings are, for the second account.
+    private let app: NativeStorage?
+
+    init(folder: URL, app: NativeStorage? = nil) {
+        self.app = app
         let files = FileManager.default
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         url = folder.appendingPathComponent("storage.json")
@@ -1453,6 +1511,14 @@ final class NativeStorage {
     func get(_ keys: [String]) -> [String: Any] {
         var out: [String: Any] = [:]
         for k in keys { if let v = data[k] { out[k] = v } }
+        // The second account reads the app's own settings from the first:
+        // usage data turned off there is off here.
+        if let app, keys.contains("settings") {
+            var settings = out["settings"] as? [String: Any] ?? [:]
+            let own = app.get(["settings"])["settings"] as? [String: Any] ?? [:]
+            for k in Self.wholeApp { settings[k] = own[k] }
+            out["settings"] = settings
+        }
         return out
     }
 
@@ -1687,6 +1753,8 @@ final class LiveVideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, W
     static let shared = LiveVideoWindow()
     private var window: NSWindow?
     private var web: WKWebView?
+    /// Whose sign-in the window has.
+    private var account = Account.first
 
     /// https://x.com/i/broadcasts/<id> (or twitter.com).
     static func isBroadcast(_ url: URL) -> Bool {
@@ -1695,15 +1763,22 @@ final class LiveVideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, W
         return parts.count == 3 && parts[0] == "i" && parts[1] == "broadcasts" && parts[2].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
-    func show(_ url: URL) {
+    func close(for account: Account) {
+        if account === self.account { window?.close() }
+    }
+
+    func show(_ url: URL, for account: Account) {
+        // The other account's video: a new window, with this one's sign-in.
+        if account !== self.account { window?.close() }
+        self.account = account
         if let web, let window {
             web.load(URLRequest(url: url))
             window.makeKeyAndOrderFront(nil)
             return
         }
         let config = WKWebViewConfiguration()
-        // The app's own website data, where X's sign-in left its cookies.
-        config.websiteDataStore = .default()
+        // The account's website data, where X's sign-in left its cookies.
+        config.websiteDataStore = account.dataStore
         config.mediaTypesRequiringUserActionForPlayback = []
         // As for the main window: WebKit keeps PiP off in an app's web view.
         let prefs = config.preferences

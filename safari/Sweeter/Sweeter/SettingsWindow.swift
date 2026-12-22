@@ -119,6 +119,13 @@ final class SettingsModel: ObservableObject {
     /// Sends one request to the page: (op, arg, reply). The reply is the
     /// page's JSON text, or nil when X Pro's page is not open.
     var send: (String, Any?, @escaping (Any?) -> Void) -> Void = { _, _, done in done(nil) }
+    /// With two accounts, whose settings these are ("" with one).
+    @Published var account = ""
+    /// The first account's name, in the second's Settings, which leaves the
+    /// whole app's settings to it ("" in the first's).
+    @Published var appSettingsIn = ""
+    /// Brings the account's deck forward.
+    var showDeck: () -> Void = {}
 
     func apply(json: String) {
         guard let data = json.data(using: .utf8), let s = try? JSONDecoder().decode(PrefsSnapshot.self, from: data) else { return }
@@ -175,6 +182,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// The window exists (so a page reload may need to reach it).
     private(set) static var made = false
     let model = SettingsModel()
+    /// The account whose settings are shown: changes go to its page only.
+    private(set) weak var deck: ViewController?
     private let tabs = NSTabViewController()
     private static let panes: [(id: String, title: String, symbol: String)] = [
         ("general", "General", "gearshape"),
@@ -204,21 +213,30 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
         Self.made = true
         model.send = { op, arg, done in
-            guard let vc = ViewController.shared else { return done(nil) }
+            guard let vc = SettingsWindowController.shared.deck else { return done(nil) }
             vc.prefs(op, arg, done: done)
         }
+        model.showDeck = { SettingsWindowController.shared.deck?.showWindow() }
     }
 
     required init?(coder: NSCoder) { nil }
 
     /// Opens on a pane ("" keeps the last one; "mutes" is Filters & Mutes,
     /// with the mute field ready).
-    func show(tab: String) {
+    func show(tab: String, for vc: ViewController?) {
+        if deck !== vc {
+            model.send("watch", false) { _ in }
+            deck = vc
+            // Nothing of the other account's stays to be changed by mistake.
+            model.snap = nil
+            model.values = [:]
+        }
+        nameOwner()
         let id = tab == "mutes" ? "filters" : tab
         if let i = Self.panes.firstIndex(where: { $0.id == id }) { tabs.selectedTabViewItemIndex = i }
         model.send("watch", true) { _ in }
         model.send("snapshot", nil) { [weak self] reply in
-            guard let self else { return }
+            guard let self, self.deck === vc else { return }
             if let text = reply as? String { self.model.apply(json: text) }
             if tab == "mutes" { self.model.focusMute = true }
             NSApp.activate(ignoringOtherApps: true)
@@ -230,12 +248,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// The page (re)mounted: X Pro finished loading after the window
     /// opened, or Reload X Pro started a new page that knows nothing of it.
     /// An open window asks again for the snapshot and the changes.
-    func pageMounted() {
-        guard window?.isVisible == true else { return }
+    func pageMounted(_ vc: ViewController) {
+        guard window?.isVisible == true, vc === deck else { return }
         model.send("watch", true) { _ in }
         model.send("snapshot", nil) { [weak self] reply in
-            if let text = reply as? String { self?.model.apply(json: text) }
+            if let text = reply as? String, self?.deck === vc { self?.model.apply(json: text) }
         }
+    }
+
+    func nameOwner() {
+        guard let deck else { return }
+        model.account = Accounts.second == nil ? "" : deck.account.name
+        model.appSettingsIn = deck.account.isFirst ? "" : Account.first.name
+    }
+
+    /// Its account is being removed.
+    func forget(_ vc: ViewController) {
+        guard deck === vc else { return }
+        window?.close()
+        deck = nil
+        model.snap = nil
+        model.values = [:]
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -250,8 +283,21 @@ struct SettingsPane: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
+        VStack(spacing: 0) {
+            if !model.account.isEmpty {
+                Text("Settings for \(model.account)")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 10)
+            }
+            pane(model.snap != nil)
+        }
+        .frame(width: 600, height: Self.height[pane] ?? 460)
+    }
+
+    private func pane(_ ready: Bool) -> some View {
         Group {
-            if model.snap == nil {
+            if !ready {
                 Text("Settings are here once X Pro is open in Sweeter.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -260,11 +306,10 @@ struct SettingsPane: View {
                 case "filters": FiltersPane(model: model)
                 case "layouts": LayoutsPane(model: model)
                 case "keys": KeysPane(model: model)
-                default: RowsPane(model: model, rows: model.snap?.rows[pane] ?? [])
+                default: RowsPane(model: model, rows: model.snap?.rows[pane] ?? [], appSettings: pane == "general")
                 }
             }
         }
-        .frame(width: 600, height: Self.height[pane] ?? 460)
     }
 
     static let height: [String: CGFloat] = ["general": 660, "media": 440, "filters": 620, "layouts": 420, "keys": 600, "extras": 260]
@@ -275,6 +320,7 @@ struct SettingsPane: View {
 struct RowsPane: View {
     @ObservedObject var model: SettingsModel
     let rows: [PrefRow]
+    var appSettings = false
 
     private var sections: [(title: String?, rows: [PrefRow])] {
         var out: [(title: String?, rows: [PrefRow])] = [(nil, [])]
@@ -298,6 +344,10 @@ struct RowsPane: View {
                 } header: {
                     if let title = section.title { Text(title) }
                 }
+            }
+            if appSettings, !model.appSettingsIn.isEmpty {
+                Text("The menu bar, the browsers links open in, updates, and usage data are for the whole app. They’re in Settings for \(model.appSettingsIn).")
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -513,7 +563,7 @@ struct FiltersPane: View {
                         if (m.hits ?? 0) > 0 {
                             Button("Show") {
                                 model.run("mute-show", m.id)
-                                ViewController.shared?.showWindow()
+                                model.showDeck()
                             }
                             .buttonStyle(.link)
                             .help("Show what this mute hides, for a moment")

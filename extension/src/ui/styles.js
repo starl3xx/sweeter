@@ -6,13 +6,16 @@
   'use strict';
   const Sweeter = root.Sweeter || (root.Sweeter = {});
 
+  // --act and --num are the action row's icons and numbers: 3:1 and 4.5:1 in
+  // every theme (tests/themes.test.js), from the theme's own quiet text.
   const LIGHT = `
     --bg:#FFFFFF; --sub:#F5F5F5; --tint:#EBF4FF; --div:#E6E6E6; --sep:#E6E6E6;
     --t1:#000000; --t2:#4D4D4D; --t3:#767676; --accent:#4590E6; --accent-hl:rgba(69,144,230,.5);
     --mention:#F2F8FF; --sel:#EBF4FF; --selsep:#D9EBFF; --gutter:#B3B3B3; --quote:#F7F7F7; --mquote:#EBF1F7;
-    --fav:#E64545; --rt:#E68A2E; --likeic:#E60026; --act:rgba(0,0,0,.2);
+    --fav:#E64545; --rt:#E68A2E; --likeic:#E60026; --fav-on:var(--fav); --rt-on:#C47527;
+    --act:color-mix(in srgb,var(--t3) 86%,var(--bg)); --num:color-mix(in srgb,var(--t3) 70%,var(--t1));
     --side:#2C2D30; --side-fg:rgba(255,255,255,.5); --side-on:#FFFFFF;
-    --pill:rgba(0,0,0,.3); --pill-fg:#FFFFFF; --sheet:#FFFFFF; --field:#F5F5F5; --shadow:rgba(0,0,0,.25);
+    --pill:rgba(0,0,0,.56); --pill-fg:#FFFFFF; --sheet:#FFFFFF; --field:#F5F5F5; --shadow:rgba(0,0,0,.25);
     --accent-solid:#4590E6; --accent-solid-press:#3D80CC; --on-accent:#FFFFFF; --img-ring:rgba(0,0,0,.08); --ring:rgba(0,0,0,.08); --thumb:rgba(0,0,0,.34);
     --thread:#CFD3D8;
     --glow-sky:rgba(126,192,250,.30); --glow-pink:rgba(238,90,142,.20); --glow-shadow:rgba(238,90,142,.22);`;
@@ -20,7 +23,7 @@
     --bg:#262626; --sub:#1A1A1A; --tint:#45484C; --div:#404040; --sep:#333333;
     --t1:#FFFFFF; --t2:#CCCCCC; --t3:#999999; --accent:#B2D6FF; --accent-hl:rgba(178,214,255,.5);
     --mention:#393C40; --sel:#45484C; --selsep:#5C6166; --gutter:#000000; --quote:#404040; --mquote:#45484C;
-    --act:#666666; --side:#1C1C1E; --sheet:#2E2E30; --field:#1A1A1A; --shadow:rgba(0,0,0,.6);
+    --fav-on:#EB6C6C; --rt-on:var(--rt); --pill:rgba(0,0,0,.3); --side:#1C1C1E; --sheet:#2E2E30; --field:#1A1A1A; --shadow:rgba(0,0,0,.6);
     --img-ring:rgba(255,255,255,.08); --ring:rgba(255,255,255,.1); --thumb:rgba(255,255,255,.38);
     --thread:#4A4D52;
     --glow-sky:rgba(126,192,250,.22); --glow-pink:rgba(238,90,142,.18); --glow-shadow:rgba(238,90,142,.35);`;
@@ -65,13 +68,15 @@
   // Dracula's spec with Alucard), and Sweeter's from its app icon. app.js
   // lists them in Settings ▸ General ▸ Theme; the tests hold their contrast.
   const PALETTES = {
-    sweeter: { name: 'Sweeter', mark: '#EE5A8E', light: { 'bg': '#FFFFFF', 'sub': '#F3F8FE', 'tint': '#EAF4FF', 'div': '#E3ECF6', 'sep': '#EAF1F8', 't1': '#1D1726', 't2': '#4E4459', 't3': '#756B82', 'accent': '#2F7FE0', 'mention': '#FFF4F8', 'sel': '#EAF4FF', 'selsep': '#D3E8FF', 'gutter': '#C7B9CD', 'quote': '#F7FAFE', 'mquote': '#FFF0F5', 'fav': '#E8457F', 'rt': '#E8861C', 'likeic': '#E8457F', 'side': '#4A2D52', 'sheet': '#FFFFFF', 'field': '#F3F8FE', 'accent-solid': '#D84A80', 'accent-solid-press': '#C93E73', 'thread': '#F3C1D5' }, dark: { 'bg': '#1C1825', 'sub': '#16121D', 'tint': '#2A2236', 'div': '#2E2738', 'sep': '#262030', 't1': '#F7F2FA', 't2': '#D3C9DB', 't3': '#9C91A8', 'accent': '#7EC0FA', 'mention': '#2A1F2C', 'sel': '#2A2236', 'selsep': '#3A3049', 'gutter': '#0E0B12', 'quote': '#241E2E', 'mquote': '#2C2437', 'fav': '#FF8FB5', 'rt': '#FFAA2C', 'likeic': '#FF8FB5', 'side': '#120E17', 'sheet': '#241E2E', 'field': '#16121D', 'accent-solid': '#D84A80', 'accent-solid-press': '#C93E73', 'thread': '#5A3A55' } },
-    catppuccin: { name: 'Catppuccin', mark: '#8839EF', light: { 'bg': '#EFF1F5', 'sub': '#E6E9EF', 'tint': '#E1E6F5', 'div': '#DCE0E8', 'sep': '#E2E5EC', 't1': '#4C4F69', 't2': '#5C5F77', 't3': '#6C6F85', 'accent': '#1E66F5', 'mention': '#E9E3F8', 'sel': '#E1E6F5', 'selsep': '#CCD5F2', 'gutter': '#9CA0B0', 'quote': '#E6E9EF', 'mquote': '#DCE0E8', 'fav': '#D20F39', 'rt': '#FE640B', 'likeic': '#D20F39', 'side': '#181825', 'sheet': '#EFF1F5', 'field': '#E6E9EF', 'accent-solid': '#8839EF', 'accent-solid-press': '#7530D1', 'thread': '#BCC0CC' }, dark: { 'bg': '#1E1E2E', 'sub': '#181825', 'tint': '#313244', 'div': '#313244', 'sep': '#28283A', 't1': '#CDD6F4', 't2': '#BAC2DE', 't3': '#A6ADC8', 'accent': '#89B4FA', 'mention': '#2A2740', 'sel': '#313244', 'selsep': '#45475A', 'gutter': '#11111B', 'quote': '#252536', 'mquote': '#313244', 'fav': '#F38BA8', 'rt': '#FAB387', 'likeic': '#F38BA8', 'side': '#11111B', 'sheet': '#252536', 'field': '#181825', 'accent-solid': '#CBA6F7', 'accent-solid-press': '#B48EE8', 'thread': '#45475A', 'on-accent': '#1E1E2E' } },
-    nord: { name: 'Nord', mark: '#5E81AC', light: { 'bg': '#ECEFF4', 'sub': '#E5E9F0', 'tint': '#DEE6EF', 'div': '#D8DEE9', 'sep': '#DEE3EC', 't1': '#2E3440', 't2': '#3B4252', 't3': '#4C566A', 'accent': '#5E81AC', 'mention': '#E1E9F2', 'sel': '#DEE6EF', 'selsep': '#CDD9E8', 'gutter': '#A4ADBD', 'quote': '#E5E9F0', 'mquote': '#D8DEE9', 'fav': '#BF616A', 'rt': '#D08770', 'likeic': '#BF616A', 'side': '#2E3440', 'sheet': '#ECEFF4', 'field': '#E5E9F0', 'accent-solid': '#5E81AC', 'accent-solid-press': '#51719A', 'thread': '#C9D1DD' }, dark: { 'bg': '#2E3440', 'sub': '#272C36', 'tint': '#3B4252', 'div': '#3B4252', 'sep': '#353B48', 't1': '#ECEFF4', 't2': '#D8DEE9', 't3': '#A3ADBF', 'accent': '#88C0D0', 'mention': '#343B4A', 'sel': '#3B4252', 'selsep': '#434C5E', 'gutter': '#20242C', 'quote': '#3B4252', 'mquote': '#434C5E', 'fav': '#BF616A', 'rt': '#D08770', 'likeic': '#BF616A', 'side': '#242933', 'sheet': '#3B4252', 'field': '#272C36', 'accent-solid': '#5E81AC', 'accent-solid-press': '#51719A', 'thread': '#4C566A' } },
-    dracula: { name: 'Dracula', mark: '#BD93F9', light: { 'bg': '#FFFBEB', 'sub': '#F6F1DE', 'tint': '#ECEAF4', 'div': '#E8E2CC', 'sep': '#EEE9D6', 't1': '#1F1F1F', 't2': '#3E3B30', 't3': '#6C664B', 'accent': '#644AC9', 'mention': '#F3EEF8', 'sel': '#ECEAF4', 'selsep': '#CFCFDE', 'gutter': '#B9B39A', 'quote': '#F6F1DE', 'mquote': '#ECEAF4', 'fav': '#CB3A2A', 'rt': '#14710A', 'likeic': '#CB3A2A', 'side': '#282A36', 'sheet': '#FFFBEB', 'field': '#F6F1DE', 'accent-solid': '#644AC9', 'accent-solid-press': '#5640AF', 'thread': '#D9D3BC' }, dark: { 'bg': '#282A36', 'sub': '#21222C', 'tint': '#44475A', 'div': '#44475A', 'sep': '#343746', 't1': '#F8F8F2', 't2': '#E2E2DC', 't3': '#9AA5CE', 'accent': '#BD93F9', 'mention': '#33303F', 'sel': '#44475A', 'selsep': '#6272A4', 'gutter': '#191A21', 'quote': '#343746', 'mquote': '#44475A', 'fav': '#FF5555', 'rt': '#50FA7B', 'likeic': '#FF5555', 'side': '#191A21', 'sheet': '#343746', 'field': '#21222C', 'accent-solid': '#FF79C6', 'accent-solid-press': '#E86BB2', 'thread': '#44475A', 'on-accent': '#282A36' } },
+    sweeter: { name: 'Sweeter', mark: '#EE5A8E', light: { 'bg': '#FFFFFF', 'sub': '#F3F8FE', 'tint': '#EAF4FF', 'div': '#E3ECF6', 'sep': '#EAF1F8', 't1': '#1D1726', 't2': '#4E4459', 't3': '#756B82', 'accent': '#2F7FE0', 'mention': '#FFF4F8', 'sel': '#EAF4FF', 'selsep': '#D3E8FF', 'gutter': '#C7B9CD', 'quote': '#F7FAFE', 'mquote': '#FFF0F5', 'fav': '#E8457F', 'rt': '#E8861C', 'rt-on': '#CC761D', 'likeic': '#E8457F', 'side': '#4A2D52', 'sheet': '#FFFFFF', 'field': '#F3F8FE', 'accent-solid': '#D84A80', 'accent-solid-press': '#C93E73', 'thread': '#F3C1D5' }, dark: { 'bg': '#1C1825', 'sub': '#16121D', 'tint': '#2A2236', 'div': '#2E2738', 'sep': '#262030', 't1': '#F7F2FA', 't2': '#D3C9DB', 't3': '#9C91A8', 'accent': '#7EC0FA', 'mention': '#2A1F2C', 'sel': '#2A2236', 'selsep': '#3A3049', 'gutter': '#0E0B12', 'quote': '#241E2E', 'mquote': '#2C2437', 'fav': '#FF8FB5', 'rt': '#FFAA2C', 'likeic': '#FF8FB5', 'side': '#120E17', 'sheet': '#241E2E', 'field': '#16121D', 'accent-solid': '#D84A80', 'accent-solid-press': '#C93E73', 'thread': '#5A3A55' } },
+    catppuccin: { name: 'Catppuccin', mark: '#8839EF', light: { 'bg': '#EFF1F5', 'sub': '#E6E9EF', 'tint': '#E1E6F5', 'div': '#DCE0E8', 'sep': '#E2E5EC', 't1': '#4C4F69', 't2': '#5C5F77', 't3': '#6C6F85', 'accent': '#1E66F5', 'mention': '#E9E3F8', 'sel': '#E1E6F5', 'selsep': '#CCD5F2', 'gutter': '#9CA0B0', 'quote': '#E6E9EF', 'mquote': '#DCE0E8', 'fav': '#D20F39', 'rt': '#FE640B', 'rt-on': '#D75F20', 'likeic': '#D20F39', 'side': '#181825', 'sheet': '#EFF1F5', 'field': '#E6E9EF', 'accent-solid': '#8839EF', 'accent-solid-press': '#7530D1', 'thread': '#BCC0CC' }, dark: { 'bg': '#1E1E2E', 'sub': '#181825', 'tint': '#313244', 'div': '#313244', 'sep': '#28283A', 't1': '#CDD6F4', 't2': '#BAC2DE', 't3': '#A6ADC8', 'accent': '#89B4FA', 'mention': '#2A2740', 'sel': '#313244', 'selsep': '#45475A', 'gutter': '#11111B', 'quote': '#252536', 'mquote': '#313244', 'fav': '#F38BA8', 'rt': '#FAB387', 'likeic': '#F38BA8', 'side': '#11111B', 'sheet': '#252536', 'field': '#181825', 'accent-solid': '#CBA6F7', 'accent-solid-press': '#B48EE8', 'thread': '#45475A', 'on-accent': '#1E1E2E' } },
+    nord: { name: 'Nord', mark: '#5E81AC', light: { 'bg': '#ECEFF4', 'sub': '#E5E9F0', 'tint': '#DEE6EF', 'div': '#D8DEE9', 'sep': '#DEE3EC', 't1': '#2E3440', 't2': '#3B4252', 't3': '#4C566A', 'accent': '#5E81AC', 'mention': '#E1E9F2', 'sel': '#DEE6EF', 'selsep': '#CDD9E8', 'gutter': '#A4ADBD', 'quote': '#E5E9F0', 'mquote': '#D8DEE9', 'fav': '#BF616A', 'rt': '#D08770', 'rt-on': '#AC7565', 'likeic': '#BF616A', 'side': '#2E3440', 'sheet': '#ECEFF4', 'field': '#E5E9F0', 'accent-solid': '#5E81AC', 'accent-solid-press': '#51719A', 'thread': '#C9D1DD' }, dark: { 'bg': '#2E3440', 'sub': '#272C36', 'tint': '#3B4252', 'div': '#3B4252', 'sep': '#353B48', 't1': '#ECEFF4', 't2': '#D8DEE9', 't3': '#A3ADBF', 'accent': '#88C0D0', 'mention': '#343B4A', 'sel': '#3B4252', 'selsep': '#434C5E', 'gutter': '#20242C', 'quote': '#3B4252', 'mquote': '#434C5E', 'fav': '#BF616A', 'rt': '#D08770', 'fav-on': '#C6767F', 'likeic': '#BF616A', 'side': '#242933', 'sheet': '#3B4252', 'field': '#272C36', 'accent-solid': '#5E81AC', 'accent-solid-press': '#51719A', 'thread': '#4C566A' } },
+    dracula: { name: 'Dracula', mark: '#BD93F9', light: { 'bg': '#FFFBEB', 'sub': '#F6F1DE', 'tint': '#ECEAF4', 'div': '#E8E2CC', 'sep': '#EEE9D6', 't1': '#1F1F1F', 't2': '#3E3B30', 't3': '#6C664B', 'accent': '#644AC9', 'mention': '#F3EEF8', 'sel': '#ECEAF4', 'selsep': '#CFCFDE', 'gutter': '#B9B39A', 'quote': '#F6F1DE', 'mquote': '#ECEAF4', 'fav': '#CB3A2A', 'rt': '#14710A', 'likeic': '#CB3A2A', 'side': '#282A36', 'sheet': '#FFFBEB', 'field': '#F6F1DE', 'accent-solid': '#644AC9', 'accent-solid-press': '#5640AF', 'thread': '#D9D3BC' }, dark: { 'bg': '#282A36', 'sub': '#21222C', 'tint': '#44475A', 'div': '#44475A', 'sep': '#343746', 't1': '#F8F8F2', 't2': '#E2E2DC', 't3': '#9AA5CE', 'accent': '#BD93F9', 'mention': '#33303F', 'sel': '#44475A', 'selsep': '#6272A4', 'gutter': '#191A21', 'quote': '#343746', 'mquote': '#44475A', 'fav': '#FF5555', 'rt': '#50FA7B', 'fav-on': '#FF5D5D', 'likeic': '#FF5555', 'side': '#191A21', 'sheet': '#343746', 'field': '#21222C', 'accent-solid': '#FF79C6', 'accent-solid-press': '#E86BB2', 'thread': '#44475A', 'on-accent': '#282A36' } },
   };
   const hexA = (hex, a) => 'rgba(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',') + ',' + a + ')';
-  const paletteTokens = (t) => Object.entries(Object.assign({ 'accent-hl': hexA(t.accent, 0.5) }, t)).map(([k, v]) => '--' + k + ':' + v).join(';');
+  // fav-on and rt-on color a pressed like and repost: a theme sets its own
+  // only where fav or rt is too faint for an icon (3:1, selected posts too).
+  const paletteTokens = (t) => Object.entries(Object.assign({ 'accent-hl': hexA(t.accent, 0.5), 'fav-on': t.fav, 'rt-on': t.rt }, t)).map(([k, v]) => '--' + k + ':' + v).join(';');
   const PALETTE_CSS = Object.entries(PALETTES)
     .map(([id, p]) => light('[data-palette="' + id + '"]', paletteTokens(p.light)) + '\n' + dark('[data-palette="' + id + '"]', paletteTokens(p.dark)))
     .concat([
@@ -233,7 +238,7 @@ img{display:block}
 /* cells */
 .cell{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:10px 12px 9px;border-bottom:1px solid var(--sep);background:var(--bg)}
 .cell.mention{background:var(--mention);box-shadow:inset 3px 0 0 var(--accent-solid)}
-.cell.sel{background:var(--sel);border-bottom-color:var(--selsep)}
+.cell.sel{--t3:var(--num);background:var(--sel);border-bottom-color:var(--selsep)}
 .thread .cell{border-bottom:0}
 .thread{border-bottom:1px solid var(--sep)}
 /* thread line: from under each avatar to the next avatar, unbroken across
@@ -262,6 +267,9 @@ img{display:block}
 .app[data-names="user"] .nm{display:none}
 .app[data-names="user"] .hd{color:var(--t1);font-weight:700}
 .tm{margin-left:auto;color:var(--t3);font-size:.86em;white-space:nowrap;padding-left:6px;font-variant-numeric:tabular-nums}
+/* Easier to click than it is tall; nothing moves for it. */
+a.tm{position:relative}
+a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .rpl{color:var(--t3);font-size:.86em;margin-top:1px}
 .tx{margin-top:2px;color:var(--t2);overflow-wrap:anywhere;white-space:normal;text-wrap:pretty}
 .atx,.snip,.hint,.note,.cpv,.fmeta,.dfoot,.empty{text-wrap:pretty}
@@ -445,12 +453,13 @@ img{display:block}
 /* actions */
 .acts{display:none;gap:2px;margin-top:6px;margin-left:-8px}
 .acts button,.acts a{background:none;border:0;padding:4px 10px 4px 8px;color:var(--act);cursor:pointer;border-radius:5px;display:flex;align-items:center;gap:4px;font-size:.82em}
-.cell.sel .acts button,.cell.sel .acts a,.cell.sel .acts .vw{color:var(--accent)}
+.cell.sel .acts button,.cell.sel .acts a,.cell.sel .acts .vw{color:color-mix(in srgb,var(--accent) 95%,var(--t1))}
 .acts svg{width:17px;height:17px}
-.acts .on-like{color:var(--fav) !important}
-.acts .on-rt{color:var(--rt) !important}
-.acts .on-bm{color:var(--accent) !important}
-.acts .cnt{font-variant-numeric:tabular-nums}
+.acts .on-like{color:var(--fav-on) !important}
+.acts .on-rt{color:var(--rt-on) !important}
+.acts .on-bm{color:color-mix(in srgb,var(--accent) 95%,var(--t1)) !important}
+/* The icon carries the color; its number stays readable. */
+.acts .cnt{color:var(--num);font-variant-numeric:tabular-nums}
 .acts .vw{display:flex;align-items:center;gap:4px;padding:4px 10px 4px 8px;color:var(--act);font-size:.82em;cursor:default}
 .acts .vw svg{width:15px;height:15px}
 /* One line, always, in a column: an item with no room wraps out of sight
@@ -1291,6 +1300,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .dhead .dthread:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .dhead .dthread:not([hidden])+.dcol{margin-left:0}
 .dhead .dcol{flex:0 0 auto;white-space:nowrap;margin-left:auto;background:none;border:0;color:var(--accent);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;padding:2px 6px;border-radius:5px}
+.dhead :is(.dthread,.dcol){position:relative}
+.dhead :is(.dthread,.dcol)::after{content:"";position:absolute;inset:-4px 0}
 .dhead .dcol:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .ch .stl{display:grid;place-items:center;flex:0 0 auto;color:#C8650F}
 .ch .stl svg{width:12px;height:12px}

@@ -977,7 +977,8 @@
     let toastAct = null;
     let toastUsed = 0;
     const TOAST_HOLD = 6000;
-    for (const ev of ['pointermove', 'focusin', 'keydown']) toastEl.addEventListener(ev, () => (toastUsed = Date.now()));
+    // Keys come by way of onWindowKey, which keeps them from X's page.
+    for (const ev of ['pointermove', 'focusin']) toastEl.addEventListener(ev, () => (toastUsed = Date.now()));
     function toast(msg, kind, act) {
       const k = kind === 'warn' || kind === 'info' ? kind : 'ok';
       if (k === 'warn') {
@@ -12662,6 +12663,7 @@
       }
       const path = e.composedPath ? e.composedPath() : [];
       const inHost = path.includes(host);
+      if (toastAct && toastEl.contains(shadow.activeElement)) toastUsed = Date.now();
       if (!settings.visible && !inHost) {
         if (e.type === 'keydown' && e.altKey && e.code === 'KeyX') {
           e.preventDefault();

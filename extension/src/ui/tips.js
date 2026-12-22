@@ -98,7 +98,7 @@
     { id: 'tokens', text: 'Click a crypto contract address in a post for its price, liquidity, and market cap. ⌘-click opens DexScreener instead.', act: ['Open Extras', 'prefs:extras'] },
     { id: 'dock', where: 'app', text: 'The Dock icon’s menu lists your columns with their unread counts.' },
     { id: 'density', text: 'Compact density fits more posts on screen: Settings ▸ General ▸ Density.', act: ['Open Settings', 'prefs:general'] },
-    { id: 'imageSize', text: 'Smaller images fit more posts in each column. Set their size with a slider: Settings ▸ Media ▸ Image size.', act: ['Open Settings', 'prefs:media'] },
+    { id: 'imageSize', text: 'Smaller photos and videos fit more posts in each column. Set their size with a slider: Settings ▸ Media ▸ Photo and video size.', act: ['Open Settings', 'prefs:media'] },
     { id: 'columnKeys', text: '{c} then {n} adds a column, {c} then {⌫} removes the selected one (it asks first), and {c} then {u} brings it back.' },
     { id: 'iconColor', text: 'Give a column its own icon and color: its … menu ▸ Icon & Color.', act: ['Open Column Menu', 'colMenu'] },
     { id: 'decks', text: '{⌥⌘1} to {⌥⌘9} switch X Pro decks, and {d} then {n} makes a new deck.' },

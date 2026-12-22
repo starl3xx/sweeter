@@ -419,7 +419,7 @@
       { k: 'check', key: 'tips', label: 'Tips', text: 'Show a tip when Sweeter opens', btn: ['Show One Now', 'tip-show'], lbl: true },
       { k: 'check', key: 'telemetry', label: 'Usage data', text: 'Send anonymous usage counts', note: 'Anonymous counts, through TelemetryDeck, of opens, the welcome and its Follow button, tips turned off, and the warnings Sweeter shows (without names or links), with the Sweeter version, the theme and appearance you use, and facts about the Mac such as its macOS version, model, and language. Never anything from X.', lbl: true, app: true, whole: true },
       { k: 'check', key: 'badges', label: 'Checkmarks', text: 'Show verified checkmarks and organization badges' },
-      { k: 'check', key: 'counts', label: 'Engagement counts', text: 'Show counts in columns', note: 'Replies, reposts, likes, and views under each post, and followers in a list of people. Off, the buttons stay, and a post you open still shows its counts.' },
+      { k: 'check', key: 'counts', label: 'Engagement counts', text: 'Show engagement counts in columns', note: 'Replies, reposts, likes, and views under each post, and followers in a list of people. Off, the buttons stay, and a post you open still shows its counts.' },
       { k: 'check', key: 'pinToTop', label: 'Timeline', text: 'Pin timeline to top when at top', note: 'Clicking a column header also jumps to the newest post and keeps it pinned. For You never pins: X adds to it all the time.' },
       { k: 'check', key: 'pauseOnHover', label: '', text: 'Hold a pinned column still under the pointer', note: 'New posts wait above; the count shows how many.' },
       { k: 'select', key: 'dedupe', label: 'Seen elsewhere', opts: [['off', 'Show every post as usual'], ['dim', 'Dim posts you saw earlier in another column'], ['hide', 'Hide them']], note: 'A post counts as seen after a second on screen. Two copies on screen together are never dimmed.' },
@@ -435,10 +435,10 @@
       { k: 'check', key: 'barOpen', label: '', text: 'Open on x.com', note: 'In a narrow column, Open on x.com, then Copy link, then views step aside, only as many as the room needs: turning one off makes room for the others. The keys work either way: r, t, l, and b.' },
     ],
     media: [
-      { k: 'tiles', key: 'media', label: 'Images', opts: [['full', 'Row', 'A row to swipe, like X'], ['cropped', 'Grid', 'Cropped grid'], ['small', 'Small', 'A thumbnail beside the text'], ['none', 'None', 'No images']], note: 'In the row, each photo keeps its own shape, up to 80% of the post’s width; the viewer shows it whole. A photo alone is never cropped.' },
-      { k: 'size', key: 'mediaSize', label: 'Image size', min: 30, max: 100, step: 5, unit: '%', note: 'Smaller images fit more posts in a column. Full size is as tall as on x.com. A post you open shows them at full size.' },
-      { k: 'check', key: 'autoplayVideo', label: 'Videos', text: 'Auto-play in the timeline, muted' },
-      { k: 'check', key: 'autoplayGifs', label: 'GIFs', text: 'Auto-play and loop' },
+      { k: 'tiles', key: 'media', label: 'Photos and videos', opts: [['full', 'Row', 'A row to swipe, like X'], ['cropped', 'Grid', 'Cropped grid'], ['small', 'Small', 'A thumbnail beside the text'], ['none', 'None', 'No photos or videos']], note: 'In the row, each photo or video keeps its own shape, up to 80% of the post’s width; the viewer shows it whole. One alone is never cropped.' },
+      { k: 'size', key: 'mediaSize', label: 'Photo and video size', min: 30, max: 100, step: 5, unit: '%', note: 'Smaller photos, videos, and GIFs fit more posts in a column. Full size is as tall as on x.com. A post you open shows them at full size.' },
+      { k: 'check', key: 'autoplayVideo', label: 'Videos', text: 'Auto-play videos in the timeline, muted' },
+      { k: 'check', key: 'autoplayGifs', label: 'GIFs', text: 'Auto-play and loop GIFs' },
       { k: 'check', key: 'obscureSensitive', label: 'Sensitive media', text: 'Obscure possibly sensitive media' },
       { k: 'sep' },
       { k: 'tiles', key: 'cards', label: 'Link previews', opts: [['large', 'Large', 'Large, full width'], ['medium', 'Medium', 'Medium, two-thirds width'], ['compact', 'Compact'], ['none', 'None']] },
@@ -448,13 +448,13 @@
       { k: 'check', key: 'composeCards', label: '', text: 'Preview a link while you write a post', note: 'Loads that page once, without cookies, for its title and image, so the site sees the visit. Never for links to X.', app: true },
       { k: 'check', key: 'xDrafts', label: 'Drafts', text: 'Keep drafts on X too', note: 'Drafts lists your drafts on X, and Save also saves a new post to them, with its photos, video, or GIF (a poll, a thread, a reply, a send time, and who can reply stay on this Mac). Sweeter uses a Drafts column in your X Pro deck, adds one if needed, and keeps it out of sight. A draft on X with only text opens here; one with media, a reply, a quote, or a thread opens in X Pro’s composer.' },
       { k: 'select', key: 'links', label: 'Links', opts: [['short', 'Short, as X shows them'], ['domain', 'Domain only'], ['full', 'Full address']] },
-      { k: 'check', key: 'quoteMedia', label: 'Quoted posts', text: 'Show a thumbnail of their media' },
-      { k: 'check', key: 'articleReader', label: 'X Articles', text: 'Open in Sweeter’s reader', note: 'X Pro loads an article’s text with its conversation, which Sweeter opens in the post’s column and closes again. ⌘-click opens x.com.' },
+      { k: 'check', key: 'quoteMedia', label: 'Quoted posts', text: 'Show a thumbnail of the media in quoted posts' },
+      { k: 'check', key: 'articleReader', label: 'X Articles', text: 'Open X Articles in Sweeter’s reader', note: 'X Pro loads an article’s text with its conversation, which Sweeter opens in the post’s column and closes again. ⌘-click opens x.com.' },
     ],
     extras: [
       { k: 'head', label: 'Crypto' },
-      { k: 'check', key: 'tokenLookup', label: 'Contract addresses', text: 'Show token details on click', note: 'Asks the chain (PublicNode) whether an address on screen is a wallet, a token, or an NFT, and DexScreener only when you click an address or ticker card (GeckoTerminal for a logo DexScreener lacks). Off: they open DexScreener.', lbl: true },
-      { k: 'check', key: 'tickerPrices', label: 'Ticker cards', text: 'Show prices', note: 'Asks DexScreener for the prices of ticker cards on screen, every few minutes at most, and GeckoTerminal for a logo DexScreener lacks.', lbl: true },
+      { k: 'check', key: 'tokenLookup', label: 'Contract addresses', text: 'Show token details when you click a contract address', note: 'Asks the chain (PublicNode) whether an address on screen is a wallet, a token, or an NFT, and DexScreener only when you click an address or ticker card (GeckoTerminal for a logo DexScreener lacks). Off: they open DexScreener.', lbl: true },
+      { k: 'check', key: 'tickerPrices', label: 'Ticker cards', text: 'Show prices on ticker cards', note: 'Asks DexScreener for the prices of ticker cards on screen, every few minutes at most, and GeckoTerminal for a logo DexScreener lacks.', lbl: true },
     ],
   };
 
@@ -3384,7 +3384,7 @@
     }
     function overCell(cell, at) {
       fillActs(cell);
-      // A smaller row (Image size) may hold every photo: no arrow then.
+      // A smaller row (Photo and video size) may hold every photo: no arrow then.
       const row = at.closest('.media.row');
       if (row) markRow(row.querySelector('.mrow'));
     }
@@ -11916,10 +11916,10 @@
       if (sizedMode()) {
         const to = (v) => () => {
           setOne('mediaSize', v);
-          toast('Image size: ' + (v >= 100 ? 'full' : v + '%'), 'info');
+          toast('Photo and video size: ' + (v >= 100 ? 'full' : v + '%'), 'info');
         };
-        if (settings.mediaSize > 30) add('img-smaller', 'Smaller Images', 'Sweeter', to(Math.max(30, settings.mediaSize - 15)), { icon: 'photo', keywords: ['image size photos row height shorter compact'] });
-        if (settings.mediaSize < 100) add('img-larger', 'Larger Images', 'Sweeter', to(Math.min(100, settings.mediaSize + 15)), { icon: 'photo', keywords: ['image size photos row height taller'] });
+        if (settings.mediaSize > 30) add('img-smaller', 'Smaller Photos and Videos', 'Sweeter', to(Math.max(30, settings.mediaSize - 15)), { icon: 'photo', keywords: ['image images size photos videos media row height shorter compact'] });
+        if (settings.mediaSize < 100) add('img-larger', 'Larger Photos and Videos', 'Sweeter', to(Math.min(100, settings.mediaSize + 15)), { icon: 'photo', keywords: ['image images size photos videos media row height taller'] });
       }
       add('density', 'Density: ' + (settings.density === 'compact' ? 'Comfortable' : 'Compact'), 'Sweeter', () => setOne('density', settings.density === 'compact' ? 'comfortable' : 'compact'));
       for (const [v, label] of [['system', 'Match System'], ['light', 'Light'], ['dark', 'Dark']]) add('skin:' + v, 'Appearance: ' + label + (settings.skin === v ? ' (on)' : ''), 'Sweeter', () => setOne('skin', v));

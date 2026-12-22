@@ -13,6 +13,19 @@
   // A filled box: x, y, width, height, corner, strength (0 to 1) or color.
   const box = (x, y, w, h, r, ink) =>
     w <= 0 || h <= 0 ? '' : '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" rx="' + n(Math.min(r, w / 2, h / 2)) + '" ' + (typeof ink === 'string' ? 'fill="' + ink + '"' : 'fill="currentColor" fill-opacity="' + ink + '"') + '/>';
+  // The same with a play symbol cut out of it: a video. (Cut out, as the
+  // Mac's Settings window draws these in one ink.) `end`: the picture's
+  // bottom edge, where a box that reaches past it is cut.
+  const clip = (x, y, w, h, r, ink, end = Infinity) => {
+    const low = Math.min(h, end - y);
+    const s = Math.min(w, h) * 0.2; // half the symbol's height
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    if (low <= 0 || cy + s > end - 2) return box(x, y, w, low, r, ink);
+    const c = Math.min(r, w / 2, low / 2);
+    const arc = (dx, dy) => 'a' + n(c) + ' ' + n(c) + ' 0 0 1 ' + n(dx) + ' ' + n(dy);
+    return '<path fill-rule="evenodd" fill="currentColor" fill-opacity="' + ink + '" d="M' + n(x + c) + ' ' + n(y) + 'h' + n(w - 2 * c) + arc(c, c) + 'v' + n(low - 2 * c) + arc(-c, c) + 'h' + n(2 * c - w) + arc(-c, -c) + 'v' + n(2 * c - low) + arc(c, -c) + 'zM' + n(cx - s * 0.75) + ' ' + n(cy - s) + 'v' + n(2 * s) + 'L' + n(cx + s) + ' ' + n(cy) + 'z"/>';
+  };
   const dot = (x, y, r, ink) => box(x - r, y - r, r * 2, r * 2, r, ink);
   const line = (x, y, w, ink) => box(x, y, w, 2, 1, ink);
   const frame = (x, y, w, h, r, ink) =>
@@ -60,8 +73,8 @@
 
   const ART = {
     media: {
-      full: () => post(4) + box(17, 14, 13, 18, 2, PIC) + box(32, 14, 25, 18, 2, PIC) + box(59, 14, 15, 18, 2, PIC) + post(37),
-      cropped: () => post(4) + box(17, 14, 24, 8.5, 1.5, PIC) + box(42, 14, 24, 8.5, 1.5, PIC) + box(17, 23.5, 24, 8.5, 1.5, PIC) + box(42, 23.5, 24, 8.5, 1.5, PIC) + post(37),
+      full: () => post(4) + box(17, 14, 13, 18, 2, PIC) + clip(32, 14, 25, 18, 2, PIC) + box(59, 14, 15, 18, 2, PIC) + post(37),
+      cropped: () => post(4) + box(17, 14, 24, 8.5, 1.5, PIC) + clip(42, 14, 24, 8.5, 1.5, PIC) + box(17, 23.5, 24, 8.5, 1.5, PIC) + box(42, 23.5, 24, 8.5, 1.5, PIC) + post(37),
       small: () => [4, 26].map((y) => post(y, 44, 2) + box(54, y, 12, 12, 2, PIC)).join(''),
       none: () => [4, 19, 34].map((y) => post(y, 60, 2)).join(''),
     },
@@ -98,8 +111,8 @@
     return body && svg(body);
   }
 
-  // What the image size does, to scale: a column's top, its rows of photos
-  // `size` (0 to 1) as tall, and the posts that come into view under them.
+  // What the photo and video size does, to scale: a column's top, its rows
+  // of photos and a video, `size` (0 to 1) as tall, and the posts that come into view under them.
   const PW = 220;
   const PH = 150;
   const LEFT = 36;
@@ -114,12 +127,15 @@
       out += cut(12, y, 16, 16, 8, 0.42) + cut(LEFT, y + 1, 52, 4, 2, NAME) + cut(LEFT, y + 10, wide * [0.9, 0.72, 0.82][i % 3], 4, 2, TEXT);
       const top = y + 21;
       if (mode === 'cropped') {
-        for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) out += cut(LEFT + (a * (wide + 2)) / 2, top + (b * (tall + 2)) / 2, (wide - 2) / 2, (tall - 2) / 2, 3, PIC);
+        for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+          const at = [LEFT + (a * (wide + 2)) / 2, top + (b * (tall + 2)) / 2, (wide - 2) / 2, (tall - 2) / 2, 3, PIC];
+          out += a && !b && !(i % 2) ? clip(...at, PH) : cut(...at);
+        }
       } else {
         let x = LEFT;
         for (let k = 0; x < PW && k < 9; k++) {
           const w = tall * rows[i % rows.length][k % 3];
-          if (k < 5) out += cut(x, top, w, tall, 3, PIC);
+          if (k < 5) out += k === i % 2 && x + w <= PW ? clip(x, top, w, tall, 3, PIC, PH) : cut(x, top, w, tall, 3, PIC);
           x += w + 3;
         }
       }

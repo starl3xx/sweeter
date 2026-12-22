@@ -34,6 +34,12 @@ final class Account {
         didSet { if handle != oldValue { UserDefaults.standard.set(handle, forKey: handleKey) } }
     }
     private var handleKey: String { isFirst ? "SweeterFirstHandle" : "SweeterSecondHandle" }
+    /// The profile picture X Pro's page showed, for the other account's
+    /// sidebar; X's image host only.
+    var avatar: String {
+        didSet { if avatar != oldValue { UserDefaults.standard.set(avatar, forKey: avatarKey) } }
+    }
+    private var avatarKey: String { isFirst ? "SweeterFirstAvatar" : "SweeterSecondAvatar" }
     var name: String { handle.isEmpty ? (isFirst ? "First Account" : "Second Account") : "@" + handle }
 
     private init(id: String, storage: NativeStorage, dataStore: WKWebsiteDataStore) {
@@ -41,6 +47,7 @@ final class Account {
         self.storage = storage
         self.dataStore = dataStore
         handle = UserDefaults.standard.string(forKey: id.isEmpty ? "SweeterFirstHandle" : "SweeterSecondHandle") ?? ""
+        avatar = UserDefaults.standard.string(forKey: id.isEmpty ? "SweeterFirstAvatar" : "SweeterSecondAvatar") ?? ""
     }
 
     convenience init(second id: UUID) {
@@ -172,6 +179,8 @@ enum Accounts {
         UserDefaults.standard.set(removed, forKey: removedKey)
         UserDefaults.standard.removeObject(forKey: idKey)
         UserDefaults.standard.removeObject(forKey: "SweeterSecondHandle")
+        UserDefaults.standard.removeObject(forKey: "SweeterSecondAvatar")
+        notes[vc.account.id] = nil
         if SettingsWindowController.made { SettingsWindowController.shared.forget(vc) }
         LiveVideoWindow.shared.close(for: vc.account)
         vc.shutDown()
@@ -213,17 +222,51 @@ enum Accounts {
     // MARK: Windows
 
     /// The page said who is signed in.
-    static func named(_ vc: ViewController, _ handle: String) {
+    static func named(_ vc: ViewController, _ handle: String, avatar: String) {
         // X's handles only: it goes into menus and window titles.
-        guard handle != vc.account.handle, handle.range(of: "^[A-Za-z0-9_]{1,20}$", options: .regularExpression) != nil else { return }
-        vc.account.handle = handle
-        retitle()
+        guard handle.range(of: "^[A-Za-z0-9_]{1,20}$", options: .regularExpression) != nil else { return }
+        let picture = URL(string: avatar).flatMap { $0.scheme == "https" && $0.host == "pbs.twimg.com" ? avatar : nil }
+        let new = handle != vc.account.handle
+        // Another person's picture never stays with a new name.
+        if let picture, picture != vc.account.avatar { vc.account.avatar = picture } else if new, picture == nil { vc.account.avatar = "" }
+        if new { vc.account.handle = handle }
+        if new { retitle() } else { tell() }
+    }
+
+    // MARK: Switching
+
+    /// The other account's window comes forward (File, ⌃⌘A, the sidebar).
+    static var other: ViewController? { all.first { $0 !== front } }
+    static func switchOver() { other?.showWindow() }
+
+    /// Unread notifications by account, for the other one's sidebar.
+    private static var notes: [String: Int] = [:]
+    static func noted(_ id: String, _ count: Int) {
+        guard notes[id] ?? 0 != count, with(id: id) != nil else { return }
+        notes[id] = count
+        tell()
+    }
+
+    /// What a page shows of the accounts: its own and the other.
+    static func list(for vc: ViewController) -> [[String: Any]] {
+        all.map { ["id": $0.account.id, "name": $0.account.name, "avatar": $0.account.avatar, "notes": notes[$0.account.id] ?? 0, "me": $0 === vc] }
+    }
+
+    private static var told: [String: Data] = [:]
+    static func tell() {
+        for vc in all {
+            guard let data = try? JSONSerialization.data(withJSONObject: list(for: vc), options: .sortedKeys), told[vc.account.id] != data,
+                  let json = String(data: data, encoding: .utf8) else { continue }
+            told[vc.account.id] = data
+            vc.command("accounts:" + json)
+        }
     }
 
     /// With two accounts, the Window menu and Mission Control say whose
     /// window it is.
     static func retitle() {
         for vc in all { vc.retitle() }
+        tell()
         if SettingsWindowController.made { SettingsWindowController.shared.nameOwner() }
     }
 

@@ -486,6 +486,7 @@
     ['⌘ J', 'Next column with unread posts (⇧⌘J: previous)'], ['⌥ ⌘ K', 'Clear every column (Sweeter only)'],
     ['⌥ ⌘ ←', 'Move the column left in X Pro (⌥⌘→: right)'], ['d  1', 'Deck 1 (d n new, d e edit, d m manage)'],
     ['⇧ ⌘ P', 'Command palette: every command, by typing'], ['⌥ ⌘ 1', 'Deck 1 (to ⌥⌘9)'], ['⌃ ⌘ 1', 'Group 1 (⌃⌘0: every column)'],
+    ['⌃ ⌘ A', 'Switch to your other account (Mac app)'],
     ['Esc', 'Deselect, close'], ['⌥ X', 'Switch to X Pro'],
   ];
   // What a layout holds: Sweeter’s own arrangement, never X Pro’s decks.
@@ -613,14 +614,14 @@
     wrap.innerHTML =
       '<div class="app" tabindex="-1">' +
       '<button class="skip" type="button" data-cmd="skip">Skip to the timeline</button>' +
-      '<nav class="side"><button type="button" class="me" data-cmd="me" title="Your profile" aria-label="Your profile"></button><button class="deck" type="button" data-cmd="deckmenu" hidden></button><div class="tabs"></div><span class="spacer"></span>' +
+      '<nav class="side"><button type="button" class="me" data-cmd="me" title="Your profile" aria-label="Your profile"></button><button type="button" class="me other" data-cmd="account" hidden></button><button class="deck" type="button" data-cmd="deckmenu" hidden></button><div class="tabs"></div><span class="spacer"></span>' +
       '<button class="round post" type="button" data-cmd="compose" title="New post (n)" aria-label="New post">' + icon('compose') + '</button>' +
       '<button class="round upd" type="button" data-cmd="update-show" hidden>' + icon('update') + '</button>' +
       '<button class="round" type="button" data-cmd="settings" title="Settings (,)" aria-label="Settings">' + icon('gear') + '</button>' +
       '<button class="round" type="button" data-cmd="xpro" title="Show X Pro (⌥X)" aria-label="Show X Pro">' + icon('swap') + '</button></nav>' +
       (opts.late ? '<div class="banner"><span>Sweeter started after X Pro loaded, so these columns only show new posts.</span><button type="button" data-cmd="reload">Reload</button><button class="x" type="button" data-cmd="banner-close" aria-label="Dismiss">×</button></div>' : '') +
-      '<div class="cols hold"><div class="nocols" hidden><div class="nocols-in"><b>No columns to show</b><span>This X Pro deck has no columns Sweeter can show yet.</span>' +
-      '<div class="nocols-b"><button type="button" class="done" data-cmd="add-open">Add Column…</button><button type="button" data-cmd="xpro">Show X Pro</button></div></div></div></div>' +
+      '<div class="cols hold"><div class="nocols" hidden><div class="nocols-in"><b></b><span></span>' +
+      '<div class="nocols-b"><button type="button" class="done" data-cmd="add-open">Add Column…</button><button type="button" data-cmd="xpro-setup">Set Up in X Pro</button></div></div></div></div>' +
       '<div class="boot" role="status"><div class="boot-in">' + (Sweeter.LOADER ? '<div class="boot-bird" aria-hidden="true"><i style="background-image:url(' + Sweeter.LOADER + ')"></i></div>' : '<img class="boot-mark" src="' + (Sweeter.MARK || '') + '" alt="">') +
       '<div class="boot-t">Sweeter</div><div class="boot-bar" aria-hidden="true"><i></i></div><div class="boot-s">Loading your columns</div></div></div>' +
       '<div class="prefs-back" hidden><div class="prefs" role="dialog" aria-modal="true" aria-label="Sweeter Settings">' +
@@ -756,6 +757,7 @@
 
     const app = shadow.querySelector('.app');
     const colsEl = shadow.querySelector('.cols');
+    const otherEl = shadow.querySelector('.me.other');
     const nocolsEl = shadow.querySelector('.nocols');
     const tabsEl = shadow.querySelector('.tabs');
     const meEl = shadow.querySelector('.me');
@@ -2594,6 +2596,22 @@
       return n;
     }
 
+    // Native app: with two accounts, the other one's picture stands under
+    // this one's, with its unread notifications; a click brings it forward.
+    let accounts = [];
+    function showAccounts(list) {
+      accounts = Array.isArray(list) ? list : [];
+      const o = accounts.find((a) => !a.me);
+      otherEl.hidden = !o;
+      if (!o) return;
+      const n = Number(o.notes) || 0;
+      otherEl.dataset.id = o.id;
+      otherEl.style.backgroundImage = o.avatar ? 'url("' + safeUrl(o.avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) + '")' : '';
+      otherEl.innerHTML = (o.avatar ? '' : h(o.name.replace('@', '').slice(0, 1).toUpperCase())) + (n ? '<span class="num">' + (n > 99 ? '99+' : n) + '</span>' : '');
+      otherEl.title = 'Switch to ' + o.name + ' (⌃⌘A)';
+      otherEl.setAttribute('aria-label', 'Switch to ' + o.name + (n ? ', ' + n + ' unread notification' + (n === 1 ? '' : 's') : ''));
+    }
+
     // Native app: what the menus need (theme checkmark, column names).
     function reportState() {
       if (!native || !native.state) return;
@@ -2602,6 +2620,7 @@
       native.state({
         // Who is signed in: with two accounts, the menus and windows say so.
         handle: xpro.viewerHandle() ? (viewer && viewer.handle) || xpro.viewerHandle() : '',
+        avatar: (viewer && viewer.handle && viewer.avatar) || '',
         skin: settings.skin,
         theme: settings.theme,
         accent: settings.accent,
@@ -2891,8 +2910,7 @@
       // X Pro's Drafts column feeds the Drafts list (xDraftList) and stays
       // out of sight; Sweeter still acts in it (xpro.js, drafts).
       const onStage = next.filter((m) => !offStage(m.key));
-      // The deck is known and holds nothing Sweeter can show.
-      nocolsEl.hidden = onStage.length > 0 || !store.decks.ready();
+      paintNoCols(onStage.length);
       for (const m of onStage) {
         const old = m.id && m.colId && m.colId !== m.id ? 'c:' + m.id : null;
         if (old && cols.has(old) && !cols.has(m.vid)) moveVid(old, m.vid);
@@ -2973,6 +2991,52 @@
       return true;
     }
 
+    // ---------- no columns ----------
+    // The deck is known and holds nothing Sweeter can show, or X Pro has
+    // shown neither a deck nor a column for a while (an account new to X
+    // Pro). Such an account sets up its first columns in X Pro itself, so
+    // where X Pro has no place to add one, Sweeter offers only that.
+    const NEW_WAIT = 12000; // ms before a page without a deck counts as new
+    let noColsTimer = 0;
+    function paintNoCols(n) {
+      const none = !n && (store.decks.ready() || (Date.now() - bootStart > NEW_WAIT && !!xpro.viewerHandle()));
+      nocolsEl.hidden = !none;
+      clearTimeout(noColsTimer);
+      if (n || (booting && !none)) return;
+      // X Pro draws its deck after its data: what it offers may change.
+      noColsTimer = setTimeout(() => paintNoCols(mapping.filter((m) => !offStage(m.key)).length), 1500);
+      if (!none) return;
+      const add = xpro.canAdd();
+      if (nocolsEl.dataset.add === String(add)) return;
+      nocolsEl.dataset.add = String(add);
+      nocolsEl.querySelector('b').textContent = add ? 'No columns yet' : 'Set up your first columns';
+      nocolsEl.querySelector('span').textContent = add ? 'Add one here, or set up this deck in X Pro.' : 'X Pro shows no columns for this account yet. An account new to X Pro sets them up there first. Sweeter comes back when they’re there.';
+      nocolsEl.querySelector('[data-cmd="add-open"]').hidden = !add;
+      nocolsEl.querySelector('[data-cmd="xpro-setup"]').classList.toggle('done', !add);
+    }
+    // X Pro has the screen until its first columns are there and stay as
+    // they are for a moment (it may add several), with nothing open over them.
+    function setUpInXPro() {
+      const now = () => {
+        const all = xpro.domColumns();
+        return all.some((d) => d.picker) || xpro.dialogOpen() ? '' : all.map((d) => d.id || d.title).join('|');
+      };
+      const first = now();
+      let last = '';
+      let since = 0;
+      xproHandoff(() => true, () => {
+        const x = now();
+        if (x !== last) {
+          last = x;
+          since = Date.now();
+        }
+        return !x || x === first || Date.now() - since < 2500;
+      }, () => {
+        if (remap(false)) for (const c of cols.values()) renderColumn(c, false);
+        toast('Your columns are here' + (native ? '. ⌥⌘N adds more.' : '.'));
+      });
+    }
+
     // ---------- loading screen ----------
     // Columns stay hidden until every X Pro column has data (or 10 s pass),
     // then arrive one after another. The count leaves out the columns Sweeter
@@ -2990,6 +3054,7 @@
         bar.style.setProperty('--p', Math.round(Math.min(1, loaded / total) * 100) + '%');
       }
       const waited = Date.now() - bootStart;
+      if (!total) paintNoCols(0);
       if ((total && loaded >= total) || (mapping.length && waited > 10000) || (!nocolsEl.hidden && waited > 1500)) finishBoot();
     }
 
@@ -6403,6 +6468,8 @@
 
     function openAddSheet() {
       if (addState && addState.step === 'busy') return;
+      // An account new to X Pro has no place for a column yet.
+      if (!mapping.length && !xpro.canAdd()) return setUpInXPro();
       // The list step’s placeholder column is Sweeter’s to remove.
       if (addState && addState.pickerId) xpro.removePicker(addState.pickerId);
       closePop();
@@ -10343,6 +10410,12 @@
         case 'add-open':
           openAddSheet();
           break;
+        case 'xpro-setup':
+          setUpInXPro();
+          break;
+        case 'account':
+          if (el.dataset.id != null) native.accounts('show', el.dataset.id);
+          break;
         case 'deckmenu':
           showDeckMenu(el);
           break;
@@ -11244,6 +11317,8 @@
       add('overview', 'All Decks', 'Decks', openOverview);
       add('deck-new', 'New Deck', 'Decks', () => deckAction('new'));
       add('deck-manage', 'Manage Decks', 'Decks', () => deckAction('manage'));
+      for (const a of accounts) if (!a.me) add('account:' + a.id, 'Switch to ' + a.name, 'Accounts', () => native.accounts('show', a.id), { keys: '⌃⌘A', keywords: ['account switch other window'] });
+      if (accounts.length === 1) add('account-add', 'Open a Second Account…', 'Accounts', () => native.accounts('add'), { keywords: ['account add switch sign in'] });
       add('group:', 'Show All Columns', 'Groups', () => setGroup(''), { keys: '⌃⌘0' });
       deckGroups().forEach((g, i) => add('group:' + g.id, 'Show Group ' + g.name, 'Groups', () => setGroup(g.id), { keys: i < 9 ? '⌃⌘' + (i + 1) : '' }));
       add('group-new', 'New Group From These Columns', 'Groups', () => newGroup(shown().map((e) => e.vid)));
@@ -12785,6 +12860,7 @@
     }, 8000);
 
     if (native) app.classList.add('native');
+    if (native && native.accounts) Promise.resolve(native.accounts()).then(showAccounts, () => {});
     // Only when the app could turn off the web view’s own background does the
     // translucent AppKit sidebar show through; otherwise keep the solid one.
     if (native && native.translucent) app.classList.add('translucent');
@@ -12859,6 +12935,8 @@
             return openReport();
           case 'updates':
             return showUpdates(JSON.parse(arg));
+          case 'accounts':
+            return showAccounts(JSON.parse(arg));
           // About ▸ @starl3xx: the profile in front. What sits above it
           // closes (closeTop’s order; a draft is kept), and the welcome
           // steps aside and comes back, as for its own Follow.

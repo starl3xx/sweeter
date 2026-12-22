@@ -345,6 +345,7 @@
   // 1): jump there first, then search outward. Measured on the live page
   // before this: a plain top-down scan needed 32 steps (5 s) for post 80.
   async function reveal(id, mapping, hint) {
+    await listAway();
     const scope = scopeOf(mapping);
     if (scope === false) return null; // a delegated column: never press there
     const art = findArticle(id, scope);
@@ -1536,6 +1537,7 @@
   // in which column (`col`): the caller closes it, even when X Pro is too
   // slow to draw the person in time.
   async function openProfile(o) {
+    await listAway();
     const h = String(o.handle).toLowerCase();
     if (profileName(h)) return { ok: true, already: true };
     const pick = (root) => {
@@ -1581,6 +1583,73 @@
       return true;
     }
     return closeDetail(mapping);
+  }
+
+  // The reader's own Following list, for @handle suggestions: their name in
+  // a post opens their profile over that column, its Following link opens
+  // the list over that (both seen 2026-12-22, and no column is added), and
+  // scrolling it loads 50 people at a time. Then both close again. X Pro
+  // links to the reader's profile only where a post names them, so there
+  // may be no way in. X Pro keeps what it loaded: opened again, the list
+  // shows that part at once, without asking X. `o.got()` is what has come so far, { people, pages };
+  // `o.still()` turns false when the reader is back, and the list closes.
+  // What needs that column (reveal, openProfile) ends it and waits.
+  let reading = null;
+  let wanted = false;
+  async function listAway() {
+    wanted = true;
+    if (reading) await reading;
+  }
+  function readFollowing(o) {
+    if (reading) return Promise.resolve({ ok: false, reason: 'busy' });
+    wanted = false;
+    const still = o.still;
+    const p = followingPages(Object.assign({}, o, { still: () => !wanted && still() })).catch(() => ({ ok: false, reason: 'error' }));
+    reading = p;
+    return p.finally(() => {
+      reading = null;
+    });
+  }
+  async function followingPages(o) {
+    const h = String(o.handle).toLowerCase();
+    if (viewerHandle() !== h) return { ok: false, reason: 'notfound' };
+    const link = Array.from(document.querySelectorAll('a[href]')).find((a) => hrefHandle(a) === h && wrapOf(a) && allowed(a) && !stackState(wrapOf(a)));
+    if (!link) return { ok: false, reason: 'notfound' };
+    const id = wrapOf(link).getAttribute('data-rfd-draggable-id');
+    const col = () => columnWrap(id);
+    // null once the reader is back, or after ms.
+    const soon = async (fn, ms) => (await waitFor(() => !o.still() || fn(), ms)) && o.still();
+    const list = () => col() && Array.from(col().querySelectorAll('a[href]')).find((a) => new RegExp('^(?:https://(?:x|twitter)\\.com)?/' + h + '/following/?$', 'i').test(a.getAttribute('href') || ''));
+    link.click();
+    try {
+      if (!(await soon(list, 8000))) return { ok: false, reason: o.still() ? 'noprofile' : 'closed' };
+      list().click();
+      const cell = () => col() && col().querySelector('[data-testid="UserCell"]');
+      if (!(await soon(cell, 8000))) return { ok: false, reason: o.still() ? 'nolist' : 'closed' };
+      for (let misses = 0, i = 0; o.got().pages < o.max && misses < 2 && i < 3 * o.max; i++) {
+        // A moment for X Pro to draw what came, and to go easy on X.
+        await soon(() => false, 300);
+        const n = o.got().pages;
+        const sc = cell() && findScroller(cell());
+        const was = sc ? sc.scrollHeight : 0;
+        const longer = () => sc && sc.isConnected && sc.scrollHeight > was + 5;
+        if (sc) {
+          if (misses) sc.scrollTop = Math.max(0, sc.scrollHeight - 3 * sc.clientHeight);
+          if (misses) await wait(120);
+          sc.scrollTop = sc.scrollHeight;
+        }
+        if (await soon(() => o.got().pages > n || longer(), 2500)) misses = 0;
+        else if (!o.still()) return { ok: false, reason: 'closed' };
+        else misses++;
+      }
+      return { ok: true };
+    } finally {
+      // X Pro may still be drawing the level just asked for.
+      await waitFor(() => stackState(col()), 2500);
+      await popStack({ id }, true);
+      await wait(150);
+      if (stackState(col())) await popStack({ id }, true);
+    }
   }
 
   // Follow or unfollow with X Pro’s own button; X asks to confirm an
@@ -2721,5 +2790,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, openProfile, closeProfile, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
+  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

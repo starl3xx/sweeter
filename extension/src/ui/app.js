@@ -84,6 +84,7 @@
     composeCards: true, // Mac app: a link in the compose window shows its page’s preview card
     composeWindow: true, // Mac app: the compose window is a window of its own, above Sweeter
     composeNative: false, // Mac app: that window is a Mac window (ComposeWindow.swift), beta
+    atFollows: true, // @ suggestions know everyone the reader follows (followsRead)
     xDrafts: true, // drafts on X show in Drafts, from X Pro's Drafts column, which stays out of sight
     articleReader: true, // an X Article opens in Sweeter’s reader (⌘-click: x.com)
     readerSize: 18, // the reader’s text size, in px (READER_SIZES)
@@ -446,6 +447,7 @@
       { k: 'check', key: 'composeNative', label: '', text: 'Make it a Mac window (beta)', note: 'Native text, bold and italic, photos and video, GIFs, polls, scheduling, threads, and a toolbar in the title bar.', app: true },
       { k: 'check', key: 'threadNumbers', label: '', text: 'Number the posts of a split thread (1/3)', note: 'A post over 280 characters offers to split into a thread, cut at sentence ends.' },
       { k: 'check', key: 'composeCards', label: '', text: 'Preview a link while you write a post', note: 'Loads that page once, without cookies, for its title and image, so the site sees the visit. Never for links to X.', app: true },
+      { k: 'check', key: 'atFollows', label: '@ suggestions', text: 'Suggest everyone you follow', note: 'When you type @ in a post. About once a week, while you’re away from the keyboard and mouse, Sweeter has X Pro open your Following list, reads it, and closes it again. The list is saved on this Mac only. Off, that list is deleted, and Sweeter suggests people from the posts it has loaded and those you mentioned.' },
       { k: 'check', key: 'xDrafts', label: 'Drafts', text: 'Keep drafts on X too', note: 'Drafts lists your drafts on X, and Save also saves a new post to them, with its photos, video, or GIF (a poll, a thread, a reply, a send time, and who can reply stay on this Mac). Sweeter uses a Drafts column in your X Pro deck, adds one if needed, and keeps it out of sight. A draft on X with only text opens here; one with media, a reply, a quote, or a thread opens in X Pro’s composer.' },
       { k: 'select', key: 'links', label: 'Links', opts: [['short', 'Short, as X shows them'], ['domain', 'Domain only'], ['full', 'Full address']] },
       { k: 'check', key: 'quoteMedia', label: 'Quoted posts', text: 'Show a thumbnail of their media' },
@@ -4696,7 +4698,10 @@
       if (!r.ok) {
         flip(!want);
         toast(want ? 'X Pro didn’t confirm the follow.' : 'X Pro didn’t confirm the unfollow.', 'warn');
-      } else toast((want ? 'Following @' : 'Unfollowed @') + u.handle, 'follow');
+      } else {
+        followsSet(u, want);
+        toast((want ? 'Following @' : 'Unfollowed @') + u.handle, 'follow');
+      }
       renderProfile();
     }
 
@@ -9633,10 +9638,11 @@
       cmpFile.value = '';
     });
     // ---------- @handle suggestions ----------
-    // Typing @ in a post lists people Sweeter has seen (lib/people.js): in
-    // the post being answered and its conversation, mentioned before, then
-    // followed. Sweeter asks X for nothing, so someone it hasn't seen isn't
-    // listed; a handle typed in full posts as ever, and is remembered.
+    // Typing @ in a post lists people (lib/people.js): those in the post
+    // being answered and its conversation, mentioned before, then followed.
+    // They are the people Sweeter has seen and everyone the reader follows
+    // (followsRead). It asks X for no one else, so a stranger isn't listed;
+    // a handle typed in full posts as ever, and is remembered.
     let at = null; // the open list: { start, end, q, list, sel }
     // The @ whose list stays closed: { start, q }. Esc closed it (q null), or
     // q was just picked there, until that handle is edited.
@@ -9670,6 +9676,8 @@
       }
       for (const u of store.people()) add(u);
       for (const u of settings.atRecent || []) add(u, true);
+      const mine = followsMine();
+      if (mine) for (const u of mine.list.values()) add(u, true);
       return { all: Array.from(all.values()), seen, at: Date.now() };
     }
     // The people in what this post answers, nearest first.
@@ -9705,6 +9713,109 @@
       }
       if (handles.length) persist();
     }
+    // ---------- the people you follow, for those suggestions ----------
+    // Saved per account (lib/people.js). They come from the posts X Pro
+    // loads and, about once a week, from the reader's Following list, which
+    // X Pro opens over one of its columns (xpro.readFollowing). That column
+    // is X Pro's own, under Sweeter, but it can't be used meanwhile: so only
+    // after a minute without a key or the mouse, and either one ends it.
+    const followLists = Sweeter.people.unpackFollows(opts.follows);
+    const FOLLOWS_IDLE = 60e3;
+    const FOLLOWS_PAGES = 50; // 50 people each, about a second a page
+    const FOLLOWS_AGAIN = { read: 7 * 864e5, short: 864e5, failed: 6 * 36e5, closed: 10 * 6e4 };
+    let lastInput = Date.now();
+    let followsBusy = false;
+    // What this session's tries have read: the next goes on from there.
+    let followsGot = null;
+    let followsTries = 0;
+    let followsTimer = 0;
+
+    function followsMine() {
+      const me = settings.atFollows !== false && viewer && viewer.handle && viewer.handle.toLowerCase();
+      return me ? followLists[me] || (followLists[me] = { next: 0, list: new Map() }) : null;
+    }
+    function followsSave() {
+      clearTimeout(followsTimer);
+      followsTimer = setTimeout(() => save({ follows: Sweeter.people.packFollows(followLists) }), 2000);
+    }
+    // One person followed (or no longer), here or as a loaded post says.
+    function followsSet(u, on) {
+      const mine = followsMine();
+      if (!mine || !u || !/^\w{1,15}$/.test(u.handle || '')) return;
+      const hl = u.handle.toLowerCase();
+      const old = mine.list.get(hl);
+      if (!on) {
+        if (mine.list.delete(hl)) followsSave();
+        return;
+      }
+      const now = Sweeter.people.followed(u);
+      if (!now.avatar && old) now.avatar = old.avatar;
+      if (old ? JSON.stringify(old) === JSON.stringify(now) : mine.list.size >= Sweeter.people.FOLLOWS_MAX) return;
+      mine.list.set(hl, now);
+      followsSave();
+    }
+    function followsSeen() {
+      const seen = new Set();
+      const add = (u) => {
+        if (!u || !u.following || seen.has(u.handle)) return;
+        seen.add(u.handle);
+        followsSet(u, true);
+      };
+      eachPost((p) => {
+        if (p.unavailable) return;
+        add(p.author);
+        add(p.repostedBy);
+      });
+      for (const s of store.all()) for (const b of s.sorted) if (b.kind === 'person') add(b.person);
+      for (const u of store.people()) add(u);
+    }
+    const followsFree = () => settings.atFollows !== false && !prof && !compose && !macCmp && !rd && !colOp && !passthrough;
+    async function followsRead() {
+      const mine = followsMine();
+      if (!mine || followsBusy || Date.now() < mine.next || Date.now() - lastInput < FOLLOWS_IDLE) return;
+      if (!followsFree() || holds.size || Array.from(cols.values()).some((c) => c.detail)) return;
+      const me = viewer.handle;
+      const from = lastInput;
+      const got = store.gatherFollowing(me);
+      followsBusy = true;
+      holds.add('follows');
+      const known = store.profile(me);
+      store.watch(me, known && known.id);
+      const r = await xpro.readFollowing({ handle: me, max: FOLLOWS_PAGES, got: () => got, still: () => lastInput === from && followsFree() });
+      store.gatherFollowing(null);
+      const pr = store.profile(me);
+      if (!prof || prof.handle.toLowerCase() !== me.toLowerCase()) store.unwatch(me, pr && pr.id);
+      // X Pro's columns are read again once the list has closed.
+      setTimeout(() => {
+        followsBusy = false;
+        holds.delete('follows');
+        if (remap(true)) for (const c of cols.values()) renderColumn(c, false);
+      }, 900);
+      // Nothing on X Pro's page leads to the list yet: look again later.
+      if (r.reason === 'notfound' || settings.atFollows === false) return;
+      // Everyone (X counts a few it doesn't list, such as suspended
+      // accounts): this is the list. Fewer only add to it.
+      followsGot = new Map([...(followsGot || []), ...got.people]);
+      const most = Sweeter.people.FOLLOWS_MAX;
+      const all = r.ok && followsGot.size >= Math.min(most, pr && pr.followingCount != null ? pr.followingCount * 0.9 : Infinity);
+      if (all) mine.list = new Map();
+      for (const u of followsGot.values()) followsSet(u, true);
+      // A long list takes a few goes.
+      const more = r.reason === 'closed' || (r.ok && got.pages >= FOLLOWS_PAGES && ++followsTries < 3);
+      mine.next = Date.now() + FOLLOWS_AGAIN[all ? 'read' : more ? 'closed' : r.ok ? 'short' : 'failed'];
+      if (all) followsGot = null;
+      followsSave();
+      if (native && native.log) native.log('following list: ' + (r.ok ? 'read' : r.reason) + ', ' + got.pages + ' pages' + (all ? ', all' : ''));
+    }
+    const followsInput = (e) => {
+      if (!e || e.isTrusted) lastInput = Date.now();
+    };
+    for (const type of ['pointermove', 'pointerdown', 'wheel']) window.addEventListener(type, followsInput, { capture: true, passive: true });
+    setInterval(() => {
+      if (settings.atFollows === false) return;
+      followsRead();
+    }, 15000);
+    setInterval(() => settings.atFollows !== false && followsSeen(), 60000);
     const atNote = (u) => (u.following ? 'Following' : u.followedBy ? 'Follows you' : '');
 
     function atClose() {
@@ -12686,6 +12797,12 @@
       if (key === 'updateCheck' && native && native.updates) askUpdates('set', { checks: !!val });
       if (key === 'updateInstall' && native && native.updates) askUpdates('set', { installs: !!val });
       if (key === 'composeCards') queueCard();
+      if (key === 'atFollows' && !val) {
+        for (const me of Object.keys(followLists)) delete followLists[me];
+        clearTimeout(followsTimer);
+        save({ follows: '' });
+        atKnown = null;
+      }
       if (key === 'xDrafts') {
         remap(true);
         renderDrafts();
@@ -13364,6 +13481,7 @@
     // Called from a window capture listener registered at document_start,
     // so it runs before any of X Pro’s own keyboard shortcuts.
     function onWindowKey(e) {
+      followsInput(e);
       // Synthetic events (such as the Escape Sweeter sends to close an X Pro
       // menu) pass straight through.
       if (!e.isTrusted) return;
@@ -13549,6 +13667,7 @@
       },
       // Commands from the Mac app’s menus.
       cmd(name) {
+        followsInput();
         // The argument is everything after the first colon (a URL has more).
         const i = String(name).indexOf(':');
         const c = i < 0 ? String(name) : String(name).slice(0, i);

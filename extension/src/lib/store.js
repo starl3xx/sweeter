@@ -178,6 +178,10 @@
     }
 
     // One captured response from the recorder: { op, vars, body }.
+    // The reader's own Following list while Sweeter has X Pro show it (see
+    // gatherFollowing): the people go to whoever asked, not to a column.
+    let gather = null;
+
     function ingest(msg) {
       if (!msg || !msg.op || !msg.body) return null;
       if (msg.op === 'AudioSpaceById') {
@@ -366,6 +370,11 @@
       }
       const src = N.sourceFor(msg.op, msg.vars);
       if (!src) return null;
+      if (gather && msg.op === 'Following' && profileIds.get(String(msg.vars.userId)) === gather.handle) {
+        for (const ins of N.timeline(msg.body)) if (ins.type === 'add') for (const b of ins.blocks) if (b.kind === 'person' && b.person) gather.people.set(b.person.handle.toLowerCase(), b.person);
+        gather.pages++;
+        if (!sources.has(src.key)) return null; // unless the deck has it as a column
+      }
       const isNew = !sources.has(src.key);
       const s = ensure(src);
       s.lastError = null;
@@ -637,6 +646,12 @@
       watch(handle, id) {
         if (id) watched.add(String(id));
         else if (handle) expected.add(String(handle).toLowerCase());
+      },
+      // Collects the people in this person's Following list from now on, as
+      // X Pro loads it: { handle, people, pages }. null stops.
+      gatherFollowing(handle) {
+        gather = handle ? { handle: String(handle).toLowerCase(), people: new Map(), pages: 0 } : null;
+        return gather;
       },
       unwatch(handle, id, keep) {
         if (id) {

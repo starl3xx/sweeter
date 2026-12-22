@@ -43,3 +43,18 @@ test('people: the handles in a post', () => {
   eq(P.handlesIn('hi @Bob and (@amy) @bob mail a@b.co x.com/@no'), ['Bob', 'amy']);
   eq(P.handlesIn(''), []);
 });
+
+test('people: the saved following list comes back as it was, per account', () => {
+  const u = (o) => P.followed(Object.assign({ name: '', avatar: '' }, o));
+  const list = [u({ handle: 'Amy', name: 'Amy “A” Ü', avatar: 'https://pbs.twimg.com/profile_images/1/a_normal.jpg', badge: 'blue', followedBy: true }), u({ handle: 'org_1', avatar: 'https://abs.twimg.com/x.png', badge: 'gold', square: true }), u({ handle: 'bob' })];
+  const text = P.packFollows({ me: { next: 5, list: new Map(list.map((x) => [x.handle.toLowerCase(), x])) }, other: { next: 0, list: new Map() } });
+  const back = P.unpackFollows(text);
+  eq(Array.from(back.me.list.values()), list);
+  eq([back.me.next, back.me.list.has('amy'), back.other.list.size], [5, true, 0]);
+  ok(!text.includes('profile_images'), 'the usual picture address is left out');
+});
+
+test('people: a following list that can’t be read is empty', () => {
+  for (const s of ['', undefined, 'x', '[]', '{"me":1}', '{"me":{"list":2}}']) eq(Object.keys(P.unpackFollows(s)).length, 0, s);
+  eq(P.unpackFollows('{"me":{"list":[["bad handle"],3,["ok"]]}}').me.list.size, 1);
+});

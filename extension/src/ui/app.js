@@ -4854,8 +4854,8 @@
           cur.els.push(el);
           cur.from = Math.min(cur.from, at);
           cur.to = Math.max(cur.to, at + size);
-          const b = el.getBoundingClientRect();
-          cur.size += (down ? b.height : b.width) + gap;
+          // (An icon is whole pixels, and smaller while it is pressed.)
+          cur.size += (down ? size : el.getBoundingClientRect().width) + gap;
         }
         return out.filter((sp) => sp.els.length);
       };
@@ -4937,6 +4937,9 @@
         if (!down) toStop();
         const back = () => dropHold === hold && releaseDrop(false);
         setTimeout(() => {
+          // Let go meanwhile (X Pro's columns changed), and another drag is
+          // on: that one counts.
+          if (dropHold !== hold && (dropHold || colDragCancel)) return;
           // Taken: drawing the new order lets go of them (remap). Should that
           // not come, they don't wait for ever.
           Promise.resolve(moveTo(c, to, true)).then((r) => (r && r.ok ? setTimeout(back, 3000) : back()), back);

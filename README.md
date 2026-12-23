@@ -24,7 +24,7 @@
   </p>
 </div>
 
-<p align="center"><img src="design/sweeter-screenshot.png" alt="Sweeter on a Mac: Bookmarks, a search column, For You, and Home side by side, with link cards, an X Article card, and view counts" width="1000" /></p>
+<p align="center"><img src="design/sweeter-screenshot.png" alt="Sweeter on a Mac: Bookmarks, a search column, For You, and Home side by side, with videos, X Article cards, quoted posts, and view counts" width="1000" /></p>
 
 ---
 

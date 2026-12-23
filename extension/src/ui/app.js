@@ -12643,30 +12643,36 @@
     }
 
     function selectionRanges(sel, rootShadow) {
-      if (!sel) return [];
+      if (!sel) return { ranges: [], resolved: true };
       if (rootShadow && typeof sel.getComposedRanges === 'function') {
         try {
           const list = sel.getComposedRanges({ shadowRoots: [rootShadow] });
-          if (list && list.length) return list;
+          return { ranges: list ? Array.from(list) : [], resolved: true };
         } catch (err) {
           try {
             const list = sel.getComposedRanges(rootShadow);
-            if (list && list.length) return list;
+            return { ranges: list ? Array.from(list) : [], resolved: true };
           } catch (err2) {}
         }
       }
       const out = [];
       for (let i = 0; i < (sel.rangeCount || 0); i++) out.push(sel.getRangeAt(i));
-      return out;
+      return { ranges: out, resolved: !rootShadow };
     }
 
-    function clickOnSelection(e, doc, scope) {
+    function clickOnSelection(e, doc, scope, target) {
       const d = doc || document;
       const rootNode = scope || shadow;
       const isShadow = rootNode === shadow;
-      const sel = isShadow && shadow.getSelection ? shadow.getSelection() : d.getSelection ? d.getSelection() : null;
+      const hasShadowSel = isShadow && typeof shadow.getSelection === 'function';
+      const sel = hasShadowSel ? shadow.getSelection() : d.getSelection ? d.getSelection() : null;
       if (!sel) return false;
-      for (const sr of selectionRanges(sel, isShadow ? shadow : null)) {
+      const { ranges, resolved } = selectionRanges(sel, isShadow && !hasShadowSel ? shadow : null);
+      if (isShadow && !resolved) {
+        return !!(String(sel).trim() && target && target.closest && target.closest('.tx, .fmeta'));
+      }
+      const hasPointer = e.button >= 0 && (e.clientX !== 0 || e.clientY !== 0);
+      for (const sr of ranges) {
         if (!sr || sr.collapsed) continue;
         if (!sr.startContainer || !sr.endContainer || !rootNode.contains(sr.startContainer) || !rootNode.contains(sr.endContainer)) continue;
         try {
@@ -12677,6 +12683,10 @@
             r.setEnd(sr.endContainer, sr.endOffset);
           }
           if (!String(r).trim()) continue;
+          if (!hasPointer) {
+            if (target && typeof r.intersectsNode === 'function' && r.intersectsNode(target)) return true;
+            continue;
+          }
           for (const rect of r.getClientRects()) {
             if (rect.width > 0 && rect.height > 0 && e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4 && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4) {
               return true;
@@ -12699,7 +12709,7 @@
       if (!native || !native.menu) return;
       if (!t || !t.closest) return;
       if (t.closest('textarea, input, select, .prefs, .cmp')) return;
-      if (clickOnSelection(e)) return;
+      if (clickOnSelection(e, document, shadow, t)) return;
       e.preventDefault();
       const m = menuFor(t);
       if (!m) return;
@@ -12891,7 +12901,7 @@
         const t = raw && raw.nodeType === 3 ? raw.parentElement : raw;
         if (!t || !t.closest) return;
         if (t.closest('textarea, input, select')) return;
-        if (clickOnSelection(e, d, root)) return;
+        if (clickOnSelection(e, d, root, t)) return;
         e.preventDefault();
         const m = menuFor(t, cols.get(c.vid) || c);
         if (!m) return;

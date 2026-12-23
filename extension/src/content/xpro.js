@@ -2302,11 +2302,15 @@
     return m ? m[1].toLowerCase() : null;
   }
 
+  // A link X Pro opens a person by. Those in a dialog (its list of tagged
+  // people) only close it (seen 2026-12-23).
+  const opens = (a, h) => hrefHandle(a) === h && allowed(a) && !a.closest('[role="dialog"]');
+
   // Whether X Pro shows this person, or a link to them, anywhere now:
   // without one, openProfile has no way in.
   function linksTo(handle) {
     const h = String(handle).toLowerCase();
-    return !!profileName(h) || Array.from(document.querySelectorAll('a[href]')).some((a) => hrefHandle(a) === h && allowed(a));
+    return !!profileName(h) || Array.from(document.querySelectorAll('a[href]')).some((a) => opens(a, h));
   }
 
   // The person’s name block in an open profile stack, and the stack itself
@@ -2359,7 +2363,7 @@
     const h = String(o.handle).toLowerCase();
     if (profileName(h)) return { ok: true, already: true };
     const pick = (root) => {
-      const links = Array.from(root.querySelectorAll('a[href]')).filter((a) => hrefHandle(a) === h && allowed(a));
+      const links = Array.from(root.querySelectorAll('a[href]')).filter((a) => opens(a, h));
       return links.find((a) => a.closest('[data-testid="Tweet-User-Avatar"]')) || links[0] || null;
     };
     let link = null;

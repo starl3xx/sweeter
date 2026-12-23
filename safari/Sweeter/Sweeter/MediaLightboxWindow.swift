@@ -192,7 +192,9 @@ private final class PersonButton: NSButton {
         // Long names share the row: each gives way, and none disappears.
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         widthAnchor.constraint(lessThanOrEqualToConstant: 200).isActive = true
-        widthAnchor.constraint(greaterThanOrEqualToConstant: min(70, ceil(intrinsicContentSize.width))).isActive = true
+        let least = widthAnchor.constraint(greaterThanOrEqualToConstant: min(56, ceil(intrinsicContentSize.width)))
+        least.priority = .init(999)
+        least.isActive = true
         target = self
         action = #selector(pressed)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
@@ -450,6 +452,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             captionBar.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
             captionBar.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
 
+            peopleRow.widthAnchor.constraint(lessThanOrEqualTo: capStack.widthAnchor),
             capStack.leadingAnchor.constraint(equalTo: captionBar.leadingAnchor, constant: 14),
             capStack.trailingAnchor.constraint(equalTo: captionBar.trailingAnchor, constant: -14),
             capStack.topAnchor.constraint(equalTo: captionBar.topAnchor, constant: 8),

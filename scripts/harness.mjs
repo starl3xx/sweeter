@@ -79,7 +79,6 @@ html += `<script>
     const pre = document.createElement('pre'); pre.id = 'selftest'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
   }
   else if (TAB === 'compose') { const sr = ui.host.shadowRoot; const cell = sr.querySelector('.cell[data-id] [data-act=reply]'); cell.click(); sr.querySelector('#cmp-text').value = 'Tweetbot energy, X Pro engine. “Nice.” 👋'; sr.querySelector('#cmp-text').dispatchEvent(new Event('input')); }
-  else if (TAB && TAB !== 'native' && TAB !== 'small') { const sr = ui.host.shadowRoot; sr.querySelector('[data-cmd=settings]').click(); const t = sr.querySelector('.ptab[data-tab="' + TAB + '"]'); if (t) t.click(); }
 </script></body></html>`;
 fs.mkdirSync(path.join(root, 'build'), { recursive: true });
 fs.writeFileSync(path.join(root, 'build/harness.html'), html);

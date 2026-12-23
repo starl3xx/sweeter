@@ -86,27 +86,6 @@
         late,
         version: (api.runtime && api.runtime.getManifest && api.runtime.getManifest().version) || '',
         native: globalThis.SweeterNative || null,
-        // Token details for a clicked contract address, via the background
-        // script (Safari). The Mac app answers through its own bridge.
-        dex: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
-          ? (address) => Promise.resolve(api.runtime.sendMessage({ type: 'dex', address })).then((r) => (r && r.ok ? r.body : Promise.reject(new Error('lookup failed'))))
-          : null,
-        // What an address is (lib/chain.js), via the background script.
-        chain: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
-          ? (chain, op, addresses) => Promise.resolve(api.runtime.sendMessage({ type: 'chain', chain, op, addresses })).then((r) => (r && r.ok ? r.body : Promise.reject(new Error('lookup failed'))))
-          : null,
-        latestRelease: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
-          ? () => Promise.resolve(api.runtime.sendMessage({ type: 'latestRelease' })).then((r) => (r && r.ok ? r.body : Promise.reject(new Error('no answer'))))
-          : null,
-        dexLogo: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
-          ? (url) => Promise.resolve(api.runtime.sendMessage({ type: 'dexLogo', url })).then((r) => (r && r.ok ? r.body : ''))
-          : null,
-        geckoLogo: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
-          ? (network, address) => Promise.resolve(api.runtime.sendMessage({ type: 'geckoLogo', network, address })).then((r) => (r && r.ok ? r.body : ''))
-          : null,
-        asset: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
-          ? (name) => Promise.resolve(api.runtime.sendMessage({ type: 'asset', name })).then((r) => (r && r.ok ? r.body : null), () => null)
-          : null,
       });
       // The native Mac app drives these from its menus and global hotkeys.
       Sweeter.native = { compose: ui.compose, toggle: ui.toggle, cmd: ui.cmd, closeTop: ui.closeTop, prefs: ui.prefs, composeClosed: ui.composeClosed, cw: ui.cw, occluded: ui.occluded };

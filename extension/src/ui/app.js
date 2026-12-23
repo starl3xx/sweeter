@@ -376,22 +376,13 @@
       ['cabin', 'Cabin', 'lodge house getaway'],
     ]],
   ];
-  const TABS = [
-    ['general', 'General', 'gear'],
-    ['media', 'Media', 'photo'],
-    ['filters', 'Filters & Mutes', 'filter'],
-    ['layouts', 'Layouts', 'decks'],
-    ['keys', 'Keyboard', 'keyboard'],
-    ['extras', 'Extras', 'sparkle'],
-  ];
-  // Settings rows for General, Media and Extras: the Settings sheet draws
-  // them (app.js prefRows), and the Mac app’s Settings window draws the
-  // same list natively. k: select, check, range, swatches, sep (a divider)
-  // or head (a titled group). lbl: the row’s label names a checkbox. app:
-  // the Mac app only. tiles: a select whose choices are drawings (art.js),
-  // as [value, short name, whole name]; size: a range with a drawing of what
-  // it does. `whole` rows are for the whole app, not one account:
-  // with two accounts, the first one's Settings has them (Accounts.swift).
+  // Settings rows for General, Media and Extras: the Mac app’s native Settings
+  // window (SettingsWindow.swift) draws this list via prefsSnapshot(). k:
+  // select, check, range, swatches, sep (a divider) or head (a titled group).
+  // lbl: the row’s label names a checkbox. tiles: a select whose choices are
+  // drawings (art.js), as [value, short name, whole name]; size: a range with
+  // a drawing of what it does. `whole` rows are for the whole app, not one
+  // account: with two accounts, the first one's Settings has them (Accounts.swift).
   const PREF_ROWS = {
     general: [
       { k: 'tiles', key: 'theme', label: 'Theme', opts: [['classic', 'Classic']].concat(Object.entries(Sweeter.PALETTES || {}).map(([id, p]) => [id, p.name])) },
@@ -635,12 +626,6 @@
       '<div class="nocols-b"><button type="button" class="done" data-cmd="add-open">Add Column…</button><button type="button" data-cmd="xpro-setup">Set Up in X Pro</button></div></div></div></div>' +
       '<div class="boot" role="status"><div class="boot-in">' + (Sweeter.LOADER ? '<div class="boot-bird" aria-hidden="true"><i style="background-image:url(' + Sweeter.LOADER + ')"></i></div>' : '<img class="boot-mark" src="' + (Sweeter.MARK || '') + '" alt="">') +
       '<div class="boot-t">Sweeter</div><div class="boot-bar" aria-hidden="true"><i></i></div><div class="boot-s">Loading your columns</div></div></div>' +
-      '<div class="prefs-back" hidden><div class="prefs" role="dialog" aria-modal="true" aria-label="Sweeter Settings">' +
-      '<div class="ptitle">Sweeter Settings<button class="x" type="button" data-cmd="close" aria-label="Close Settings">×</button></div>' +
-      '<div class="ptabs" role="tablist">' + TABS.map(([id, label, ic]) => '<button class="ptab" type="button" role="tab" data-tab="' + id + '">' + icon(ic) + label + '</button>').join('') + '</div>' +
-      '<div class="pbody"></div>' +
-      '<div class="pfoot"><span>Sweeter' + (version ? ' ' + h(version) : '') + ' reads what X Pro loads and acts only through X Pro’s own buttons. <button class="lnk" type="button" data-cmd="report">Report a problem</button></span><button class="done" type="button" data-cmd="close">Close</button></div>' +
-      '</div></div>' +
       '<div class="prof-back" hidden><div class="prof" role="dialog" aria-modal="true" aria-label="Profile">' +
       '<button class="x pf-close" type="button" data-cmd="prof-close" aria-label="Close profile (Esc)" title="Close (Esc)">' + icon('x') + '</button>' +
       '<div class="pf-scroll" tabindex="-1"><div class="pf-head"></div><div class="pf-tabs" role="tablist" aria-label="Profile sections"></div><div class="pf-list"></div><div class="pf-foot"></div></div>' +
@@ -745,7 +730,6 @@
       '<div class="ip-head"><span class="ip-prev"></span><input class="ip-q" type="search" placeholder="Search icons" aria-label="Search icons" autocomplete="off" spellcheck="false"></div>' +
       '<div class="ip-colors" role="radiogroup" aria-label="Color"></div><div class="ip-body" role="radiogroup" aria-label="Icon"></div>' +
       '<div class="ip-foot"><button type="button" data-cmd="ip-reset">Use Defaults</button><span class="grow"></span><button type="button" data-cmd="ip-cancel">Cancel</button><button type="button" class="done" data-cmd="ip-done">Done</button></div></div></div>' +
-      '<div class="up-back" hidden><div class="ask nt up" role="alertdialog" aria-modal="true" aria-labelledby="up-t" aria-describedby="up-b"><div class="nt-head"><span class="nt-ic"></span><div class="ask-t" id="up-t"></div></div><p class="nt-b" id="up-b"></p><p class="up-notes"></p><p class="up-how">Download it, unzip it, and drag Sweeter to Applications, replacing this one.</p><div class="ask-b"><button type="button" data-cmd="up-skip">Not Now</button><button type="button" data-cmd="up-notes">Release Notes</button><button type="button" class="done" data-cmd="up-get">Download</button></div></div></div>' +
       '<div class="nt-back" hidden><div class="ask nt" role="alertdialog" aria-modal="true" aria-labelledby="nt-t" aria-describedby="nt-b"><div class="nt-head"><span class="nt-ic"></span><div class="ask-t" id="nt-t">Turn on notifications for Sweeter</div></div><p class="nt-b" id="nt-b"></p><div class="ask-b"><button type="button" data-cmd="nt-no">Not Now</button><button type="button" class="done" data-cmd="nt-go">Open Notification Settings</button></div></div></div>' +
       '<div class="wc-back" hidden><div class="wc" role="dialog" aria-modal="true" aria-labelledby="wc-t">' +
       '<button class="x wc-x" type="button" data-cmd="wc-close" aria-label="Close (Esc)">' + icon('x') + '</button>' +
@@ -774,8 +758,6 @@
     const tabsEl = shadow.querySelector('.tabs');
     const meEl = shadow.querySelector('.me');
     const deckEl = shadow.querySelector('.deck');
-    const prefsEl = shadow.querySelector('.prefs-back');
-    const pbody = shadow.querySelector('.pbody');
     const pop = shadow.querySelector('.pop');
     const profBack = shadow.querySelector('.prof-back');
     const profBox = shadow.querySelector('.prof');
@@ -852,7 +834,6 @@
     const ovBack = shadow.querySelector('.ov-back');
     const ipBack = shadow.querySelector('.ip-back');
     const ntBack = shadow.querySelector('.nt-back');
-    const upBack = shadow.querySelector('.up-back');
     const wcBack = shadow.querySelector('.wc-back');
     const tipEl = shadow.querySelector('.tip:not(.star)');
     const starEl = shadow.querySelector('.tip.star');
@@ -6261,24 +6242,14 @@
       app.focus({ preventScroll: true });
     }
     // ---------- updates ----------
-    // The Mac app updates itself, through Sparkle (Updater.swift): it checks,
-    // shows its own windows and keeps the two settings; here are only the
-    // settings' boxes and the sidebar's button. An extension can't replace
-    // its app: in Safari, Sweeter looks for a newer release on GitHub (once
-    // a day, or when asked) and offers the download.
+    // Sparkle (Updater.swift) checks, installs and persists update preferences;
+    // here are only the synced state and the sidebar's update badge.
     const isNewer = (a, b) => {
       const pa = String(a).replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
       const pb = String(b).replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
       for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
       return false;
     };
-    let upRel = null;
-    // The notes up to their first ### heading, without Markdown. Long notes
-    // scroll in their box (a fixed cut once split a line in half); release
-    // notes lead with a short summary, so the window shows that.
-    const releaseNotes = (rel) => String(rel.notes || '').split('\n### ')[0].replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
-    // The Mac app's answer: { checks, installs, latest }; no `latest` before
-    // this launch's first check.
     function showUpdates(u) {
       if (!u) return;
       const was = [settings.updateCheck, settings.updateInstall, settings.updateLatest || ''].join();
@@ -6292,60 +6263,11 @@
       persist();
       paintUpdate();
     }
-    const askUpdates = (what, o) => Promise.resolve(native.updates(what, o)).then(showUpdates, () => {});
-    async function checkUpdates(manual) {
+    const askUpdates = (what, o) => (native && native.updates ? Promise.resolve(native.updates(what, o)).then(showUpdates, () => {}) : Promise.resolve());
+    function checkUpdates(manual) {
       if (native && native.updates) return void askUpdates(manual ? 'check' : '');
-      const get = opts.latestRelease;
-      if (!get) return manual && toast('Updates can’t be checked from here.', 'info');
-      let rel = null;
-      try {
-        rel = await get();
-        if (typeof rel === 'string') rel = JSON.parse(rel);
-      } catch (e) {}
-      if (!manual) {
-        settings.updateCheckedAt = Date.now();
-        persist();
-      }
-      if (!rel || !rel.tag) return manual && toast('Sweeter couldn’t reach GitHub to check for updates.', 'warn');
-      const latest = rel.tag.replace(/^v/, '');
-      // The sidebar button keeps a newer version in view after Not Now.
-      const newer = !!version && isNewer(latest, version);
-      if ((settings.updateLatest || '') !== (newer ? latest : '')) {
-        if (newer) settings.updateLatest = latest;
-        else delete settings.updateLatest;
-        persist();
-        paintUpdate();
-      }
-      if (!newer) return manual && toast('Sweeter ' + (version || latest) + ' is the latest version.');
-      // An automatic check offers each version once (Not Now).
-      if (!manual && settings.updateSkip === latest) return;
-      upRel = Object.assign({}, rel, { latest });
-      upBack.querySelector('.nt-ic').innerHTML = icon('open');
-      upBack.querySelector('.ask-t').textContent = 'Sweeter ' + latest + ' is available';
-      upBack.querySelector('.nt-b').textContent = 'You have ' + version + '.';
-      const notes = releaseNotes(rel);
-      const notesEl = upBack.querySelector('.up-notes');
-      notesEl.textContent = notes;
-      notesEl.scrollTop = 0;
-      closePop();
-      upBack.hidden = false;
-      fadeNotes();
-      upBack.querySelector('[data-cmd="up-get"]').focus({ preventScroll: true });
+      if (manual) toast('Updates can’t be checked from here.', 'info');
     }
-    // A fade at the bottom while more notes are below (macOS hides the
-    // scroll bar until the notes move).
-    function fadeNotes() {
-      const n = upBack.querySelector('.up-notes');
-      n.classList.toggle('up-fade', n.scrollTop + n.clientHeight < n.scrollHeight - 2);
-    }
-    upBack.querySelector('.up-notes').addEventListener('scroll', fadeNotes, { passive: true });
-    function closeUpdate() {
-      upBack.hidden = true;
-      app.focus({ preventScroll: true });
-    }
-    // The sidebar’s update button: shown while a newer release is known
-    // (from the last check, so it needs no request at launch), until this
-    // copy is that version or newer. A click opens the update window.
     function paintUpdate() {
       const b = shadow.querySelector('.round.upd');
       const v = settings.updateLatest;
@@ -6356,11 +6278,7 @@
     }
     paintUpdate();
     function autoCheckUpdates() {
-      if (native && native.updates) return void checkUpdates(false);
-      if (settings.updateCheck === false || Date.now() - (settings.updateCheckedAt || 0) < 864e5) return;
-      // One sheet at a time: the welcome goes first.
-      if (!wcBack.hidden) return void setTimeout(autoCheckUpdates, 20000);
-      checkUpdates(false);
+      if (native && native.updates) checkUpdates(false);
     }
 
     // ---------- welcome and tips ----------
@@ -6390,7 +6308,6 @@
       closePop();
       closeTip();
       closePalette();
-      if (!prefsEl.hidden) closePrefs();
       greeted = true;
       wcPaused = false;
       wcAt = 0;
@@ -6476,7 +6393,7 @@
     // opened by hand counts as this launch’s greeting.
     let greeted = false;
     let greetTimer = 0;
-    const sheetOpen = () => !wcBack.hidden || !prefsEl.hidden || cmpHere() || !profBack.hidden || !rdBack.hidden || !addBack.hidden || !askBack.hidden || !ovBack.hidden || !ipBack.hidden || !ntBack.hidden || !upBack.hidden || !!(palette && palette.isOpen()) || !!lb || passthrough;
+    const sheetOpen = () => !wcBack.hidden || cmpHere() || !profBack.hidden || !rdBack.hidden || !addBack.hidden || !askBack.hidden || !ovBack.hidden || !ipBack.hidden || !ntBack.hidden || !!(palette && palette.isOpen()) || !!lb || passthrough;
     function greet() {
       clearTimeout(greetTimer);
       if (greeted || booting || !settings.visible) return;
@@ -11331,9 +11248,6 @@
         case 'settings':
           openPrefs();
           break;
-        case 'close':
-          closePrefs();
-          break;
         case 'compose':
           openCompose('new');
           break;
@@ -11379,17 +11293,6 @@
           settings.searchRecent = [];
           persist();
           redrawSearchStep();
-          break;
-        case 'key-change':
-          keyRecording = el.dataset.def;
-          redrawPrefs('keys');
-          break;
-        case 'key-reset':
-          keyRecording = null;
-          settings.keyMap = {};
-          persist();
-          redrawPrefs('keys');
-          toast('Every key is back to its own', 'keyboard');
           break;
         case 'shield-toggle':
           if (!c || !c.detail) break;
@@ -11606,9 +11509,6 @@
           if (cc) cc.el.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
           break;
         }
-        case 'mute-add':
-          addMutes();
-          break;
         case 'reload':
           location.reload();
           break;
@@ -11624,13 +11524,6 @@
         }
         case 'banner-close':
           el.closest('.banner').remove();
-          break;
-        case 'mute-del':
-          deleteMute(el.dataset.id);
-          break;
-        case 'mute-show':
-          closePrefs();
-          peekMute(el.dataset.id);
           break;
         case 'peek-end':
           endPeek();
@@ -11651,29 +11544,6 @@
         case 'flt-prefs':
           closePop();
           openPrefsTab('filters');
-          break;
-        case 'flt-new':
-          editing = { id: null, name: '', include: '', exclude: '', match: 'all', rules: [] };
-          redrawPrefs('filters');
-          pbody.querySelector('#fe-name').focus();
-          break;
-        case 'flt-edit': {
-          const f = custom.find((x) => x.id === el.dataset.id);
-          if (!f) break;
-          editing = JSON.parse(JSON.stringify(f));
-          redrawPrefs('filters');
-          pbody.querySelector('#fe-name').focus();
-          break;
-        }
-        case 'flt-cancel':
-          editing = null;
-          redrawPrefs('filters');
-          break;
-        case 'flt-save':
-          saveFilter();
-          break;
-        case 'flt-del':
-          deleteFilter(el.dataset.id);
           break;
         case 'find-close':
           closeFind(c);
@@ -11836,26 +11706,9 @@
           if (tipNow && tipNow.act) tipAction(tipNow.act[1]);
           break;
         case 'tip-show':
-          closePrefs();
           showTip(false);
           break;
         case 'update-show':
-          checkUpdates(true);
-          break;
-        case 'up-skip':
-          if (upRel) {
-            settings.updateSkip = upRel.latest;
-            persist();
-          }
-          closeUpdate();
-          break;
-        case 'up-notes':
-          if (upRel) openUrl(upRel.page || 'https://github.com/starl3xx/sweeter/releases/latest');
-          break;
-        case 'up-get':
-          closeUpdate();
-          if (upRel) openUrl(upRel.zip || upRel.page);
-          break;
         case 'check-updates':
           checkUpdates(true);
           break;
@@ -11938,14 +11791,6 @@
         case 'prof-web':
           if (prof) openUrl('https://x.com/' + prof.handle);
           break;
-        case 'accent': {
-          setOne('accent', el.dataset.v);
-          for (const b of pbody.querySelectorAll('.sw')) b.setAttribute('aria-checked', String(b.dataset.v === el.dataset.v));
-          const nm = pbody.querySelector('.swname');
-          const a = ACCENTS.find((x) => x[0] === el.dataset.v);
-          if (nm && a) nm.textContent = a[1];
-          break;
-        }
         default:
           break;
       }
@@ -11982,10 +11827,6 @@
         } else if (!t.closest('.lb-top') && !t.closest('video') && !t.closest('a')) closeLightbox();
         return;
       }
-      if (t.closest('.prefs-back') && !t.closest('.prefs')) {
-        closePrefs();
-        return;
-      }
       if (t.closest('.add-back')) {
         if (!t.closest('.addsheet')) closeAddSheet();
         return;
@@ -12000,10 +11841,6 @@
       }
       if (t.closest('.nt-back')) {
         if (!t.closest('.nt')) closeNotify();
-        return;
-      }
-      if (t.closest('.up-back')) {
-        if (!t.closest('.up')) closeUpdate();
         return;
       }
       if (t.closest('.ip-back')) {
@@ -12026,14 +11863,6 @@
         return;
       }
       if (t.closest('.wc-back') || t.closest('.tip')) return;
-      const tab = t.closest('.ptab');
-      if (tab) {
-        slideTo(e, tab.parentNode, '.ptab[aria-selected="true"]', () => {
-          prefsTab = tab.dataset.tab;
-          renderPrefs();
-        });
-        return;
-      }
       if (t.closest('.cmp-back') && !t.closest('.cmp') && !t.closest('.emo') && !t.closest('.gifp')) {
         // The first click outside closes a picker, the next the window.
         if (!gifEl.hidden) closeGifs(true);
@@ -12042,7 +11871,7 @@
         else askClose();
         return;
       }
-      if (t.closest('.prefs') || t.closest('.pop') || t.closest('.cmp') || t.closest('.emo') || t.closest('.gifp') || t.closest('.find')) return;
+      if (t.closest('.pop') || t.closest('.cmp') || t.closest('.emo') || t.closest('.gifp') || t.closest('.find')) return;
       // The click that ends a column drag is not a click.
       if (Date.now() - colDragEnd < 400 && t.closest('.col > .ch')) return;
       // A collapsed column opens again on a click anywhere on it.
@@ -13046,13 +12875,11 @@
       const rest = (settings.layouts || []).filter((l) => l.name !== name);
       settings.layouts = rest.concat([{ name, at: Date.now(), data: layoutData() }]);
       persist();
-      if (!prefsEl.hidden) renderPrefs();
       toast('Layout “' + name + '” saved');
     }
     function deleteLayout(name) {
       settings.layouts = (settings.layouts || []).filter((l) => l.name !== name);
       persist();
-      if (!prefsEl.hidden) renderPrefs();
     }
     function restoreLayout(name) {
       const l = (settings.layouts || []).find((x) => x.name === name);
@@ -13102,73 +12929,18 @@
       input.click();
     }
 
-    // ---------- Settings window ----------
-
-    let prefsTab = 'general';
-    // The custom filter being edited in Settings, or null.
-    let editing = null;
-
-    function select(key, options) {
-      return '<select data-set="' + key + '" id="set-' + key + '">' + options.map(([v, label]) => '<option value="' + h(v) + '"' + (String(settings[key]) === String(v) ? ' selected' : '') + '>' + h(label) + '</option>').join('') + '</select>';
-    }
-    function check(key, label) {
-      return '<label><input type="checkbox" id="set-' + key + '" data-set="' + key + '"' + (settings[key] ? ' checked' : '') + '>' + h(label) + '</label>';
-    }
-    // A select drawn as cards (art.js), the chosen one's whole name under them.
+    // ---------- Settings (native SettingsWindow.swift) ----------
     const optName = (o) => (o ? o[2] || o[1] : '');
-    function tiles(key, options) {
-      const cur = options.find((o) => o[0] === settings[key]) || options[0];
-      return '<div class="tiles' + (Sweeter.ART_COLOR.has(key) ? ' color' : '') + '" role="radiogroup" aria-labelledby="lbl-' + key + '">' +
-        options.map((o) => '<label class="tile" title="' + h(optName(o)) + '"><input type="radio" name="set-' + key + '" data-set="' + key + '" value="' + h(o[0]) + '" aria-label="' + h(optName(o)) + '"' + (o === cur ? ' checked' : '') + '><span class="tart" aria-hidden="true">' + Sweeter.art(key, o[0]) + '</span><span class="tname" aria-hidden="true">' + h(o[1]) + '</span></label>').join('') +
-        '</div>' + (options.some((o) => o[2]) ? '<div class="tfull" data-for="' + key + '">' + h(cur[2] || '') + '</div>' : '');
-    }
-    // A range between a small and a large picture, with a drawing of a
-    // column at that size.
-    const sizeName = (v, unit) => (v >= 100 ? 'Full size' : v + unit);
-    // The rows it changes: Settings' own, or one a column has for itself.
     const sizedMode = () => [settings.media, ...Object.values(settings.colMedia || {})].find((m) => m === 'full' || m === 'cropped') || '';
-    function sizer(r) {
-      const v = settings[r.key];
-      return '<div class="sizer"><div class="szart" aria-hidden="true">' + Sweeter.sizeArt(v / 100, sizedMode()) + '</div>' +
-        '<div class="szbar"><span class="szs" aria-hidden="true">' + icon('photo') + '</span><input type="range" id="set-' + r.key + '" data-set="' + r.key + '" min="' + r.min + '" max="' + r.max + '" step="' + r.step + '" value="' + v + '" aria-valuetext="' + sizeName(v, r.unit) + '"><span class="szl" aria-hidden="true">' + icon('photo') + '</span><span class="val" data-unit="' + r.unit + '">' + sizeName(v, r.unit) + '</span></div></div>';
-    }
-    // Rows that mean nothing with the other settings as they are.
     const rowIdle = (r) => r.k === 'size' && !sizedMode();
-    // After a change in the sheet: what depends on it.
-    function paintRows(key) {
-      const row = prefRowList().find((x) => x.key === key);
-      const full = row && row.k === 'tiles' && pbody.querySelector('.tfull[data-for="' + key + '"]');
-      if (full) full.textContent = (row.opts.find((o) => o[0] === settings[key]) || [])[2] || '';
-      for (const r of prefRowList()) {
-        if (r.k !== 'size') continue;
-        for (const el of pbody.querySelectorAll('[data-row="' + r.key + '"]')) el.hidden = rowIdle(r);
-        const art = pbody.querySelector('.szart');
-        if (art && !rowIdle(r)) art.innerHTML = Sweeter.sizeArt(settings[r.key] / 100, sizedMode());
-      }
-    }
-    function range(key, min, max, step, unit) {
-      return '<input type="range" id="set-' + key + '" data-set="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + settings[key] + '"><span class="val" data-unit="' + unit + '">' + settings[key] + ' ' + unit + '</span>';
-    }
-    // With `forKey`, the left text is the control’s <label>.
-    function row(label, control, note, forKey, r) {
-      const at = r && r.k === 'tiles' ? ' art" id="lbl-' + r.key + '"' : r && r.k === 'size' ? ' art" data-row="' + r.key + '"' + (rowIdle(r) ? ' hidden' : '') : '"';
-      const l = forKey ? '<label class="pl' + at + ' for="set-' + forKey + '">' + h(label) + '</label>' : '<div class="pl' + at + '>' + h(label) + '</div>';
-      return l + '<div class="pc' + (r && r.k === 'size' ? at : '"') + '>' + control + (note ? '<div class="note">' + h(note) + '</div>' : '') + '</div>';
-    }
+    const rowHere = (r) => !(r.whole && native && native.second);
+
     function expiry(r) {
       if (!r.expires) return 'Forever';
       const d = Math.max(0, r.expires - Date.now());
       if (d < 3600e3) return Math.ceil(d / 60e3) + 'm left';
       if (d < 86400e3) return Math.ceil(d / 3600e3) + 'h left';
       return Math.ceil(d / 86400e3) + 'd left';
-    }
-
-    // Accent colors as round swatches, like macOS’s own Appearance settings.
-    function swatches() {
-      const cur = ACCENTS.find((a) => a[0] === settings.accent) || ACCENTS[0];
-      return '<div class="swatches" role="radiogroup" aria-label="Accent color">' +
-        ACCENTS.map(([id, name, light]) => '<button type="button" role="radio" class="sw' + (id === 'system' ? ' sys' : '') + '" aria-checked="' + (id === cur[0]) + '" data-cmd="accent" data-v="' + id + '" title="' + h(name) + '" aria-label="' + h(name) + '" style="--sw:' + h(light) + '"></button>').join('') +
-        '<span class="swname">' + h(cur[1]) + '</span></div>';
     }
 
     function describe(f) {
@@ -13185,27 +12957,6 @@
       return parts.join(' · ') || 'Every post';
     }
 
-    function filterEditor(e) {
-      const rule = (k) => {
-        const r = e.rules.find((x) => x.k === k);
-        return r ? (r.not ? 'no' : 'yes') : '';
-      };
-      const opt = (v, label, cur) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + label + '</option>';
-      return '<div class="fedit" role="group" aria-label="' + (e.id ? 'Edit filter' : 'New filter') + '"><div class="pgrid">' +
-        '<label class="pl" for="fe-name">Name:</label><div class="pc"><input type="text" id="fe-name" value="' + h(e.name) + '" placeholder="Links from mutuals" autocomplete="off"></div>' +
-        '<label class="pl" for="fe-inc">Only posts with:</label><div class="pc"><input type="text" id="fe-inc" value="' + h(e.include) + '" placeholder="macstories.net OR sixcolors.com" autocomplete="off" spellcheck="false"><div class="note">Words, names, or link domains. Separate choices with OR or commas. Empty means any post.</div></div>' +
-        '<label class="pl" for="fe-exc">Hide posts with:</label><div class="pc"><input type="text" id="fe-exc" value="' + h(e.exclude) + '" placeholder="tiktok" autocomplete="off" spellcheck="false"></div>' +
-        '<div class="pl">Rules:</div><div class="pc"><div class="frules">' +
-        XF.CRITERIA.map(([k, label]) => '<label class="frl"><span>' + h(label) + '</span><select data-rule="' + k + '">' + opt('', 'Doesn’t matter', rule(k)) + opt('yes', 'Yes', rule(k)) + opt('no', 'No', rule(k)) + '</select></label>').join('') +
-        '</div></div>' +
-        '<label class="pl" for="fe-match">Match:</label><div class="pc"><select id="fe-match">' + opt('all', 'All rules', e.match) + opt('any', 'Any rule', e.match) + '</select></div>' +
-        '<div class="pl">At least:</div><div class="pc"><div class="fmins">' +
-        XF.MINS.map(([k, word]) => '<label class="frl"><span>' + h(word[0].toUpperCase() + word.slice(1)) + '</span><input type="number" min="0" step="1" inputmode="numeric" data-min="' + k + '" value="' + h(String((e.min && e.min[k]) || '')) + '" placeholder="0"></label>').join('') +
-        '</div><div class="note">X’s counts, as the post last loaded. Empty or 0 means any.</div></div>' +
-        '<label class="pl" for="fe-langs">Languages:</label><div class="pc"><input type="text" id="fe-langs" value="' + h(e.langs || '') + '" placeholder="en, ja" autocomplete="off" spellcheck="false"><div class="note">X’s language codes, separated by commas. Posts with no words, like a photo alone, still show.</div></div>' +
-        '</div><div class="fbtns"><button type="button" data-cmd="flt-cancel">Cancel</button><button class="done" type="button" data-cmd="flt-save">Save filter</button></div></div>';
-    }
-
     function filtersHint() {
       const quick = XF.QUICK.map((f, i) => h(f.name) + ' <kbd>⌥' + (i + 1) + '</kbd>').join(', ');
       return 'A filter shows only some of a column’s loaded posts. Click the funnel in a column header, or press <kbd>⌥1</kbd> to <kbd>⌥9</kbd> for the selected column; <kbd>⌥0</kbd> turns them all off. With several on, a post must match all of them. Built in: ' + quick + '. Your own can also ask for at least so many likes, reposts, or replies, or for some languages.';
@@ -13213,52 +12964,7 @@
     const MUTES_HINT = 'Keywords, <kbd>/regex/</kbd>, <kbd>@user</kbd>, <kbd>#hashtag</kbd>, or <kbd>via:Client</kbd>. Separate several with commas. Mutes hide posts in Home, lists, and searches, and fold replies in conversations (Settings ▸ General ▸ Reply spam). Words and regexes also check image descriptions, poll choices, link card titles, Article titles, and the post a post quotes; @user and #hashtag check the quoted post too.';
     const MUTE_NOTES_NOTE = 'A like, repost, or follow from a muted account, or on a muted post, is hidden. Tweetbot left notifications alone.';
     const LAYOUTS_HINT = 'A layout is Sweeter’s own arrangement: views, merged columns, groups, widths, filters, titles, icons, colors, media and the column layout. X Pro’s decks and columns stay as they are, so a layout fits the decks it was made with.';
-    function filtersPart() {
-      const n0 = XF.QUICK.length;
-      return '<h3 class="psec">Filters</h3><div class="hint">' + filtersHint() + '</div>' +
-        '<div class="mutes flist">' +
-        (custom.length
-          ? custom.map((f, i) => '<div class="mr"><span class="mk">' + h(f.name) + (n0 + i < 9 ? ' <kbd>⌥' + (n0 + i + 1) + '</kbd>' : '') + '</span><span class="me2">' + h(describe(f)) + '</span><button class="lnk" type="button" data-cmd="flt-edit" data-id="' + h(f.id) + '">Edit</button><button class="x" type="button" data-cmd="flt-del" data-id="' + h(f.id) + '" title="Delete" aria-label="Delete ' + h(f.name) + '">×</button></div>').join('')
-          : '<div class="mr"><span class="me2">No custom filters yet.</span></div>') +
-        '</div>' +
-        (editing ? filterEditor(editing) : '<div class="fnew"><button type="button" data-cmd="flt-new">New filter…</button></div>');
-    }
-    const rowHere = (r) => (!r.app || !!native) && !(r.whole && native && native.second);
-    // Draws a list of PREF_ROWS as the sheet’s label and control grid; a
-    // "head" row starts a new titled group.
-    function prefRows(rows) {
-      let out = '';
-      let open = false;
-      for (const r of rows) {
-        if (!rowHere(r)) continue;
-        // Only the Mac app's own Settings window can list the browsers.
-        if (r.k === 'browser') continue;
-        if (r.k === 'head') {
-          out += (open ? '</div>' : '') + '<h3 class="psec">' + h(r.label) + '</h3>';
-          open = false;
-          continue;
-        }
-        if (!open) out += '<div class="pgrid">';
-        open = true;
-        if (r.k === 'sep') {
-          out += '<div class="sep"></div>';
-          continue;
-        }
-        const control =
-          r.k === 'select' ? select(r.key, r.opts)
-          : r.k === 'range' ? range(r.key, r.min, r.max, r.step, r.unit)
-          : r.k === 'swatches' ? swatches()
-          : r.k === 'tiles' ? tiles(r.key, r.opts)
-          : r.k === 'size' ? sizer(r)
-          : check(r.key, r.text) + (r.btn ? ' <button class="lnk" type="button" data-cmd="' + r.btn[1] + '">' + h(r.btn[0]) + '</button>' : '');
-        out += row(r.label ? r.label + ':' : '', control, r.note || null, r.k === 'select' || r.k === 'range' || r.k === 'size' || r.lbl ? r.key : undefined, r);
-      }
-      return out + (open ? '</div>' : '');
-    }
 
-    // Mutes share a tab with Filters (before 0.19 they had their own).
-    // How many loaded posts each mute hides now, in the columns mutes
-    // apply to (every column of posts): what Settings ▸ Mutes says.
     function muteHits() {
       const out = new Map();
       if (!rules.length) return out;
@@ -13276,93 +12982,12 @@
       }
       return out;
     }
-    const hidesNote = (hits, r) => {
-      const n = hits.get(r.id) || 0;
-      return n ? ' · hides ' + n + (n === 1 ? ' post' : ' posts') : '';
-    };
-    const mutesPane = (hits = muteHits()) =>
-      '<div class="hint">' + MUTES_HINT + '</div>' +
-      '<div class="pgrid">' + row('Notifications:', check('muteNotes', 'Mutes hide notifications too'), MUTE_NOTES_NOTE) + '</div>' +
-      '<div class="mute-add"><input type="text" id="mute-in" placeholder="airdrop, /^gm\\b/i, @someone" autocomplete="off" spellcheck="false" aria-label="Words, patterns or accounts to mute">' +
-      '<select id="mute-dur" aria-label="How long to mute">' + Object.keys(DURATION_LABEL).map((k) => '<option value="' + k + '"' + (k === 'forever' ? ' selected' : '') + '>' + DURATION_LABEL[k] + '</option>').join('') + '</select>' +
-      '<button type="button" data-cmd="mute-add">Mute</button></div>' +
-      '<div class="mutes">' +
-      (rules.length
-        ? rules.map((r) => '<div class="mr"><span class="mk">' + h(Sweeter.mutes.label(r)) + '</span><span class="me2">' + h(expiry(r) + hidesNote(hits, r)) + '</span>' + (hits.get(r.id) ? '<button class="lnk" type="button" data-cmd="mute-show" data-id="' + h(r.id) + '" title="Show what this mute hides, for a moment">Show</button>' : '') + '<button class="x" type="button" data-cmd="mute-del" data-id="' + h(r.id) + '" title="Remove" aria-label="Remove">×</button></div>').join('')
-        : '<div class="mr"><span class="me2">No mute filters yet.</span></div>') +
-      '</div>';
-
-    const PANES = {
-      general: () => prefRows(PREF_ROWS.general),
-      media: () => prefRows(PREF_ROWS.media),
-      filters: () => '<div class="pf-filters">' + filtersPart() + '</div><h3 class="psec" id="psec-mutes">Mutes</h3><div class="pf-mutes">' + mutesPane() + '</div>',
-      layouts: () => {
-        const ls = settings.layouts || [];
-        return '<div class="hint">' + LAYOUTS_HINT + '</div>' +
-          '<div class="mutes flist">' +
-          (ls.length
-            ? ls.map((l) => '<div class="mr"><span class="mk">' + h(l.name) + '</span><span class="me2">' + h(new Date(l.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })) + '</span><button class="lnk" type="button" data-cmd="lay-restore" data-v="' + h(l.name) + '">Restore</button><button class="x" type="button" data-cmd="lay-del" data-v="' + h(l.name) + '" title="Delete" aria-label="Delete ' + h(l.name) + '">×</button></div>').join('')
-            : '<div class="mr"><span class="me2">No saved layouts yet.</span></div>') +
-          '</div>' +
-          '<div class="fnew"><button type="button" data-cmd="lay-save">Save Current Layout…</button> <button type="button" data-cmd="lay-export">Export…</button> <button type="button" data-cmd="lay-import">Import…</button></div>';
-      },
-      keys: () => {
-        const k = keyListShown();
-        const moved = Object.keys(keyMap()).length > 0;
-        return '<div class="hint">Change moves a single key to one you choose. The chord keys (c, g, d), the digits, f, [ ], and the size keys (− + =) stay put.</div>' +
-          '<div class="keys">' + k.map(([keys, d, def]) => {
-            const caps = keyRecording && keyRecording === def ? '<em class="krec">Press a key… (Esc cancels)</em>' : keys.split(/\s{2}/).map((g) => g.split(' ').map((x) => '<kbd>' + h(x) + '</kbd>').join(' ')).join(' ');
-            const change = def ? ' <button class="lnk kchg" type="button" data-cmd="key-change" data-def="' + h(def) + '">Change</button>' : '';
-            return '<span class="k">' + caps + '</span><span class="d">' + h(d) + change + '</span>';
-          }).join('') + '</div>' +
-          (moved ? '<div class="fnew"><button type="button" data-cmd="key-reset">Reset All Keys</button></div>' : '');
-      },
-      // Optional things, some of them experimental. More will join later.
-      extras: () => prefRows(PREF_ROWS.extras),
-    };
-
-    // Filters and Mutes share a tab: a change to one redraws only its own
-    // half, so a draft in the other (a filter being edited, a mute being
-    // typed) survives.
-    function redrawPrefs(part) {
-      if (prefsEl.hidden) return;
-      const el = prefsTab === 'filters' && pbody.querySelector(part === 'mutes' ? '.pf-mutes' : '.pf-filters');
-      if (el) el.innerHTML = part === 'mutes' ? mutesPane() : filtersPart();
-      else renderPrefs();
-    }
-
-    function renderPrefs() {
-      for (const t of shadow.querySelectorAll('.ptab')) t.setAttribute('aria-selected', String(t.dataset.tab === prefsTab));
-      pbody.innerHTML = PANES[prefsTab]();
-    }
 
     function openPrefsTab(tab) {
-      if (native && native.openSettings) return native.openSettings(tab);
-      // 'mutes' (a tab of its own before 0.19) is the second half of Filters.
-      prefsTab = tab === 'mutes' ? 'filters' : PANES[tab] ? tab : 'general';
-      openPrefs();
-      if (tab === 'mutes') {
-        pbody.querySelector('#psec-mutes').scrollIntoView({ block: 'start' });
-        pbody.querySelector('#mute-in').focus({ preventScroll: true });
-      }
+      closePop();
+      if (native && native.openSettings) native.openSettings(tab || '');
     }
 
-    function saveFilter() {
-      if (!editing) return;
-      const val = (id) => pbody.querySelector(id).value.trim();
-      const rs = [];
-      for (const sel of pbody.querySelectorAll('[data-rule]')) if (sel.value) rs.push({ k: sel.dataset.rule, not: sel.value === 'no' });
-      const min = {};
-      for (const inp of pbody.querySelectorAll('[data-min]')) min[inp.dataset.min] = inp.value;
-      const e = { id: editing.id, name: val('#fe-name'), include: val('#fe-inc'), exclude: val('#fe-exc'), match: pbody.querySelector('#fe-match').value, rules: rs, min, langs: val('#fe-langs') };
-      // Closed before it saves (the save redraws the list); back on a no.
-      const was = editing;
-      editing = null;
-      const m = storeFilter(e);
-      if (!m) return;
-      editing = was;
-      toast(m, 'info');
-    }
     // A custom filter, new (no id) or edited: saved, or why not.
     function storeFilter(e) {
       const rs = (Array.isArray(e.rules) ? e.rules : []).filter((r) => r && XF.CRITERIA.some((c) => c[0] === r.k)).map((r) => ({ k: r.k, not: !!r.not }));
@@ -13381,7 +13006,6 @@
     }
     function deleteFilter(id) {
       custom = custom.filter((f) => f.id !== id);
-      if (editing && editing.id === id) editing = null;
       filtersChanged();
     }
 
@@ -13398,24 +13022,11 @@
         paintFilterUI(c);
         renderColumn(c, false);
       }
-      redrawPrefs('filters');
       reportState();
     }
 
     function openPrefs() {
-      closePop();
-      if (native && native.openSettings) return native.openSettings('');
-      renderPrefs();
-      prefsEl.hidden = false;
-      const first = pbody.querySelector('select, input');
-      if (first) first.focus({ preventScroll: true });
-    }
-
-    function closePrefs() {
-      // A key change waiting for its key ends with the sheet.
-      keyRecording = null;
-      prefsEl.hidden = true;
-      app.focus({ preventScroll: true });
+      openPrefsTab('');
     }
 
     // from: what changed it, for the log (text size only).
@@ -13469,33 +13080,6 @@
       }
     }
 
-    pbody.addEventListener('input', (e) => {
-      const el = e.target.closest('[data-set]');
-      if (!el || el.type !== 'range') return;
-      setOne(el.dataset.set, Number(el.value), null, true);
-      const v = el.parentElement.querySelector('.val');
-      if (el.dataset.set === 'mediaSize') {
-        const name = sizeName(Number(el.value), v.dataset.unit);
-        v.textContent = name;
-        el.setAttribute('aria-valuetext', name);
-        paintRows('mediaSize');
-      } else if (v) v.textContent = el.value + ' ' + v.dataset.unit;
-    });
-    pbody.addEventListener('change', (e) => {
-      const el = e.target.closest('[data-set]');
-      if (!el) return;
-      if (el.type === 'range') {
-        persist();
-        return;
-      }
-      setOne(el.dataset.set, el.type === 'checkbox' ? el.checked : el.value);
-      paintRows(el.dataset.set);
-    });
-
-    function addMutes() {
-      const m = addMuteText(pbody.querySelector('#mute-in').value, pbody.querySelector('#mute-dur').value);
-      toast(m.msg, m.ok ? 'mute' : 'warn');
-    }
     // Mutes from text (commas between several) for a duration: { ok, msg }.
     function addMuteText(text, dur) {
       const added = [];
@@ -13520,7 +13104,6 @@
       paintPeekBar();
       save({ mutes: rules });
       rebuildAll();
-      redrawPrefs('mutes');
     }
 
     // ---------- what a mute hides ----------
@@ -13744,31 +13327,7 @@
         return [shown, d, def === '-' ? '' : def];
       });
     }
-    // Settings ▸ Keyboard ▸ Change: the next key pressed is the new one.
-    let keyRecording = null;
-    function recordKey(e) {
-      if (e.key === 'Escape') {
-        keyRecording = null;
-        redrawPrefs('keys');
-        return true;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return true;
-      const def = keyRecording;
-      const pressed = normKey(e.key);
-      const why = keyProblem(def, pressed);
-      if (why) {
-        toast(why, 'warn');
-        return true;
-      }
-      keyRecording = null;
-      setKey(def, pressed);
-      redrawPrefs('keys');
-      toast(pressed === def ? '“' + def + '” is back to itself' : '“' + pressed + '” now does what “' + def + '” did', 'keyboard');
-      return true;
-    }
-
     function handleKey(e) {
-      if (keyRecording) return recordKey(e);
       if (palette && palette.isOpen()) return palette.handleKey(e) || e.key.length === 1;
       if (e.altKey && e.code === 'KeyX') {
         toggle();
@@ -13788,10 +13347,9 @@
         else return false;
         return true;
       }
-      if (!askBack.hidden || !ovBack.hidden || !ipBack.hidden || !ntBack.hidden || !upBack.hidden) {
+      if (!askBack.hidden || !ovBack.hidden || !ipBack.hidden || !ntBack.hidden) {
         if (e.key === 'Escape') {
-          if (!upBack.hidden) closeUpdate();
-          else if (!ntBack.hidden) closeNotify();
+          if (!ntBack.hidden) closeNotify();
           else if (!askBack.hidden) closeAsk();
           else if (!ipBack.hidden) closePicker(false);
           else closeOverview();
@@ -13817,13 +13375,6 @@
           utoastYes();
           return true;
         }
-      }
-      if (!prefsEl.hidden) {
-        if (e.key === 'Escape') {
-          closePrefs();
-          return true;
-        }
-        return false;
       }
       if (!rdBack.hidden && pop.hidden && !lb && !cmpHere()) return readerKey(e);
       if (!profBack.hidden && pop.hidden && !lb) {
@@ -14198,12 +13749,6 @@
           } else if (findCol && e.metaKey && e.key.toLowerCase() === 'f') {
             t.select();
             handled = true;
-          } else if (e.key === 'Enter' && /^fe-/.test(t.id)) {
-            saveFilter();
-            handled = true;
-          } else if (e.key === 'Enter' && t.id === 'mute-in') {
-            addMutes();
-            handled = true;
           } else if (t.id === 'cmp-text' && atKey(e)) {
             handled = true;
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.id === 'cmp-text') {
@@ -14334,7 +13879,6 @@
         if (!pop.hidden) return closePop(), true;
         if (lb) return closeLightbox(), true;
         if (!wcBack.hidden) return closeWelcome(false), true;
-        if (!upBack.hidden) return closeUpdate(), true;
         if (!ntBack.hidden) return closeNotify(), true;
         if (!askBack.hidden) return closeAsk(), true;
         if (!ipBack.hidden) return closePicker(false), true;
@@ -14344,7 +13888,6 @@
         if (!emoEl.hidden) return closeEmoji(true), true;
         if (cmpHere() && !cmpDesc.hidden) return closeDesc(true), true;
         if (cmpHere()) return askClose(), true;
-        if (!prefsEl.hidden) return closePrefs(), true;
         if (!profBack.hidden) return closeProfile(), true;
         return false;
       },
@@ -14400,7 +13943,6 @@
             if (palette && palette.isOpen()) closePalette();
             if (!pop.hidden) closePop();
             if (lb) closeLightbox();
-            if (!upBack.hidden) closeUpdate();
             if (!ntBack.hidden) closeNotify();
             if (!askBack.hidden) closeAsk();
             if (!ipBack.hidden) closePicker(false);
@@ -14421,7 +13963,7 @@
             if (!pop.hidden) return closePop();
             // Only what is in front: under a sheet, Back would close
             // something the reader cannot see.
-            if ((palette && palette.isOpen()) || !prefsEl.hidden || cmpHere() || !wcBack.hidden || !upBack.hidden || !ntBack.hidden || !askBack.hidden || !ovBack.hidden || !ipBack.hidden || !addBack.hidden) return;
+            if ((palette && palette.isOpen()) || cmpHere() || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !ovBack.hidden || !ipBack.hidden || !addBack.hidden) return;
             if (lb) return closeLightbox();
             if (!profBack.hidden) return closeProfile();
             const fc = focusCol();
@@ -14455,7 +13997,7 @@
           case 'xpro':
             return toggle();
           case 'find':
-            if (cmpHere() || !prefsEl.hidden) return;
+            if (cmpHere()) return;
             if (!settings.visible) toggle(true);
             return openFind(focusCol());
           case 'filter':

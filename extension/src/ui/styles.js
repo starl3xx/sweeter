@@ -663,91 +663,12 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .pf-foot:empty{display:none}
 @keyframes sweeter-sheet{from{opacity:0;transform:scale(.97) translateY(6px)}to{opacity:1;transform:none}}
 @media (hover:hover){.pf-btn.on:hover .a{display:none}.pf-btn.on:hover .b{display:inline}.pf-btn.on:hover{color:var(--fav);border-color:color-mix(in srgb,var(--fav) 40%,transparent)}.pf-icon:hover,.pf-btn:not(.solid):not([disabled]):hover{background:var(--sub)}.pf-tab:hover{color:var(--t1)}}
-.prefs-back{position:absolute;inset:0;background:rgba(0,0,0,.28);display:grid;place-items:center;z-index:5;padding:24px}
-.prefs-back[hidden]{display:none}
-.prefs{width:min(600px,100%);max-height:min(720px,100%);display:flex;flex-direction:column;background:var(--sheet);color:var(--t2);border-radius:12px;box-shadow:0 24px 70px var(--shadow),0 0 0 1px rgba(0,0,0,.12);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;animation:sweeter-sheet .22s cubic-bezier(.2,.85,.25,1)}
 .ptitle{position:relative;text-align:center;font-weight:600;color:var(--t1);padding:12px 40px 4px;font-size:13px}
 .ptitle .x{position:absolute;right:8px;top:6px}
-.ptabs{display:flex;justify-content:center;gap:4px;padding:6px 10px 10px;border-bottom:1px solid var(--div)}
-.ptab{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:74px;padding:6px 8px 5px;border:0;border-radius:7px;background:none;color:var(--t3);font-size:11px;cursor:pointer}
-.ptab svg{width:22px;height:22px}
-.ptab[aria-selected="true"]{color:var(--accent-solid)}
-/* The highlight, under the labels, so it can slide between tabs. */
-.ptabs{isolation:isolate}
-.ptab{position:relative}
-.ptab[aria-selected="true"]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:inherit;background:var(--sub);z-index:-1}
-.pbody{overflow-y:auto;padding:18px 26px 22px}
-.pgrid{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:11px 12px;align-items:center}
-.pgrid > .pl{text-align:right;color:var(--t1)}
-.pgrid > .pc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.pgrid > .sep{grid-column:1 / -1;height:1px;background:var(--div);margin:4px 0}
-.pc label{display:flex;align-items:center;gap:7px;color:var(--t1)}
-.pc .val{color:var(--t3);font-variant-numeric:tabular-nums;min-width:44px}
-.pc .note{flex-basis:100%;font-size:11.5px;color:var(--t3);line-height:1.4}
-.prefs select,.prefs input[type="text"]{font:inherit;font-size:13px;color:var(--t1);background:var(--field);border:1px solid var(--div);border-radius:6px;padding:4px 7px}
-.prefs input[type="range"]{accent-color:var(--accent-solid);width:170px}
-.prefs input[type="checkbox"]{accent-color:var(--accent-solid);width:14px;height:14px;margin:0}
 .pfoot{border-top:1px solid var(--div);padding:9px 16px;font-size:11.5px;color:var(--t3);display:flex;justify-content:space-between;align-items:center;gap:10px}
 .pfoot .done{background:var(--accent-solid);color:var(--on-accent);border:0;border-radius:6px;padding:5px 16px;font-weight:600;cursor:pointer}
 .x{background:none;border:0;color:var(--t3);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px;border-radius:5px}
-.mute-add{display:flex;gap:6px;margin:10px 0}
-.mute-add input{flex:1 1 auto;min-width:0}
-.mute-add button{font-size:12px;border:1px solid var(--div);background:var(--field);color:var(--t1);border-radius:6px;padding:4px 12px;cursor:pointer}
-.mutes{display:flex;flex-direction:column;border:1px solid var(--div);border-radius:7px;overflow:hidden}
-.mutes .mr{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 10px;border-top:1px solid var(--div)}
-.mutes .mr:first-child{border-top:0}
-.mutes .mk{font-family:ui-monospace,Menlo,monospace;color:var(--t1);flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mutes .me2{color:var(--t3);font-size:11px;white-space:nowrap}
-.hint{font-size:12px;color:var(--t3);line-height:1.45}
-.psec{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--t1)}
-.psec:not(:first-child){margin-top:22px;padding-top:16px;border-top:1px solid var(--div)}
-.hint kbd,.flist kbd{font:inherit;font-size:11px;border:1px solid var(--div);border-radius:4px;padding:0 4px;color:var(--t2)}
-.flist{margin-top:10px}
-.flist .mk{font-family:inherit;flex:0 1 auto}
-.flist .me2{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .lnk{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:2px 4px;border-radius:4px}
-.fnew{margin-top:10px}
-.fnew button,.fbtns button{font-size:12px;border:1px solid var(--div);background:var(--field);color:var(--t1);border-radius:6px;padding:4px 12px;cursor:pointer}
-.fbtns .done{background:var(--accent-solid);color:var(--on-accent);border-color:transparent;font-weight:600}
-.fedit{margin-top:12px;border:1px solid var(--div);border-radius:8px;padding:12px}
-.fedit .pgrid{grid-template-columns:minmax(100px,28%) 1fr}
-.fedit input[type="text"]{flex:1 1 auto;min-width:0;width:100%}
-.frules{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;width:100%}
-.frl{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--t1)}
-.prefs .frl select{font-size:12px;padding:2px 4px}
-.fmins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 14px;width:100%}
-.prefs .frl input[type=number]{width:5.5em;font-size:12px;padding:2px 4px;text-align:right;font-variant-numeric:tabular-nums}
-.fbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
-/* choices as drawings (art.js), and the image size with its own */
-.pgrid > .pl.art{align-self:start;padding-top:16px}
-.pgrid > [hidden]{display:none}
-.tiles{display:grid;grid-template-columns:repeat(4,72px);gap:9px 8px}
-.pc .tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;font-size:11.5px;color:var(--t2);text-align:center}
-.prefs .tile input{position:absolute;opacity:0;width:100%;height:48px;inset:0 0 auto;margin:0;cursor:pointer}
-.tart{display:block;width:72px;height:48px;border-radius:7px;overflow:hidden;background:var(--field);color:var(--t2);box-shadow:0 0 0 1px var(--div);transition:box-shadow .12s ease}
-.tart svg,.szart svg{display:block}
-.tile:hover .tart{box-shadow:0 0 0 1px var(--t3)}
-.tile input:checked + .tart{box-shadow:0 0 0 2px var(--sheet),0 0 0 4px var(--accent-solid)}
-.tiles:not(.color) .tile input:checked + .tart{color:var(--accent)}
-.tile input:checked ~ .tname{color:var(--t1);font-weight:600}
-.tile input:focus-visible + .tart{outline:2px solid var(--accent);outline-offset:5px}
-.tfull{flex-basis:100%;font-size:11.5px;color:var(--t2)}
-.tfull:empty{display:none}
-.sizer{display:flex;flex-direction:column;gap:9px}
-.szart{width:220px;height:150px;border-radius:9px;overflow:hidden;background:var(--field);color:var(--t2);box-shadow:0 0 0 1px var(--div)}
-.szbar{display:flex;align-items:center;gap:7px;color:var(--t3)}
-.szbar .szs svg{width:11px;height:11px;display:block}
-.szbar .szl svg{width:18px;height:18px;display:block}
-.prefs .szbar input[type="range"]{width:158px}
-.swatches{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.sw{position:relative;width:18px;height:18px;border-radius:50%;border:0;padding:0;background:var(--sw);box-shadow:inset 0 0 0 1px rgba(0,0,0,.14);cursor:pointer}
-.sw.sys{background:conic-gradient(from 90deg,#D9443A,#C8650F,#A67C00,#2B8F48,#1A8A96,#4590E6,#8A56D6,#D63F7A,#D9443A)}
-.sw[aria-checked="true"]::after{content:"";position:absolute;inset:5.5px;border-radius:50%;background:#fff}
-.sw::before{content:"";position:absolute;inset:-4px}
-.swname{font-size:12px;color:var(--t3);margin-left:4px}
-.keys{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:7px 12px;align-items:baseline}
-.keys .k{text-align:right;white-space:nowrap}
-.keys .d{color:var(--t1)}
 kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var(--div);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--t1);background:var(--field)}
 
 /* compose window */
@@ -1159,12 +1080,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .tab.off{opacity:.38}
 .app.popout .col{flex:1 1 0;max-width:none;min-width:0}
 .app.popout .ch{cursor:default}
-.ask-back,.ov-back,.ip-back,.nt-back,.up-back{position:absolute;inset:0;background:rgba(0,0,0,.28);display:grid;place-items:center;z-index:6;padding:24px}
-.ask-back[hidden],.ov-back[hidden],.ip-back[hidden],.nt-back[hidden],.up-back[hidden]{display:none}
-.up .up-notes{margin:0;font-size:12px;line-height:1.45;color:var(--t2);white-space:pre-line;max-height:11.6em;overflow-y:auto;overscroll-behavior:contain}
-.up .up-notes.up-fade{-webkit-mask-image:linear-gradient(#000 calc(100% - 2.2em),transparent);mask-image:linear-gradient(#000 calc(100% - 2.2em),transparent)}
-.up .up-notes:empty{display:none}
-.up .up-how{margin:0;font-size:12px;color:var(--t3)}
+.ask-back,.ov-back,.ip-back,.nt-back{position:absolute;inset:0;background:rgba(0,0,0,.28);display:grid;place-items:center;z-index:6;padding:24px}
+.ask-back[hidden],.ov-back[hidden],.ip-back[hidden],.nt-back[hidden]{display:none}
 .nt{width:min(390px,100%)}
 .nt-head{display:flex;align-items:center;gap:10px}
 .nt-ic{width:34px;height:34px;border-radius:9px;background:var(--accent-solid);color:var(--on-accent);display:grid;place-items:center;flex:none}
@@ -1348,7 +1265,6 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 /* A highlight slides to the tab that was clicked (app.js slideTo). */
 @keyframes sweeter-slide{from{translate:var(--from) 0;width:var(--was)}}
 @keyframes sweeter-mark{from{translate:0 var(--from)}}
-.ptab.slid::before{animation:sweeter-slide .18s cubic-bezier(.2,.8,.2,1)}
 @keyframes sweeter-slide-line{from{translate:var(--from) 0}}
 .pf-tab.slid::after{animation:sweeter-slide-line .18s cubic-bezier(.2,.8,.2,1)}
 .tabmark{position:absolute;border-radius:8px;background:rgba(255,255,255,.08);pointer-events:none;animation:sweeter-mark .18s cubic-bezier(.2,.8,.2,1)}
@@ -1372,8 +1288,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 /* Closing: windows and messages fade quickly, and what is behind them takes
    the pointer at once. The rule is on [hidden] alone, so opening waits for
    nothing. Where Safari can't animate display (before 18) they just go. */
-:is(.prefs-back,.prof-back,.rd-back,.add-back,.ask-back,.ov-back,.ip-back,.nt-back,.up-back,.wc-back,.lb,.toast,.utoast,.peekbar,.tip)[hidden],.app:not(.cmpwin) .cmp-back[hidden]{opacity:0;pointer-events:none;transition:opacity .14s ease-out,display .14s allow-discrete}
-:is(.prefs-back,.prof-back,.rd-back,.add-back,.ask-back,.ov-back,.ip-back,.nt-back,.up-back,.wc-back,.cmp-back)[hidden] > *{scale:.985;transition:scale .14s ease-out}
+:is(.prof-back,.rd-back,.add-back,.ask-back,.ov-back,.ip-back,.nt-back,.wc-back,.lb,.toast,.utoast,.peekbar,.tip)[hidden],.app:not(.cmpwin) .cmp-back[hidden]{opacity:0;pointer-events:none;transition:opacity .14s ease-out,display .14s allow-discrete}
+:is(.prof-back,.rd-back,.add-back,.ask-back,.ov-back,.ip-back,.nt-back,.wc-back,.cmp-back)[hidden] > *{scale:.985;transition:scale .14s ease-out}
 
 /* arrivals */
 @keyframes sweeter-in{from{opacity:0}to{opacity:1}}
@@ -1382,9 +1298,9 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .pill.bump{animation:sweeter-bump .35s ease-out}
 
 /* pressed buttons shrink a touch */
-.acts button,.tab,.ptab,.round,.btn,.lnk,.more,.ch .mini,.pch{transition:scale .2s ease-out}
+.acts button,.tab,.round,.btn,.lnk,.more,.ch .mini,.pch{transition:scale .2s ease-out}
 button:active:not([disabled]){scale:.97}
-.acts button:active:not([disabled]),.tab:active,.ptab:active{scale:.95}
+.acts button:active:not([disabled]),.tab:active{scale:.95}
 /* keyboard focus */
 :focus-visible{outline:2px solid var(--accent-solid);outline-offset:2px}
 .cell:focus-visible{outline-offset:-2px}

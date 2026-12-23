@@ -1244,6 +1244,13 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             }
             return false
         }
+        if sender === view.window {
+            // Don't persist a hidden (⌘W-closed) deck window into macOS's saved
+            // state; SweeterWindow.order re-enables restoration when shown again.
+            sender.isRestorable = false
+            sender.invalidateRestorableState()
+            NSApp.invalidateRestorableState()
+        }
         sender.orderOut(nil)
         return false
     }
@@ -1861,6 +1868,15 @@ final class SweeterWindow: NSWindow {
         isRestorable = true
         identifier = Accounts.firstWindowID
         restorationClass = DeckWindowRestoration.self
+    }
+
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        if place != .out, !isRestorable, identifier == Accounts.firstWindowID || identifier == Accounts.secondWindowID {
+            isRestorable = true
+            invalidateRestorableState()
+            NSApp.invalidateRestorableState()
+        }
+        super.order(place, relativeTo: otherWin)
     }
 
     /// The sidebar and the columns at their own widths, in points (0: not

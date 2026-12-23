@@ -107,29 +107,22 @@ enum Accounts {
             }
         }
         for id in UserDefaults.standard.stringArray(forKey: removedKey) ?? [] { if let id = UUID(uuidString: id) { erase(id) } }
-        // If AppKit restored the first deck while it was hidden (orderOut via ⌘W),
-        // bring it back so launch never leaves the app with no visible window.
+        // Ensure the first deck is visible on launch if it wasn't minimized.
         if let firstWin = first?.view.window, !firstWin.isVisible, !firstWin.isMiniaturized {
             firstWin.makeKeyAndOrderFront(nil)
         }
         guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
-        let firstAnchor: NSWindow? = {
-            guard let win = first?.view.window,
-                  win.isVisible,
-                  win.windowNumber > 0,
-                  win.isOnActiveSpace || win.isKeyWindow else { return nil }
-            return win
-        }()
         if second == nil {
+            let firstAnchor: NSWindow? = {
+                guard let win = first?.view.window,
+                      win.isVisible,
+                      win.windowNumber > 0,
+                      win.isOnActiveSpace,
+                      !win.styleMask.contains(.fullScreen) else { return nil }
+                return win
+            }()
             _ = open(id, restored: false, below: firstAnchor)
         } else {
-            if let win = secondWindow, !win.isVisible, !win.isMiniaturized {
-                if let firstAnchor {
-                    win.order(.below, relativeTo: firstAnchor.windowNumber)
-                } else {
-                    win.makeKeyAndOrderFront(nil)
-                }
-            }
             retitle()
         }
     }
@@ -258,10 +251,13 @@ enum Accounts {
         LiveVideoWindow.shared.close(for: vc.account)
         vc.shutDown()
         secondWindow?.isRestorable = false
+        secondWindow?.identifier = nil
+        secondWindow?.invalidateRestorableState()
         secondWindow?.setFrameAutosaveName("")
         secondWindow?.delegate = nil
         secondWindow?.close()
         secondWindow?.contentViewController = nil
+        NSApp.invalidateRestorableState()
         secondWindow = nil
         second = nil
         if last === vc { last = nil }
@@ -355,7 +351,15 @@ enum Accounts {
         let shown = all.filter { $0.view.window?.isVisible == true }
         if NSApp.isActive, !shown.isEmpty {
             hidden = shown
-            for vc in shown { vc.view.window?.orderOut(nil) }
+            for vc in shown {
+                if let win = vc.view.window {
+                    // Don't persist hidden deck windows into macOS's saved state.
+                    win.isRestorable = false
+                    win.invalidateRestorableState()
+                    win.orderOut(nil)
+                }
+            }
+            NSApp.invalidateRestorableState()
             return
         }
         let front = front

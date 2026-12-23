@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import worker, { stripeSigned } from './worker.js';
+import { appPublicKey, recover, report } from './recover.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -54,6 +55,14 @@ globalThis.fetch = async (u, init) => {
   sent.push({ u: String(u), init });
   if (down) return new Response('{}', { status: 503 });
   const answer = (o, status = 200) => new Response(JSON.stringify(o), { status });
+  if (init.method === 'GET' && url.pathname.endsWith('/sessions')) {
+    // A list, a page of two at a time; the email exactly as typed.
+    const q = url.searchParams;
+    const is = (name, v) => !q.has(name) || q.get(name) === v;
+    const all = [...sessions.values()].filter((s) => is('status', s.status) && is('payment_intent', s.payment_intent && s.payment_intent.id) && is('customer_details[email]', s.customer_details && s.customer_details.email));
+    const from = q.has('starting_after') ? all.findIndex((s) => s.id === q.get('starting_after')) + 1 : 0;
+    return answer({ data: all.slice(from, from + 2), has_more: all.length > from + 2 });
+  }
   if (init.method === 'GET') {
     const s = sessions.get(url.pathname.split('/').pop());
     return s ? answer(s) : answer({ error: { code: 'resource_missing' } }, 404);
@@ -255,6 +264,52 @@ await test('stripeSigned takes any of several v1 signatures', async () => {
   const mac = crypto.createHmac('sha256', 's').update(t + '.x').digest('hex');
   ok(await stripeSigned('x', 't=' + t + ',v1=' + 'a'.repeat(64) + ',v1=' + mac, 's'));
   ok(!(await stripeSigned('x', 't=' + t + ',v1=' + 'a'.repeat(64), 's')));
+});
+
+await test('a lost key is made again from the purchase, by email or payment', async () => {
+  const buyer = { customer_details: { email: 'buyer@example.com' } };
+  Object.assign(sessions.get(first), buyer, { payment_intent: { id: 'pi_1', status: 'succeeded', latest_charge: { refunded: false, disputed: false, amount_refunded: 0 } } });
+  const more = (id, o) => sessions.set(id, Object.assign({ id, status: 'complete', payment_status: 'paid', created: 1000, metadata: { product: 'sweeter', edition: '1' } }, buyer, o));
+  more('cs_test_unpaid001', { status: 'expired', payment_status: 'unpaid' });
+  more('cs_test_foreign01', { metadata: { product: 'griddle' } });
+  more('cs_test_refund001', { created: 2000, payment_intent: { id: 'pi_2', latest_charge: { refunded: true, amount_refunded: 1200 } } });
+  const o = { stripeKey: 'sk_test_x', signingKey: env.LICENSE_SIGNING_KEY, live: false, appKey: appPublicKey() };
+  for (const who of ['buyer@example.com', ' Buyer@Example.com ', 'pi_1', first]) {
+    const good = (await recover({ who, ...o })).filter((p) => p.key);
+    eq(good.map((p) => p.key), [key], who);
+  }
+  const all = await recover({ who: 'buyer@example.com', ...o });
+  eq(all.map((p) => [p.id, p.problem, !!p.key]), [[first, '', true], ['cs_test_refund001', 'refunded', false]]);
+  ok(report('x', all).includes(key) && report('x', all).includes('only to buyer@example.com'));
+  // Whatever capitals the buyer typed, and past the first page of purchases;
+  // one refunded under the address as given doesn't end the search.
+  sessions.get(first).customer_details = { email: 'Buyer@Example.com' };
+  for (const who of ['buyer@example.com', 'BUYER@example.com', 'Buyer@Example.com']) eq((await recover({ who, ...o })).filter((p) => p.key).map((p) => p.key), [key], who);
+  const second = sessions.get('cs_test_refund001').payment_intent.latest_charge;
+  Object.assign(second, { refunded: false, disputed: true });
+  eq((await recover({ who: 'buyer@example.com', ...o })).map((p) => [p.problem, !!p.key]).sort(), [['', true], ['disputed', false]], 'disputed');
+  Object.assign(second, { refunded: true, disputed: false });
+  eq(await recover({ who: 'uyer@example.com', ...o }), []);
+  const refunded = (await recover({ who: 'pi_2', ...o, anyway: true }))[0];
+  ok(refunded.key && refunded.key !== key);
+  ok(report('x@example.com', await recover({ who: 'x@example.com', ...o })).startsWith('No paid Sweeter purchase'));
+  eq(await recover({ who: 'cs_test_nobody0001', ...o }), []);
+  // A stranger's id, a live key without --live, the wrong signing key, or
+  // the real one in the sandbox: no key.
+  const refuses = async (why, x) => {
+    let said = '';
+    await recover({ who: first, ...o, ...x }).catch((e) => (said = e.message));
+    ok(why.test(said), why + ' / ' + said);
+  };
+  await refuses(/email address/, { who: 'Nadia' });
+  await refuses(/isn’t a sandbox key/, { stripeKey: 'sk_live_x' });
+  await refuses(/must be a live/, { live: true });
+  await refuses(/isn’t the one Sweeter checks/, { live: true, stripeKey: 'rk_live_x' });
+  await refuses(/real signing key/, { appKey: rawPublic });
+  await refuses(/can’t be read/, { signingKey: 'bm8=' });
+  // A sandbox checkout is never answered as a live one.
+  eq(await recover({ who: first, ...o, live: true, stripeKey: 'sk_live_x', appKey: rawPublic }), []);
+  ok(!sent.slice(-1)[0].init.body, 'nothing is changed at Stripe');
 });
 
 await test('oversized checkout and webhook bodies are rejected with 413', async () => {

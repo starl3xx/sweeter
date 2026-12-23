@@ -131,6 +131,12 @@
     'Followers',
     'BlueVerifiedFollowers',
     'Following',
+    'FollowersYouKnow',
+    // A post's likes, reposts and edits, as X Pro's own lists of them ask
+    // (its bundle, module 42397; quotes are a SearchTimeline).
+    'Favoriters',
+    'Retweeters',
+    'TweetEditHistory',
     'ListByRestId',
     'SearchTimeline',
     'UserTweets',

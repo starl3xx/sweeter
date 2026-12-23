@@ -304,6 +304,173 @@
     return true;
   }
 
+  // ---------- lists X Pro opens over a column ----------
+  // Each presses the link X Pro draws for it, and X Pro opens the list as a
+  // level of the column's stack (app.js openList shows the same list).
+
+  const hrefPath = (a) => {
+    try {
+      return new URL(a.getAttribute('href') || '', location.origin);
+    } catch (e) {
+      return null;
+    }
+  };
+
+  // A hashtag or cashtag in a post, or in the bio of an open profile (no
+  // id): X Pro links it to its search.
+  async function openTag(o) {
+    const bio = o.id ? null : (profileStack(String(o.who).toLowerCase()) || document.createElement('i')).querySelector('[data-testid="UserDescription"]');
+    const r = o.id ? await reveal(o.id, o.mapping, o.hint) : bio && { art: bio, restore() {} };
+    if (!r) return { ok: false, reason: 'notfound' };
+    const want = o.tag.toLowerCase();
+    const link = Array.from(r.art.querySelectorAll('a[href]')).find((a) => {
+      const u = hrefPath(a);
+      if (!u) return false;
+      const m = /^\/hashtag\/([^/]+)/.exec(u.pathname);
+      return ((m ? '#' + decodeURIComponent(m[1]) : u.pathname === '/search' ? u.searchParams.get('q') || '' : '').toLowerCase()) === want;
+    });
+    if (!link || (o.still && !o.still())) {
+      r.restore();
+      return { ok: false, reason: link ? 'closed' : 'nobutton' };
+    }
+    link.click();
+    return { ok: true };
+  }
+
+  // A tab of the list on top: by its words, or by how its link ends.
+  async function listTab(mapping, want, ms) {
+    const find = () => {
+      const scope = scopeOf(mapping);
+      return (scope && Array.from(scope.querySelectorAll('[role="tab"]')).find((t) => (want[0] === '/' ? (t.getAttribute('href') || '').replace(/[?#].*$/, '').toLowerCase().endsWith(want.toLowerCase()) : (t.textContent || '').trim() === want))) || null;
+    };
+    const tab = await waitFor(find, ms || 5000);
+    if (!tab) return false;
+    if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+    return true;
+  }
+
+  // Who reposted or liked a post, or its quotes: the opened post's own link
+  // to them, or “View post activity” in its menu, then the tab. Its edits:
+  // the link on “Last edited”.
+  async function openActivity(o) {
+    const end = '/status/' + o.id + '/' + o.what;
+    const r = await reveal(o.id, o.mapping, o.hint);
+    if (!r) return { ok: false, reason: 'notfound' };
+    const link = Array.from(r.art.querySelectorAll('a[href]')).find((a) => (hrefPath(a) || {}).pathname && hrefPath(a).pathname.toLowerCase().endsWith(end));
+    if (o.still && !o.still()) return { ok: false, reason: 'closed' };
+    if (link) {
+      link.click();
+      return { ok: true };
+    }
+    if (o.what === 'history') return { ok: false, reason: 'nobutton' };
+    const m = await postAction(o.id, o.mapping, o.hint, 'more', /^View (post )?(activity|engagements|quotes)/i);
+    if (!m.ok) return m;
+    return (await listTab(o.mapping, end)) ? { ok: true } : { ok: false, reason: 'notab', pushed: true };
+  }
+
+  // A person's followers or following, from their open profile.
+  async function openPeople(handle, which) {
+    const h = String(handle).toLowerCase();
+    const stack = profileStack(h);
+    const wrap = stack && wrapOf(stack);
+    const links = stack ? Array.from(stack.querySelectorAll('a[href]')) : [];
+    const to = (e) => links.find((a) => ((hrefPath(a) || {}).pathname || '').toLowerCase() === '/' + h + '/' + e);
+    const link = to(which) || to('verified_followers') || to('followers') || to('following');
+    if (!link) return { ok: false, reason: 'nobutton' };
+    const id = wrap ? wrap.getAttribute('data-rfd-draggable-id') : null;
+    link.click();
+    // Followers may open on another tab (Verified Followers).
+    const ok = await listTab(id ? { id } : null, '/' + h + '/' + which);
+    return { ok, reason: ok ? '' : 'notab', col: id, pushed: true };
+  }
+
+  // A search open as a list becomes a column of its own.
+  async function listToColumn(mapping) {
+    const r = await stackToColumn(scopeOf(mapping) || null);
+    if (r.ok) await popStack(mapping, true);
+    return r;
+  }
+
+  // Back to what lay under a list or a conversation: `levels` of X Pro's
+  // stack (1 unless its opener said more), and one more for each of the
+  // list's tabs X Pro opened as a level of its own (the same tabs still
+  // show). Never the last level: Sweeter still shows what it holds.
+  async function backTo(mapping, levels) {
+    const at = () => scopeOf(mapping);
+    const tabs = () => (at() ? Array.from(at().querySelectorAll('[role="tab"][href]'), (t) => t.getAttribute('href').replace(/[?#].*$/, (q) => (/[?&]q=/.test(q) ? /[?&]q=[^&#]*/.exec(q)[0] : ''))).sort().join(' ') : '');
+    const was = tabs();
+    for (let i = 0; i < Math.min(8, levels || 1) + (was ? 4 : 0); i++) {
+      if (stackState(at()) !== 'back') return;
+      // X Pro draws the level below anew: give its tabs a moment to go.
+      if (i >= (levels || 1) && (await waitFor(() => tabs() !== was, 1000))) return;
+      await popStack(mapping, 1);
+    }
+  }
+
+  // Once no stack is left over the column (X Pro closes them one by one).
+  const unstacked = (mapping) => waitFor(() => !scopeOf(mapping) || !stackState(scopeOf(mapping)), 4000);
+
+  // The post a notification is about: X Pro opens it, or the list of the
+  // several posts it is about, from the notification itself. The cell has no
+  // link to it, so it is found by whose it is, what it says, and what the
+  // post says. The person is always asked for: the same words under another
+  // name are another notification.
+  async function openNotified(o) {
+    await listAway();
+    const scope = scopeOf(o.mapping);
+    if (!scope) return { ok: false, reason: 'notfound' };
+    // Without emoji (X draws them as pictures) and spaces, up to a link.
+    const flat = (s) => String(s || '').replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3\s]+/gu, '').toLowerCase();
+    const say = flat(String(o.text || '').split(/https?:|\b[\w-]+\.[a-z]{2,}\//i)[0]).slice(0, 40);
+    const line = flat(o.line);
+    const gone = () => !!o.still && !o.still();
+    const find = () => {
+      const fit = Array.from(scope.querySelectorAll('[data-testid="notification"]')).filter((n) => {
+        const who = n.querySelector('[data-testid^="UserAvatar-Container-"]');
+        return !!who && who.getAttribute('data-testid').slice(21).toLowerCase() === String(o.who || '').toLowerCase() && flat(n.textContent).includes(say || line);
+      });
+      const exact = fit.filter((n) => line && flat(n.textContent).includes(line));
+      // A post without words: only the one notification with this line.
+      if (!say) return line && exact.length === 1 ? exact[0] : null;
+      return exact[0] || fit[0] || null;
+    };
+    let cell = find();
+    const sc = findScroller(scope.querySelector('[data-testid="multi-column-layout-column-content"]') || scope);
+    const start = sc ? sc.scrollTop : 0;
+    if (!cell && sc) {
+      const step = Math.round(sc.clientHeight * 0.8);
+      const at = async (top) => {
+        sc.scrollTop = Math.max(0, Math.min(top, sc.scrollHeight - sc.clientHeight));
+        await wait(90);
+        cell = find();
+      };
+      // Outward from where Sweeter has it, then the whole column.
+      const from = typeof o.hint === 'number' ? o.hint * sc.scrollHeight - sc.clientHeight / 2 : 0;
+      for (let i = 0; !cell && !gone() && i <= 12; i++) {
+        await at(from + i * step);
+        if (!cell && i && from - (i - 1) * step > 0) await at(from - i * step);
+      }
+      if (!cell && !gone()) await at(0);
+      for (let i = 0; !cell && !gone() && i < 60 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2; i++) await at(sc.scrollTop + step);
+    }
+    if (!cell || gone()) {
+      if (sc) sc.scrollTop = start;
+      return { ok: false, reason: cell ? 'closed' : 'notfound' };
+    }
+    cell.click();
+    const at = () => scopeOf(o.mapping);
+    const art = await waitFor(() => o.loaded() || (at() && stackState(at()) && (gone() || findArticle(o.id, at()))), 7000);
+    if (gone()) return { ok: false, reason: 'closed', pushed: !!at() && !!stackState(at()) };
+    if (!art) return { ok: false, reason: 'notfound', pushed: !!at() && !!stackState(at()) };
+    if (art === true || (await waitFor(() => o.loaded() || focalArticle(o.id, at()), 2500))) return { ok: true };
+    // The list of several posts: this one opens from there.
+    const now = findArticle(o.id, scopeOf(o.mapping));
+    const time = now && now.querySelector('a[href*="/status/' + o.id + '"] time');
+    if (!time) return { ok: false, reason: 'nobutton', pushed: true };
+    time.closest('a').click();
+    return { ok: true, levels: 2 };
+  }
+
   // The button X Pro puts under a conversation's replies for the ones X
   // holds back (“Show”, “Show more replies”): pressed once it is drawn.
   async function moreReplies(mapping, word) {
@@ -1643,7 +1810,7 @@
   function profileStack(h) {
     let box = profileName(h);
     for (let i = 0; i < 30 && box; i++) {
-      if (box.querySelector && box.querySelector('[data-testid="action-icon_Close stack"]')) return box;
+      if (box.querySelector && stackState(box)) return box; // “Go back” with levels below it
       box = box.parentElement;
     }
     return null;
@@ -2941,7 +3108,7 @@
   async function popStack(mapping, all) {
     const at = () => (mapping && mapping.id ? columnWrap(mapping.id) : null) || wrapOf(mapping && mapping.dom && mapping.dom.el);
     let popped = false;
-    const n = typeof all === 'number' ? Math.max(1, Math.min(8, all)) : all ? 8 : 1;
+    const n = typeof all === 'number' ? Math.max(1, Math.min(8, all)) : all ? 20 : 1;
     for (let i = 0; i < n; i++) {
       const b = stackButton(at());
       if (!b) break;
@@ -3014,5 +3181,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
+  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

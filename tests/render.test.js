@@ -263,3 +263,16 @@ test('“Show replies” opens the thread’s last reply', () => {
   const html = R.block({ kind: 'thread', key: 'k', sortIndex: '1', posts, more: 'Show replies' }, ctx(), posts);
   ok(html.includes('data-cmd="thread-more" data-id="' + posts[1].id + '">Show replies</button></div>'));
 });
+
+test('an opened post’s counts open their lists: likes only on your own', () => {
+  const p = N.post(F.tweet({ text: 'hi' }));
+  p.counts.repost = 3;
+  p.counts.quote = 1;
+  p.counts.like = 9;
+  const lists = (viewer) => Array.from(R.post(p, ctx({ focal: true, viewer })).matchAll(/data-cmd="activity" data-v="(\w+)"/g)).map((m) => m[1]);
+  eq(lists({ handle: 'someone_else' }), ['retweets', 'quotes']);
+  eq(lists({ handle: p.author.handle.toUpperCase() }), ['retweets', 'quotes', 'likes']);
+  p.edit = { at: 1 };
+  eq(lists(null), ['history', 'retweets', 'quotes']);
+  eq((R.post(p, ctx({})).match(/data-cmd="activity"/g) || []).length, 0, 'in the feed they are plain');
+});

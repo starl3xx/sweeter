@@ -487,3 +487,45 @@ test('a complete read of a Following list drops who isn’t followed any more; a
   eq([g.end, g.done, now()[0]], [true, true, [1, 3, 5]]);
   eq(s.gatherFollowing('me_1').done, true, 'X Pro shows it again without asking X');
 });
+
+test('a list open in Sweeter keeps what X Pro got for it, and is no column', () => {
+  const s = createStore();
+  const page = (vars, entries) => ({ op: 'SearchTimeline', vars, body: { data: { search_by_raw_query: { search_timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries }] } } } } } });
+  const id = 'search:#sweeter:Top';
+  const vars = { rawQuery: '#Sweeter', product: 'Top' };
+  s.openList(id);
+  eq(s.ingest(page(vars, [F.tweetEntry(F.tweet({ text: 'a' }), '90'), F.tweetEntry(F.tweet({ text: 'b' }), '100')])), 'detail:' + id);
+  const texts = () => s.detail(id).blocks.map((b) => b.post.plain);
+  eq(texts(), ['b', 'a']);
+  eq(s.all().length, 0, 'no column of it');
+  s.ingest(page(Object.assign({ cursor: 'x' }, vars), [F.tweetEntry(F.tweet({ text: 'c' }), '80')]));
+  eq(texts(), ['b', 'a', 'c'], 'the next page follows');
+  s.ingest(page(vars, [F.tweetEntry(F.tweet({ text: 'd' }), '200')]));
+  eq(texts(), ['d'], 'opened again: from the top');
+  // Open twice, closed once: still listening.
+  s.openList(id);
+  s.closeList(id);
+  s.ingest(page(vars, [F.tweetEntry(F.tweet({ text: 'e' }), '200')]));
+  eq(texts(), ['e']);
+  s.closeList(id);
+  s.ingest(page(vars, [F.tweetEntry(F.tweet({ text: 'f' }), '300')]));
+  eq(texts(), ['e'], 'closed: a search again');
+  eq(s.all().length, 1);
+});
+
+test('a list that is a column too stays both', () => {
+  const s = createStore();
+  const page = (entries) => ({ op: 'SearchTimeline', vars: { rawQuery: '$BTC', product: 'Latest' }, body: { data: { search_by_raw_query: { search_timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries }] } } } } } });
+  s.ingest(page([F.tweetEntry(F.tweet({ text: 'a' }), '90')]));
+  const key = s.all()[0].key;
+  s.openList('search:$btc:Latest');
+  s.ingest(page([F.tweetEntry(F.tweet({ text: 'b' }), '100')]));
+  eq([s.get(key).sorted.length, s.detail('search:$btc:Latest').blocks.length], [2, 1]);
+});
+
+test('a post’s edits come as a list of posts', () => {
+  const s = createStore();
+  s.openList('history:5');
+  s.ingest({ op: 'TweetEditHistory', vars: { tweetId: '5' }, body: { data: { tweet_result_by_rest_id: { result: { edit_history_timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries: [F.tweetEntry(F.tweet({ text: 'now' }), '9'), F.tweetEntry(F.tweet({ text: 'before' }), '8')] }] } } } } } } });
+  eq(s.detail('history:5').blocks.map((b) => b.post.plain), ['now', 'before']);
+});

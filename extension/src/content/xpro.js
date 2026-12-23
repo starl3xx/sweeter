@@ -515,47 +515,51 @@
     const loading = /^\/compose\//.test(location.pathname) ? ', [role="progressbar"]' : '';
     return dialogs().find((d) => dialogClose(d) && d.querySelector('[data-testid="toolBar"], [data-testid^="tweetTextarea_"]' + loading)) || null;
   }
+  // X Pro's compose panel stayed open while a reply, a quote, or an edit is
+  // made: what it holds is the person's. editor() then takes only a dialog's
+  // text box, so nothing is typed into the panel, cleared, or closed there.
+  let aside = false;
   // Before a composer opens: one left open would catch the text meant for a
   // reply, a quote, or an edit, and a dialog whose text box is still loading
-  // would catch any post. null: a dialog stayed open, so nothing may be typed.
-  // old: a panel still there; it is only for new posts (composerReady).
+  // would catch any post. false: a dialog stayed open; nothing may be typed.
   async function composerAway(kind) {
+    aside = false;
+    // The panel is the right place for a new post, open or still loading.
+    if (kind === 'new' && (composerOpen() || (panelDone() && (await waitFor(composerOpen, 3000))))) return true;
     if (composerOpen()) {
-      if (kind === 'new') return {};
-      closePanel();
+      await closePanel();
       await waitFor(() => !composerOpen(), 1500);
-      return {};
     }
     // A dialog can spend the first press on taking the focus (closePanel).
     for (let i = 0; i < 3 && composerDialog(); i++) {
       dialogClose(composerDialog()).click();
       await waitFor(() => !composerDialog(), 800);
     }
-    if (composerDialog()) return null;
-    const done = panelDone();
-    if (!done) return {};
-    done.click();
-    await waitFor(() => !panelDone(), 800);
-    return { old: kind !== 'new' && panelDone() ? panelDone().closest('[data-testid="drawerAnimatedDiv"]') : null };
+    if (composerDialog()) return false;
+    if (panelDone()) {
+      panelDone().click();
+      await waitFor(() => !panelDone(), 800);
+      aside = kind !== 'new' && !!panelDone();
+    }
+    return true;
   }
   // before: the dialogs that were up before the press, which stay.
-  async function composerReady(before, old) {
+  async function composerReady(before) {
     const t0 = Date.now();
-    if (await waitFor(() => composerOpen() && !(old && old.contains(editor())), COMPOSER_MS)) return { ok: true, ms: Date.now() - t0 };
+    if (await waitFor(composerOpen, COMPOSER_MS)) return { ok: true, ms: Date.now() - t0 };
     // closePanel needs the text box, so what opened without one is closed here.
     const d = composerDialog() || dialogs().find((x) => !before.includes(x) && dialogClose(x));
-    const close = d ? dialogClose(d) : panelDone();
+    const close = d ? dialogClose(d) : aside ? null : panelDone();
     if (close) close.click();
     return { ok: false, reason: 'noopen', step: close ? 'no text box' : 'no panel' };
   }
   // keep: what it holds may be the person's, so it is not cleared.
-  const STUCK = { ok: false, reason: 'noopen', step: 'an older one stayed open', keep: true };
+  const STUCK = { ok: false, reason: 'stuck', keep: true };
 
   // Opens X Pro’s own composer: a reply, a quote, a new post, or an edit.
   async function openComposer(kind, id, mapping, hint) {
     if (kind === 'edit') return openEdit(id, mapping, hint);
-    const away = await composerAway(kind);
-    if (!away) return STUCK;
+    if (!(await composerAway(kind))) return STUCK;
     const before = dialogs();
     if (kind === 'new') {
       // The button toggles X Pro’s compose panel, so press it only when closed.
@@ -587,7 +591,7 @@
         quote.click();
       }
     }
-    return composerReady(before, away.old);
+    return composerReady(before);
   }
 
   // An edit opens from the post's More menu: X Pro's item (testID edit,
@@ -595,8 +599,7 @@
   // text, its media and quoted post kept, and an Update button. X Pro
   // offers it only while the post can still be edited.
   async function openEdit(id, mapping, hint) {
-    const away = await composerAway('edit');
-    if (!away) return STUCK;
+    if (!(await composerAway('edit'))) return STUCK;
     const before = dialogs();
     const open = await openPostMenu(id, mapping, hint, 'more');
     if (!open) return { ok: false, reason: 'notfound' };
@@ -608,7 +611,7 @@
     }
     item.click();
     try {
-      const r = await composerReady(before, away.old);
+      const r = await composerReady(before);
       // The post's own text arrives a moment after the editor.
       if (r.ok) await waitFor(() => editor() && norm(editor().innerText), 1500);
       return r;
@@ -634,7 +637,7 @@
   // this one; fillAndPost moves it and always puts it back to 0.
   let item = 0;
   function editor() {
-    const all = Array.from(document.querySelectorAll('[data-testid="tweetTextarea_' + item + '"]')).filter((e) => !e.closest('[data-testid^="inline_reply"], [data-testid="cellInnerDiv"]'));
+    const all = Array.from(document.querySelectorAll('[data-testid="tweetTextarea_' + item + '"]')).filter((e) => !e.closest('[data-testid^="inline_reply"], [data-testid="cellInnerDiv"]') && !(aside && !e.closest('[role="dialog"]')));
     const drawer = all.filter((e) => e.closest('[data-testid="drawerAnimatedDiv"], [role="dialog"]'));
     const pool = drawer.length ? drawer : all;
     return pool.length ? pool[pool.length - 1] : null;
@@ -1434,7 +1437,7 @@
   // discarded here.
   async function closePanel(discard) {
     if (!editor()) return;
-    const done = document.querySelector('[aria-label="Done"]');
+    const done = !aside && document.querySelector('[aria-label="Done"]');
     if (done) {
       done.click();
       return discard === true ? discardSheet() : undefined;
@@ -2013,6 +2016,7 @@
   }
   // o: { text, styles, files, gif }. Returns the new draft's id.
   async function saveXDraft(o) {
+    aside = false;
     if (composerOpen() || dialogOpen()) return { ok: false, reason: 'busy' };
     const held = await panelHolds();
     if (held === null) return { ok: false, reason: 'noopen' };
@@ -2052,6 +2056,7 @@
 
   // The draft in X Pro's composer, for the person to finish there.
   async function openXDraft(colId, ref) {
+    aside = false;
     if (composerOpen() || dialogOpen()) return { ok: false, reason: 'busy' };
     if (draftButton(colId, 'Select all') || draftButton(colId, 'Deselect all')) draftButton(colId, 'Done').click();
     const c = await waitFor(() => draftCell(colId, ref), 3000);

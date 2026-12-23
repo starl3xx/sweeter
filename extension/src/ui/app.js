@@ -9656,6 +9656,7 @@
     const COMPOSE_FAIL = {
       notfound: 'X Pro doesn’t have that post loaded. Your text is still here.',
       nobutton: 'X Pro’s compose button isn’t there. Your text is still here.',
+      stuck: 'X Pro still has another post open. Press ⌥X to finish or close it there, then try again. Nothing was posted; your text is still here.',
       noopen: 'X Pro’s composer didn’t open. Nothing was posted; your text is still here.',
       nomenu: 'X Pro’s quote option didn’t open. Your text is still here.',
       mismatch: 'X Pro’s composer didn’t take the text. Nothing was posted.',

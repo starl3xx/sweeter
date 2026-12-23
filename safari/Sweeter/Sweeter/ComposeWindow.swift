@@ -993,7 +993,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         others = snap.others ?? []
         leaveOut = Set((snap.leaveOut ?? []).map { $0.lowercased() })
-        community = snap.community ?? ""
+        // X Pro schedules nothing for a Community (communityPicked, schedule).
+        community = snap.when == nil ? snap.community ?? "" : ""
         showRecipients()
         let known = mediaByKey[snap.key] ?? []
         let post = { (text: String, bold: [[Int]], italic: [[Int]], files: [ComposeSnapshot.FileRef], gif: ComposeGif?, poll: ComposeSnapshot.PollRef?, marks: ComposeMarks?) -> ComposePost in
@@ -2200,6 +2201,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     private func schedule(from view: NSView) {
         if poll != nil { return say("X Pro can’t schedule a post with a poll. Remove the poll first.") }
+        if !community.isEmpty { return say("X doesn’t schedule posts to a Community. Choose Everyone first.") }
         // X Pro's own first choice, an hour from now, on the next 5 minutes.
         let hour = (Date.now.timeIntervalSince1970 + 3600) / 300
         let picker = ComposeSchedulePicker(start: when?.date ?? Date(timeIntervalSince1970: hour.rounded(.up) * 300), had: when != nil)

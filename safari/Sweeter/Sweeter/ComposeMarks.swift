@@ -464,11 +464,21 @@ final class ComposeTrimSheet: NSWindowController {
             DispatchQueue.main.async {
                 guard let self, self.watch != nil, status != .unknown else { return }
                 self.watch = nil
-                guard status == .readyToPlay, self.playerView.canBeginTrimming else { return self.end(.failure(Failed())) }
-                self.playerView.beginTrimming { [weak self] result in
-                    if result == .okButton { self?.save() } else { self?.end(.success(nil)) }
-                }
+                guard status == .readyToPlay else { return self.end(.failure(Failed())) }
+                self.trim(until: Date.now.addingTimeInterval(4))
             }
+        }
+    }
+
+    /// The player view can trim a moment after the video is ready.
+    private func trim(until limit: Date) {
+        guard playerView.canBeginTrimming else {
+            guard Date.now < limit else { return end(.failure(Failed())) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.trim(until: limit) }
+            return
+        }
+        playerView.beginTrimming { [weak self] result in
+            if result == .okButton { self?.save() } else { self?.end(.success(nil)) }
         }
     }
 

@@ -9993,7 +9993,7 @@
       compose.thread = [null].concat((draft.more || []).map((p) => Object.assign({}, p, { files: (p.files || []).slice() })));
       compose.thread[0] = Object.assign(livePost(), { marks: kind === 'edit' ? null : draft.marks || null });
       compose.leaveOut = kind === 'reply' ? (draft.leaveOut || []).slice() : [];
-      compose.community = kind === 'new' ? draft.community || '' : '';
+      compose.community = kind === 'new' && !draft.when ? draft.community || '' : '';
       cmpReply.value = draft.reply;
       syncWho();
       cmpReply.closest('.cmp-who').hidden = kind === 'reply' || kind === 'edit';

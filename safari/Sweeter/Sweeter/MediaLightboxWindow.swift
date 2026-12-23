@@ -26,6 +26,7 @@ struct LightboxPayload: Decodable {
         let h: Double?
     }
 
+    let token: Int
     let items: [Item]
     let index: Int
     let authorName: String
@@ -205,13 +206,14 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private var openBtnRef: NSButton!
 
     private var payload: LightboxPayload?
+    private var activeToken = 0
     private var currentIndex = 0
     private var loadToken = 0
     private var player: AVPlayer?
     private var looper: AVPlayerLooper?
     private var sharePicker: NSSharingServicePicker?
 
-    var onClose: (() -> Void)?
+    var onClose: ((Int) -> Void)?
     var window: NSWindow { panel }
     var isVisible: Bool { panel.isVisible }
 
@@ -392,6 +394,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
               !p.items.isEmpty else { return }
 
         payload = p
+        activeToken = p.token
         currentIndex = max(0, min(p.index, p.items.count - 1))
 
         if !panel.isVisible {
@@ -416,10 +419,12 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
 
     func close(notify: Bool = true) {
         let wasVisible = panel.isVisible
+        let tok = activeToken
+        activeToken = 0
         teardownVideo()
         loadToken += 1
         panel.orderOut(nil)
-        if wasVisible && notify { onClose?() }
+        if wasVisible && notify && tok > 0 { onClose?(tok) }
     }
 
     private func teardownVideo() {
@@ -715,9 +720,11 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        let tok = activeToken
+        activeToken = 0
         teardownVideo()
         loadToken += 1
-        onClose?()
+        if tok > 0 { onClose?(tok) }
     }
 }
 

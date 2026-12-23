@@ -4054,9 +4054,12 @@
       const at = items.indexOf((post.media || [])[index || 0]);
       const startIndex = at < 0 ? 0 : at;
       if (native && native.openLightbox) {
+        const token = ++lbSeq;
+        lbToken = token;
         nativeLbOpen = true;
         const text = post.plain.length > 280 ? post.plain.slice(0, 280) + '…' : post.plain;
         native.openLightbox({
+          token,
           items: items.map((m) => ({
             type: m.type,
             url: m.type === 'photo' ? sized(m.url, 'large') : safeUrl(m.videoUrl),
@@ -4257,8 +4260,11 @@
       showLightbox();
     }
 
+    let lbSeq = 0;
+    let lbToken = 0;
     let nativeLbOpen = false;
     function closeLightbox() {
+      lbToken = ++lbSeq;
       nativeLbOpen = false;
       if (native && native.closeLightbox) native.closeLightbox();
       lbEl.hidden = true;
@@ -12745,12 +12751,15 @@
       add('reload', 'Reload X Pro', 'Sweeter', () => location.reload());
       return out;
     }
+    let paletteSeq = 0;
+    let paletteToken = 0;
     let palettePending = null;
     let nativePaletteOpen = false;
     const palette = Sweeter.palette ? Sweeter.palette.create({ root: app, icon, commands: paletteCommands, onClose: () => {
       if (!shadow.activeElement) app.focus({ preventScroll: true });
     } }) : null;
     function closePalette() {
+      paletteToken = ++paletteSeq;
       nativePaletteOpen = false;
       palettePending = null;
       if (native && native.closePalette) native.closePalette();
@@ -12760,10 +12769,13 @@
       closePop();
       if (native && native.openPalette) {
         const cmds = paletteCommands();
+        const token = ++paletteSeq;
+        paletteToken = token;
         palettePending = new Map(cmds.map((c) => [c.id, c.run]));
         nativePaletteOpen = true;
         const look = typeof macLook === 'function' ? macLook() : { dark: true, solid: '#4590E6', onAccent: '#FFFFFF' };
         native.openPalette({
+          token,
           dark: !!look.dark,
           accent: look.solid || '#4590E6',
           onAccent: look.onAccent || '#FFFFFF',
@@ -14275,17 +14287,25 @@
             return;
           }
           case 'nativeClosed': {
-            if (arg === 'palette') {
+            const [kind, tok] = String(arg || '').split('\n');
+            const n = Number(tok);
+            if (kind === 'palette' && n === paletteToken) {
               nativePaletteOpen = false;
               palettePending = null;
-            } else if (arg === 'lightbox') {
+            } else if (kind === 'lightbox' && n === lbToken) {
               nativeLbOpen = false;
             }
             return;
           }
           case 'paletteRun': {
+            const raw = String(arg || '');
+            const nl = raw.indexOf('\n');
+            if (nl < 0) return;
+            const tok = Number(raw.slice(0, nl));
+            const id = raw.slice(nl + 1);
+            if (!nativePaletteOpen || tok !== paletteToken) return;
             nativePaletteOpen = false;
-            const fn = palettePending && palettePending.get(arg);
+            const fn = palettePending && palettePending.get(id);
             palettePending = null;
             if (fn) fn();
             return;

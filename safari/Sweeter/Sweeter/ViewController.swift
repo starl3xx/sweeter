@@ -433,8 +433,8 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         case "openPalette":
             let pal = commandPalette ?? {
                 let p = CommandPaletteController()
-                p.onRun = { [weak self] id in self?.command("paletteRun:\(id)") }
-                p.onClose = { [weak self] in self?.command("nativeClosed:palette") }
+                p.onRun = { [weak self] token, id in self?.command("paletteRun:\(token)\n\(id)") }
+                p.onClose = { [weak self] token in self?.command("nativeClosed:palette\n\(token)") }
                 commandPalette = p
                 return p
             }()
@@ -446,7 +446,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         case "openLightbox":
             let lb = mediaLightbox ?? {
                 let w = MediaLightboxController()
-                w.onClose = { [weak self] in self?.command("nativeClosed:lightbox") }
+                w.onClose = { [weak self] token in self?.command("nativeClosed:lightbox\n\(token)") }
                 mediaLightbox = w
                 return w
             }()
@@ -886,10 +886,6 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         }
         if iconPicker?.isVisible == true {
             iconPicker?.close(commit: false)
-            return done(true)
-        }
-        if mediaLightbox?.isVisible == true {
-            mediaLightbox?.close()
             return done(true)
         }
         webView.evaluateJavaScript("!!(Sweeter.native && Sweeter.native.closeTop && Sweeter.native.closeTop())", in: nil, in: world) { result in

@@ -26,6 +26,7 @@ struct CommandPalettePayload: Decodable {
         var isDanger: Bool { danger ?? false }
     }
 
+    let token: Int
     let dark: Bool
     let accent: String
     let onAccent: String
@@ -414,10 +415,11 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private var accentColor: NSColor = .controlAccentColor
     private var onAccentColor: NSColor = .white
     private var closing = false
+    private var activeToken = 0
     private weak var parentWindow: NSWindow?
 
-    var onRun: ((String) -> Void)?
-    var onClose: (() -> Void)?
+    var onRun: ((Int, String) -> Void)?
+    var onClose: ((Int) -> Void)?
     var isVisible: Bool { panel.isVisible }
     var window: NSWindow { panel }
 
@@ -578,6 +580,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         }
 
         closing = false
+        activeToken = payload.token
         parentWindow = parent
         panel.setFrame(NSRect(origin: origin, size: NSSize(width: Self.panelWidth, height: height)), display: true)
         panel.makeKeyAndOrderFront(nil)
@@ -587,13 +590,14 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     func close(restoreParent: Bool = false, notify: Bool = true) {
         guard !closing else { return }
         let wasVisible = panel.isVisible
+        let tok = activeToken
         closing = true
         panel.orderOut(nil)
         if restoreParent, let p = parentWindow, p.isVisible {
             p.makeKeyAndOrderFront(nil)
         }
         closing = false
-        if wasVisible && notify { onClose?() }
+        if wasVisible && notify && tok > 0 { onClose?(tok) }
     }
 
     private func refreshResults() {
@@ -632,8 +636,9 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         recentIds.removeAll { $0 == item.id }
         recentIds.insert(item.id, at: 0)
         if recentIds.count > Self.maxRecent { recentIds.removeLast() }
+        let tok = activeToken
         close(restoreParent: true, notify: false)
-        onRun?(item.id)
+        if tok > 0 { onRun?(tok, item.id) }
     }
 
     @objc private func rowClicked() {

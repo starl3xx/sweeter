@@ -197,3 +197,18 @@ test('an article card takes its color from the cover, as x.com does', () => {
   delete info.color_info;
   ok(!as('large').includes('tone') && as('large').includes('<img src='), 'no palette: the plain card');
 });
+
+test('action bar stamps narrow-column drop breakpoints instead of relying on :has()', () => {
+  const p = N.post(F.tweet({ text: 'bar' }), 0);
+  const all = R.acts(p, ctx());
+  ok(all.includes('data-act="open" data-drop="6"'), '8 items: open drops at cap 6');
+  ok(all.includes('data-act="copy" data-drop="6"'), '8 items: copy drops at cap 6');
+  ok(all.includes('class="vw" data-drop="5"'), '8 items: views drop at cap 5');
+  const noOpen = R.acts(p, ctx({ settings: Object.assign({}, ctx().settings, { barOpen: false }) }));
+  ok(noOpen.includes('data-act="copy" data-drop="6"'), '7 items w/o open: copy drops at cap 6');
+  ok(noOpen.includes('class="vw" data-drop="5"'), '7 items w/o open: views drop at cap 5');
+  const five = R.acts(p, ctx({ settings: Object.assign({}, ctx().settings, { barOpen: false, barCopy: false, barMore: false }) }));
+  ok(five.includes('class="vw" data-drop="4"'), '5 items: views drop at cap 4');
+  const four = R.acts(p, ctx({ settings: Object.assign({}, ctx().settings, { barOpen: false, barCopy: false, barMore: false, barBookmark: false }) }));
+  ok(!four.includes('data-drop='), '4 items: nothing drops');
+});

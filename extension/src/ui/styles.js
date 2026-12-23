@@ -92,41 +92,20 @@
     .join('\n');
   Sweeter.PALETTES = PALETTES;
 
-  // The coin a token pill shows until its logo is known, and the glyphs an
-  // address pill takes once the chain says what it is (CSS masks).
+  // The coin a token pill shows until its logo is known, the glyphs an
+  // address pill takes once the chain says what it is, and the monochrome
+  // feed icons (shared CSS masks so each post doesn't inline ~6 KB of SVG).
   const MASK = (name) => 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><path d="' + ((Sweeter.SYMBOLS && Sweeter.SYMBOLS[name]) || '') + '"/></svg>') + '")';
   const COIN = MASK('coin');
-
-  // A narrow column's action bar: at most `cap` items stay, and the ones
-  // past that step aside in this order: Open on x.com, Copy link, the view
-  // count (only the ones Settings ▸ General ▸ Action bar shows count, so
-  // turning one off makes room for the rest). One rule per bar length (up
-  // to all 8 items) and per mix of the earlier ones present.
-  const BAR_ITEMS = 8;
-  const BAR_STEP = ['[data-act="open"]', '[data-act="copy"]', '.vw'];
-  function barSteps(cap) {
-    const rules = [];
-    for (let n = cap + 1; n <= BAR_ITEMS; n++) {
-      const len = '.acts:has(> :nth-child(' + n + '))' + (n < BAR_ITEMS ? ':not(:has(> :nth-child(' + (n + 1) + ')))' : '');
-      for (let i = 0; i < BAR_STEP.length; i++) {
-        for (let mix = 0; mix < 1 << i; mix++) {
-          let ahead = 0;
-          let sel = len;
-          for (let j = 0; j < i; j++) {
-            const there = (mix >> j) & 1;
-            ahead += there;
-            sel += there ? ':has(> ' + BAR_STEP[j] + ')' : ':not(:has(> ' + BAR_STEP[j] + '))';
-          }
-          if (ahead < n - cap) rules.push(sel + ' > ' + BAR_STEP[i]);
-        }
-      }
-    }
-    return rules.join(',') + '{display:none}';
-  }
+  const FEED_ICON_NAMES = ['reply', 'repost', 'repostOn', 'like', 'likeOn', 'chartbar', 'bookmark', 'bookmarkOn', 'more', 'link', 'open', 'pencil', 'lock'];
+  const FEED_ICON_VARS = FEED_ICON_NAMES.map((n) => '--i-' + n + ':' + MASK(n)).join(';');
+  const FEED_ICON_RULES = '.ic{display:inline-block;flex:none;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}' +
+    FEED_ICON_NAMES.map((n) => '.ic-' + n + '{--ic:var(--i-' + n + ')}').join('');
 
   Sweeter.css = `
 :host{all:initial}
-.app,.popout{--coin:${COIN};--wallet:${MASK('wallet')};--nft:${MASK('nft')};--cube:${MASK('cube')}}
+.app,.popout{--coin:${COIN};--wallet:${MASK('wallet')};--nft:${MASK('nft')};--cube:${MASK('cube')};${FEED_ICON_VARS}}
+${FEED_ICON_RULES}
 *{box-sizing:border-box}
 .app{${LIGHT}
   --fs:14px; --chh:26px; --av:calc(var(--fs) * 2.475); /* avatar: 75% of Tweetbot’s 3.3em */ --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
@@ -180,7 +159,7 @@ img{display:block}
    browser measured the max-content width of every post each time a cell
    changed (most of Sweeter's idle CPU, measured 2026-10-02). */
 .cols{flex:1 1 0;display:flex;gap:1px;overflow-x:auto;overflow-y:hidden;min-width:0;scrollbar-width:thin}
-.col{flex:1 0 var(--colw,345px);max-width:520px;display:flex;flex-direction:column;background:var(--bg);min-width:0;position:relative;contain:layout paint;contain:layout paint inline-size;container:col/inline-size}
+.col{flex:1 0 var(--colw,345px);max-width:520px;display:flex;flex-direction:column;background:var(--bg);min-width:0;position:relative;contain:layout paint inline-size;container:col/inline-size}
 .col:nth-last-child(1 of .col){max-width:none}
 /* A column the person sized (drag its right edge; Sweeter only). */
 .col.sized{flex:0 0 var(--w);max-width:none}
@@ -230,17 +209,18 @@ img{display:block}
 .sbar{position:absolute;right:0;bottom:0;width:12px;z-index:3;opacity:0;pointer-events:none;transition:opacity .25s ease}
 .sbar.on{opacity:1;pointer-events:auto}
 .sbar[hidden]{display:none}
-.sthumb{position:absolute;right:2px;top:0;width:6px;border-radius:3px;background:var(--thumb);transition:width .12s ease-out;will-change:transform}
+.sthumb{position:absolute;right:2px;top:0;width:6px;border-radius:3px;background:var(--thumb);transition:width .12s ease-out}
+.sbar.on .sthumb{will-change:transform}
 .sbar.drag .sthumb{width:8px}
 .empty{padding:40px 16px;text-align:center;color:var(--t3)}
 .foot{padding:14px;text-align:center;color:var(--t3);font-size:.86em}
 
 /* cells */
-.cell{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:10px 12px 9px;border-bottom:1px solid var(--sep);background:var(--bg)}
+.cell{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:10px 12px 9px;border-bottom:1px solid var(--sep);background:var(--bg);contain:layout style}
 .cell.mention{background:var(--mention);box-shadow:inset 3px 0 0 var(--accent-solid)}
 .cell.sel{--t3:var(--num);background:var(--sel);border-bottom-color:var(--selsep)}
 .thread .cell{border-bottom:0}
-.thread{border-bottom:1px solid var(--sep)}
+.thread{border-bottom:1px solid var(--sep);contain:layout style}
 /* thread line: from under each avatar to the next avatar, unbroken across
    the cell boundary (the part below one avatar plus the part above the next) */
 .thread .cell:not(:last-child)::after,.dlist .cell.ancestor::after{content:"";position:absolute;left:calc(12px + var(--av) / 2 - 1px);top:calc(10px + var(--av) + 4px);bottom:0;width:2px;border-radius:1px;background:var(--thread);pointer-events:none}
@@ -292,9 +272,9 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .ctx{display:flex;align-items:center;gap:5px;color:var(--t3);font-size:.86em;margin-top:5px}
 .rtop{grid-column:1 / -1;display:grid;grid-template-columns:calc(var(--av)) minmax(0,1fr);gap:10px;align-items:center;margin:-3px 0 -6px;color:var(--t3);font-size:.82em;font-weight:600;min-width:0}
 .rtop .ri{display:flex;justify-content:flex-end}
-.rtop svg{width:14px;height:14px;color:var(--rt)}
+.rtop svg,.rtop .ic{width:14px;height:14px;color:var(--rt)}
 .rtop span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ctx svg{width:13px;height:13px;color:var(--rt);flex:0 0 auto}
+.ctx svg,.ctx .ic{width:13px;height:13px;color:var(--rt);flex:0 0 auto}
 .quote{margin-top:7px;background:var(--quote);border-radius:6px;padding:7px 9px;font-size:.93em;cursor:pointer}
 .cell.mention .quote{background:var(--mquote)}
 .quote .meta{gap:4px}
@@ -309,7 +289,7 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .pst b{color:var(--t1);font-weight:600}
 /* edited posts, community notes, who can reply (render.js) */
 .edt{display:inline-flex;flex:0 0 auto;align-self:center;color:var(--t3)}
-.edt svg{width:.86em;height:.86em}
+.edt svg,.edt .ic{width:.86em;height:.86em}
 .stale{display:block;margin-top:6px;color:var(--t3);font-size:.86em}
 .stale b{color:var(--accent);font-weight:600}
 .bw{margin-top:8px;border:1px solid var(--div);border-radius:8px;overflow:hidden;font-size:.93em}
@@ -454,14 +434,14 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .acts{display:none;gap:2px;margin-top:6px;margin-left:-8px}
 .acts button,.acts a{background:none;border:0;padding:4px 10px 4px 8px;color:var(--act);cursor:pointer;border-radius:5px;display:flex;align-items:center;gap:4px;font-size:.82em}
 .cell.sel .acts button,.cell.sel .acts a,.cell.sel .acts .vw{color:color-mix(in srgb,var(--accent) 95%,var(--t1))}
-.acts svg{width:17px;height:17px}
+.acts svg,.acts .ic{width:17px;height:17px}
 .acts .on-like{color:var(--fav-on) !important}
 .acts .on-rt{color:var(--rt-on) !important}
 .acts .on-bm{color:color-mix(in srgb,var(--accent) 95%,var(--t1)) !important}
 /* The icon carries the color; its number stays readable. */
 .acts .cnt{color:var(--num);font-variant-numeric:tabular-nums}
 .acts .vw{display:flex;align-items:center;gap:4px;padding:4px 10px 4px 8px;color:var(--act);font-size:.82em;cursor:default}
-.acts .vw svg{width:15px;height:15px}
+.acts .vw svg,.acts .vw .ic{width:15px;height:15px}
 /* One line, always, in a column: an item with no room wraps out of sight
    whole (the last first) rather than overflowing the post, whatever the
    font size. The reader's bar is not in a column and keeps every item. */
@@ -471,13 +451,12 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
    X's does, so its items share what room there is. */
 @container col (max-width:31.5em){.acts{justify-content:space-between;gap:0;margin-left:-6px;margin-right:-6px}.acts button,.acts a,.acts .vw{padding:4px 6px;gap:3px}}
 /* Narrower still, as few items step aside as the room needs, counting only
-   the ones Settings ▸ General ▸ Action bar shows (so turning one off makes
-   room for the rest): Open on x.com first (the post's time opens the same
-   page), then Copy link, then the view count; the buttons tighten too. */
-@container col (max-width:26.5em){${barSteps(6)}.acts{margin-left:-4px;margin-right:-4px}.acts button,.acts a,.acts .vw{padding:4px}}
-@container col (max-width:22.75em){.acts svg,.acts .vw svg{width:15px;height:15px}.acts button,.acts a,.acts .vw{padding:4px 3px}}
-@container col (max-width:21.25em){${barSteps(5)}}
-@container col (max-width:20em){${barSteps(4)}}
+   the ones Settings ▸ General ▸ Action bar shows (render.js stamps data-drop
+   with the breakpoint at which Open, Copy, or Views steps aside). */
+@container col (max-width:26.5em){.acts > [data-drop="6"]{display:none}.acts{margin-left:-4px;margin-right:-4px}.acts button,.acts a,.acts .vw{padding:4px}}
+@container col (max-width:22.75em){.acts svg,.acts .ic,.acts .vw svg,.acts .vw .ic{width:15px;height:15px}.acts button,.acts a,.acts .vw{padding:4px 3px}}
+@container col (max-width:21.25em){.acts > [data-drop="5"]{display:none}}
+@container col (max-width:20em){.acts > [data-drop="4"]{display:none}}
 .acts button.busy{opacity:.45;pointer-events:none}
 .acts button.off{opacity:.45}
 .acts button.off:hover{color:var(--act)}
@@ -1339,8 +1318,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
    on a glow of the icon's sky and pink (eight poses, 130 ms each, from
    loader.js), and a line fills as columns load. The Mac app's LaunchCover
    (ViewController.swift) draws the same before it. */
-.boot{position:absolute;inset:0 0 0 76px;z-index:3;display:grid;place-items:center;background:radial-gradient(circle 240px at calc(50% - 40px) calc(50% - 60px),var(--glow-sky),transparent),radial-gradient(circle 220px at calc(50% + 40px) calc(50% - 40px),var(--glow-pink),transparent),var(--bg);transition:opacity .4s ease,filter .4s ease,transform .4s ease}
-.boot.done{opacity:0;filter:blur(4px);transform:scale(.99);pointer-events:none}
+.boot{position:absolute;inset:0 0 0 76px;z-index:3;display:grid;place-items:center;background:radial-gradient(circle 240px at calc(50% - 40px) calc(50% - 60px),var(--glow-sky),transparent),radial-gradient(circle 220px at calc(50% + 40px) calc(50% - 40px),var(--glow-pink),transparent),var(--bg);transition:opacity .4s ease,transform .4s ease}
+.boot.done{opacity:0;transform:scale(.99);pointer-events:none}
 .boot-in{display:flex;flex-direction:column;align-items:center;color:var(--t3);font-size:13px;line-height:16px}
 /* The strip slides by transform, which the compositor runs even while the
    page is busy loading columns (a moving background-position waits on it). */
@@ -1362,9 +1341,9 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .col.arrive{animation:sweeter-col .55s cubic-bezier(.2,.85,.25,1) both;animation-delay:var(--d,0ms)}
 @keyframes sweeter-col{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 
-/* like and repost: the new icon scales in from .25 with a 4px blur */
-@keyframes sweeter-swap{from{scale:.25;opacity:0;filter:blur(4px)}to{scale:1;opacity:1;filter:blur(0)}}
-.acts .swap svg{animation:sweeter-swap .28s cubic-bezier(.2,.85,.25,1)}
+/* like and repost: the new icon scales in from .25 */
+@keyframes sweeter-swap{from{scale:.25;opacity:0}to{scale:1;opacity:1}}
+.acts .swap svg,.acts .swap .ic{animation:sweeter-swap .24s cubic-bezier(.2,.85,.25,1)}
 
 /* A highlight slides to the tab that was clicked (app.js slideTo). */
 @keyframes sweeter-slide{from{translate:var(--from) 0;width:var(--was)}}
@@ -1403,7 +1382,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .pill.bump{animation:sweeter-bump .35s ease-out}
 
 /* pressed buttons shrink a touch */
-button{transition:scale .2s ease-out}
+.acts button,.tab,.ptab,.round,.btn,.lnk,.more,.ch .mini,.pch{transition:scale .2s ease-out}
 button:active:not([disabled]){scale:.97}
 .acts button:active:not([disabled]),.tab:active,.ptab:active{scale:.95}
 /* keyboard focus */

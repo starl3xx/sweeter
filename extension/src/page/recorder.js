@@ -200,7 +200,7 @@
 
   const DROP_KEYS = new Set(['clientEventInfo', 'feedbackInfo', 'quick_promote_eligibility', 'unmention_data', 'grok_analysis_button', 'grok_analysis_followups', 'ext_views']);
   function stripNoise(obj, depth) {
-    if (!obj || typeof obj !== 'object' || depth > 8) return;
+    if (!obj || typeof obj !== 'object' || depth > 10) return;
     if (Array.isArray(obj)) {
       for (let i = 0; i < obj.length; i++) stripNoise(obj[i], depth + 1);
       return;
@@ -223,9 +223,35 @@
       else stripNoise(obj[k], depth + 1);
     }
   }
+  // Non-mutating variant for live XHR responseType === 'json' objects shared with X Pro.
+  function cloneStripped(obj, depth) {
+    if (!obj || typeof obj !== 'object' || depth > 10) return obj;
+    if (Array.isArray(obj)) {
+      const out = new Array(obj.length);
+      for (let i = 0; i < obj.length; i++) out[i] = cloneStripped(obj[i], depth + 1);
+      return out;
+    }
+    const out = {};
+    for (const k of Object.keys(obj)) {
+      if (DROP_KEYS.has(k)) continue;
+      if (k === 'entries' && Array.isArray(obj.entries)) {
+        const keep = [];
+        for (let i = 0; i < obj.entries.length; i++) {
+          const en = obj.entries[i];
+          const ic = en && en.content && en.content.itemContent;
+          if (ic && ic.promotedMetadata) continue;
+          keep.push(cloneStripped(en, depth + 1));
+        }
+        out.entries = keep;
+      } else {
+        out[k] = cloneStripped(obj[k], depth + 1);
+      }
+    }
+    return out;
+  }
   const POSTING = new Set(['CreateTweet', 'CreateNoteTweet', 'CreateScheduledTweet']);
   const GIFS = new Set(['GifSearch', 'GifEnumerateCategory']);
-  function trim(op, json, status) {
+  function trim(op, json, status, owned) {
     if (GIFS.has(op)) {
       try {
         const d = json.data || {};
@@ -257,8 +283,11 @@
       return { status: status || 0, id: id ? String(id) : null, post: id ? r.tweet_results.result : null, error: err ? { code: err.code || null, message: String(err.message || '').slice(0, 300) } : !id && status !== 200 ? { code: null, message: 'HTTP ' + status } : null };
     }
     if (op !== 'ViewerAccountSync') {
-      stripNoise(json, 0);
-      return json;
+      if (owned) {
+        stripNoise(json, 0);
+        return json;
+      }
+      return cloneStripped(json, 0);
     }
     try {
       const v = json.data.viewer_v2;
@@ -316,8 +345,8 @@
   // come back in the other order, and the later request is the one X keeps.
   let sent = 0;
 
-  function emit(op, vars, body, seq, status) {
-    body = trim(op, body, status);
+  function emit(op, vars, body, seq, status, owned) {
+    body = trim(op, body, status, owned);
     if (!body) return;
     try {
       window.postMessage({ __sweeter: 1, op, vars: vars || {}, body, seq }, location.origin);
@@ -374,12 +403,16 @@
             return;
           }
           let json = null;
+          let owned = true;
           try {
             if (this.responseType === '' || this.responseType === 'text') json = JSON.parse(this.responseText);
-            else if (this.responseType === 'json') json = this.response;
+            else if (this.responseType === 'json') {
+              json = this.response;
+              owned = false;
+            }
           } catch (e) {}
           try {
-            if (json || posting) emit(op, posting ? {} : varsOf(url, body), json || {}, seq, this.status);
+            if (json || posting) emit(op, posting ? {} : varsOf(url, body), json || {}, seq, this.status, owned);
           } catch (e) {}
         }, { once: true });
       }
@@ -403,7 +436,7 @@
           }
           r.clone()
             .json()
-            .then((json) => emit(op, posting ? {} : varsOf(url, init && init.body), json, seq, r.status), () => posting && emit(op, {}, {}, seq, r.status));
+            .then((json) => emit(op, posting ? {} : varsOf(url, init && init.body), json, seq, r.status, true), () => posting && emit(op, {}, {}, seq, r.status, true));
         }, () => {});
       }
       return p;

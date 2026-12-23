@@ -4094,7 +4094,9 @@
       // stack there: close a conversation another of them has open.
       const mine = mapOf(c);
       for (const o of cols.values()) if (o !== c && o.detail && mapOf(o) && mine && mapOf(o).id === mine.id) dropDetail(o);
+      if (c.detail) store.unpinDetail(c.detail.id);
       const d = (c.detail = { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0 });
+      store.pinDetail(post.id);
       ensurePane(c);
       renderDetail(c, true);
       // Closed before X Pro found the post: X Pro opens nothing (still).
@@ -4240,6 +4242,7 @@
 
     // Sweeter’s pane only; X Pro’s stack is left for the caller.
     function dropDetail(c) {
+      if (c.detail) store.unpinDetail(c.detail.id);
       c.detail = null;
       if (c.dsb && c.dsb.destroy) {
         c.dsb.destroy();
@@ -4676,12 +4679,18 @@
       return !body || body.every((b) => b.t !== 'post' || !!embedded(b.id));
     }
 
+    function setReader(next) {
+      if (rd) store.unpinDetail(rd.id);
+      rd = next;
+      if (rd) store.pinDetail(rd.id);
+    }
+
     function openReader(post, key) {
       if (!post || !post.article) return;
       closePop();
       const token = ++rdToken;
       const full = articleOf(post.id);
-      rd = { id: post.id, post: full || post, key: key || null, state: full ? 'ready' : 'loading', token };
+      setReader({ id: post.id, post: full || post, key: key || null, state: full ? 'ready' : 'loading', token });
       rdBack.hidden = false;
       applyReaderStyle();
       renderReader(true);
@@ -4780,7 +4789,7 @@
       if (chain.length < 2) return;
       closePop();
       const t = threadArticle(chain);
-      rd = { id: chain[0].id, post: t.post, key: c.vid, state: 'ready', token: ++rdToken, find: (id) => t.quotes.get(id) || embedded(id) };
+      setReader({ id: chain[0].id, post: t.post, key: c.vid, state: 'ready', token: ++rdToken, find: (id) => t.quotes.get(id) || embedded(id) });
       rdBack.hidden = false;
       applyReaderStyle();
       renderReader(true);
@@ -4910,7 +4919,7 @@
 
     function closeReader() {
       if (!rd) return;
-      rd = null;
+      setReader(null);
       rdToken++;
       rdBack.hidden = true;
       for (const v of rdPage.querySelectorAll('video')) v.pause();

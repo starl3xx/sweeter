@@ -33,11 +33,31 @@ function page(covered) {
       return Promise.resolve();
     }
   }
-  function XMLHttpRequest() {}
-  XMLHttpRequest.prototype = { open() {}, send() {} };
-  const window = { HTMLMediaElement, name: '', open() {}, addEventListener() {}, postMessage() {} };
+  function XMLHttpRequest() {
+    this._listeners = {};
+  }
+  XMLHttpRequest.prototype = {
+    open() {},
+    send() {},
+    addEventListener(ev, fn) {
+      (this._listeners[ev] || (this._listeners[ev] = [])).push(fn);
+    },
+    _fire(ev) {
+      for (const fn of this._listeners[ev] || []) fn.call(this);
+    },
+  };
+  const posted = [];
+  const window = {
+    HTMLMediaElement,
+    name: '',
+    open() {},
+    addEventListener() {},
+    postMessage(msg, origin) {
+      posted.push({ msg, origin });
+    },
+  };
   vm.runInNewContext(src, { window, location: { hostname: 'pro.x.com', href: 'https://pro.x.com/', origin: 'https://pro.x.com' }, document: doc, XMLHttpRequest, URL, console, setTimeout });
-  return { loads, plays, HTMLMediaElement };
+  return { loads, plays, posted, HTMLMediaElement, XMLHttpRequest };
 }
 
 test('load() on a video with nothing to load is skipped, and no other', () => {
@@ -66,4 +86,40 @@ test('muted X Pro videos do not start playing or reload detached while covered',
   const inShadow = new HTMLMediaElement({ muted: true, _root: { shadow: true }, attrs: { src: 'https://video.twimg.com/a.mp4' } });
   inShadow.play();
   eq(plays.length, 2, 'Sweeter shadow DOM video still plays');
+});
+
+test('responseType json strips noise for Sweeter without mutating live XHR response', () => {
+  const { posted, XMLHttpRequest } = page(true);
+  const live = {
+    data: {
+      home: {
+        home_timeline_urt: {
+          instructions: [
+            {
+              entries: [
+                { entryId: 'ad-1', content: { itemContent: { promotedMetadata: { impressionId: 'x' } }, clientEventInfo: { component: 'ad' } } },
+                { entryId: 'tweet-1', content: { itemContent: { tweet_results: { result: { rest_id: '1' } } }, clientEventInfo: { component: 'tweet' } } },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  };
+  const xhr = new XMLHttpRequest();
+  xhr.responseType = 'json';
+  xhr.status = 200;
+  xhr.response = live;
+  xhr.open('GET', 'https://pro.x.com/i/api/graphql/abc123/HomeTimeline?variables=%7B%7D');
+  xhr.send();
+  xhr._fire('load');
+  eq(posted.length, 1, 'message posted');
+  eq(posted[0].origin, 'https://pro.x.com', 'scoped to location.origin');
+  const sentEntries = posted[0].msg.body.data.home.home_timeline_urt.instructions[0].entries;
+  eq(sentEntries.length, 1, 'promoted entry stripped in posted message');
+  eq(sentEntries[0].entryId, 'tweet-1');
+  eq(sentEntries[0].content.clientEventInfo, undefined, 'clientEventInfo stripped in posted message');
+  const liveEntries = live.data.home.home_timeline_urt.instructions[0].entries;
+  eq(liveEntries.length, 2, 'live XHR response entries untouched');
+  eq(liveEntries[1].content.clientEventInfo.component, 'tweet', 'live XHR response clientEventInfo untouched');
 });

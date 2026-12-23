@@ -39,6 +39,8 @@
     const SPACES_MAX = 100;
     const profiles = new Map();
     const profileIds = new Map(); // user id -> lowercase handle
+    const handleIds = new Map(); // lowercase handle -> user id (retained across profile eviction)
+    const pinnedDetails = new Map(); // focal post id -> open sheet/reader refcount
     const timelines = new Map(); // user id -> Map(op -> { blocks, sorted })
     const watched = new Set();
     let timelineSeq = 0; // which of a person's timelines X Pro loaded last
@@ -355,18 +357,27 @@
         const pr = N.profile(msg.body);
         if (!pr) return null;
         const hl = pr.handle.toLowerCase();
+        const uidStr = pr.id ? String(pr.id) : null;
         profiles.delete(hl);
         profiles.set(hl, pr);
-        profileIds.set(String(pr.id), hl);
-        while (profiles.size > PROFILES_MAX) {
-          const oldest = profiles.keys().next().value;
-          const oldPr = profiles.get(oldest);
-          profiles.delete(oldest);
-          if (oldPr && !watched.has(String(oldPr.id))) profileIds.delete(String(oldPr.id));
+        if (uidStr) {
+          profileIds.set(uidStr, hl);
+          handleIds.set(hl, uidStr);
         }
         if (expected.has(hl)) {
           expected.delete(hl);
-          watched.add(String(pr.id));
+          if (uidStr) watched.add(uidStr);
+        }
+        if (profiles.size > PROFILES_MAX) {
+          for (const oldest of profiles.keys()) {
+            if (profiles.size <= PROFILES_MAX) break;
+            if (oldest === hl || expected.has(oldest)) continue;
+            const oldPr = profiles.get(oldest);
+            const oid = oldPr && oldPr.id ? String(oldPr.id) : null;
+            if (oid && (watched.has(oid) || sources.has('user:' + oid) || sources.has('likes:' + oid))) continue;
+            profiles.delete(oldest);
+            if (oid) profileIds.delete(oid);
+          }
         }
         emit('profile:' + hl);
         return 'profile:' + hl;
@@ -431,17 +442,13 @@
           }
         }
         if (!d) return null;
-        if (d.blocks.length > MAX_BLOCKS) {
-          for (const b of d.blocks.slice(MAX_BLOCKS)) d.keys.delete(b.key);
-          d.blocks.length = MAX_BLOCKS;
-        }
         d.updated = Date.now();
         details.delete(id);
         details.set(id, d);
         if (details.size > DETAILS_MAX) {
           for (const oldest of details.keys()) {
             if (details.size <= DETAILS_MAX) break;
-            if (!sources.has('conv:' + oldest)) details.delete(oldest);
+            if (oldest !== id && !sources.has('conv:' + oldest) && !pinnedDetails.has(oldest)) details.delete(oldest);
           }
         }
         emit('detail:' + id);
@@ -729,14 +736,42 @@
         return s && b ? blockTime(s, b) : null;
       },
       get: (key) => sources.get(key),
-      detail: (id) => details.get(String(id)) || null,
+      detail(id) {
+        const k = String(id);
+        const d = details.get(k);
+        if (d) {
+          details.delete(k);
+          details.set(k, d);
+        }
+        return d || null;
+      },
+      pinDetail(id) {
+        if (id == null) return;
+        const k = String(id);
+        pinnedDetails.set(k, (pinnedDetails.get(k) || 0) + 1);
+      },
+      unpinDetail(id) {
+        if (id == null) return;
+        const k = String(id);
+        const n = (pinnedDetails.get(k) || 0) - 1;
+        if (n > 0) pinnedDetails.set(k, n);
+        else pinnedDetails.delete(k);
+      },
       lastPosted: () => lastPosted,
       xDrafts: () => xDrafts,
       xSaved: () => xSaved,
       xScheduled: () => xScheduled,
       post: (id) => posts.get(String(id)) || null,
       space: (id) => spaces.get(String(id)) || null,
-      profile: (handle) => profiles.get(String(handle).toLowerCase()) || null,
+      profile(handle) {
+        const hl = String(handle).toLowerCase();
+        const pr = profiles.get(hl);
+        if (pr) {
+          profiles.delete(hl);
+          profiles.set(hl, pr);
+        }
+        return pr || null;
+      },
       // Route this person’s timelines to the profile, by id or (when only
       // the handle is known) once X Pro’s profile response names the id.
       watch(handle, id) {
@@ -785,8 +820,10 @@
       people: () => Array.from(profiles.values()),
       // The id of a person X Pro has shown, by handle.
       userId: (handle) => {
-        const pr = profiles.get(String(handle).toLowerCase());
-        return pr && pr.id ? String(pr.id) : null;
+        const hl = String(handle).toLowerCase();
+        const pr = profiles.get(hl);
+        if (pr && pr.id) return String(pr.id);
+        return handleIds.get(hl) || null;
       },
       // A source Sweeter makes itself (a merged column): its blocks come
       // from the UI, already deduplicated and numbered by post time.

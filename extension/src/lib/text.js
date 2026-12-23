@@ -167,7 +167,7 @@
     if (!HAS_SURROGATE.test(raw) && (!rawTags || !rawTags.length)) {
       const s = range ? range[0] : 0;
       const e = range ? range[1] : raw.length;
-      return unescapeEntities(raw.slice(s, e)).trim();
+      return unescapeEntities(raw.slice(s, e));
     }
     let cps = Array.from(raw);
     let s = range ? range[0] : 0;

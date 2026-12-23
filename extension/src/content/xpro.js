@@ -67,19 +67,19 @@
     return box.querySelector('[data-rfd-draggable-id="' + CSS.escape(id) + '"]');
   }
 
-  // Cache SideNav viewer handle briefly to avoid repeated DOM queries across
-  // every column in order()/isDelegated().
-  let cachedViewer = null;
+  // Cache SideNav avatar node to avoid repeated DOM queries across columns in
+  // order()/isDelegated(), while always re-reading its live data-testid so an
+  // in-place account switch is reflected immediately.
   let cachedViewerNode = null;
-  let cachedViewerAt = 0;
   function viewerHandle() {
-    const now = Date.now();
-    if (cachedViewer && cachedViewerNode && cachedViewerNode.isConnected && now - cachedViewerAt < 2000) return cachedViewer;
-    const box = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]');
-    cachedViewerNode = box;
-    cachedViewer = box ? box.getAttribute('data-testid').slice('UserAvatar-Container-'.length).toLowerCase() : null;
-    cachedViewerAt = now;
-    return cachedViewer;
+    let box = cachedViewerNode;
+    let tid = box && box.isConnected ? box.getAttribute('data-testid') || '' : '';
+    if (!tid.startsWith('UserAvatar-Container-') || !box.closest('[data-testid="SideNav_AccountSwitcher_Button"]')) {
+      box = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]');
+      cachedViewerNode = box;
+      tid = box ? box.getAttribute('data-testid') || '' : '';
+    }
+    return tid.startsWith('UserAvatar-Container-') ? tid.slice('UserAvatar-Container-'.length).toLowerCase() : null;
   }
   // The deck model order() last used, for the columns’ creators.
   let model = null;
@@ -621,11 +621,11 @@
 
   const POST_BTN_RE = /^\s*(Post|Reply|Post all|Reply all|Schedule|Update)\s*$/;
   function postButton(from) {
-    // Fast-path X Pro's standard tweet submit buttons before scanning ancestors.
-    const fast = document.querySelector('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]');
-    if (fast && POST_BTN_RE.test(fast.textContent || '')) return fast;
     let box = from;
     for (let i = 0; i < 40 && box; i++) {
+      // Fast-path X Pro's standard tweet submit buttons within this composer's ancestor.
+      const fast = box.querySelector('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]');
+      if (fast && POST_BTN_RE.test(fast.textContent || '')) return fast;
       // “Schedule” once a time is set, “Update” in an edit (module 327189).
       const b = Array.from(box.querySelectorAll('[role="button"], button')).find((x) => POST_BTN_RE.test(x.textContent || ''));
       if (b) return b;
@@ -2326,23 +2326,45 @@
   // (textarea[name=columnName], 25 characters). X Pro saves as it is typed.
   // X’s server keeps the last title when Rename is switched off, so an
   // empty name writes `fallback` (the column’s usual name) when there is one.
-  // Resolves as soon as recorder.js reports the named GraphQL op, or after ms.
-  function waitForOp(op, ms) {
-    return new Promise((resolve) => {
-      let done = false;
-      const finish = (hit) => {
-        if (done) return;
-        done = true;
-        clearTimeout(t);
-        window.removeEventListener('message', onMsg);
-        resolve(hit);
-      };
-      const onMsg = (e) => {
-        if (e.source === window && e.data && e.data.__sweeter === 1 && e.data.op === op) finish(true);
-      };
-      const t = setTimeout(() => finish(false), ms);
-      window.addEventListener('message', onMsg);
-    });
+  // Watches for a matching successful GraphQL op from recorder.js. Listening
+  // starts immediately so fast writes aren't missed, while the timeout starts
+  // only when wait(ms) is called.
+  function watchOp(op, match) {
+    let done = false;
+    let hit = false;
+    let waiter = null;
+    let timer = 0;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      hit = ok;
+      clearTimeout(timer);
+      window.removeEventListener('message', onMsg);
+      if (waiter) {
+        const w = waiter;
+        waiter = null;
+        w(ok);
+      }
+    };
+    const onMsg = (e) => {
+      const d = e.data;
+      if (e.source !== window || !d || d.__sweeter !== 1 || d.op !== op) return;
+      if (d.body && (d.body.__status || (Array.isArray(d.body.errors) && d.body.errors.length))) return;
+      if (!match || match(d)) finish(true);
+    };
+    window.addEventListener('message', onMsg);
+    return {
+      wait(ms) {
+        if (done) return Promise.resolve(hit);
+        return new Promise((resolve) => {
+          waiter = resolve;
+          timer = setTimeout(() => finish(false), ms);
+        });
+      },
+      cancel() {
+        finish(false);
+      },
+    };
   }
 
   async function renameColumn(id, title, fallback) {
@@ -2353,11 +2375,18 @@
       const w = () => columnWrap(id);
       const sw = w() && w().querySelector('input[role="switch"][aria-label="Rename column"]');
       if (!sw) return { ok: false, reason: 'norename' };
+      const colId = String(paired.get(id) || id);
+      const forCol = (d) => colId.startsWith('local-') || !d.vars || d.vars.columnId == null || String(d.vars.columnId) === colId;
       const want = String(title || fallback || '').trim().slice(0, 25);
       if (!want) {
-        const saved = waitForOp('UpdateColumn', 1500);
-        if (sw.checked) sw.click();
-        await saved;
+        if (!sw.checked) return { ok: true };
+        const saved = watchOp('UpdateColumn', forCol);
+        try {
+          sw.click();
+          await saved.wait(1500);
+        } finally {
+          saved.cancel();
+        }
         return { ok: true };
       }
       const wasOn = sw.checked;
@@ -2367,17 +2396,25 @@
         if (!wasOn && sw.checked) sw.click(); // put the switch back
         return { ok: false, reason: 'nofield' };
       }
-      const saved = waitForOp('UpdateColumn', 2500);
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      box.focus();
-      set.call(box, want);
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      const t = await waitFor(() => {
-        const tw = w() && w().querySelector('[data-testid="column-title-wrapper"]');
-        return tw && tw.textContent.trim() === want;
-      }, 3000);
-      await saved; // resolves immediately once X Pro's UpdateColumn lands
-      return t ? { ok: true } : { ok: false, reason: 'nochange' };
+      const saved = watchOp('UpdateColumn', (d) => {
+        if (!forCol(d)) return false;
+        const v = d.vars;
+        return !!(v && String(v.title || '').trim() === want);
+      });
+      try {
+        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+        box.focus();
+        set.call(box, want);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        const t = await waitFor(() => {
+          const tw = w() && w().querySelector('[data-testid="column-title-wrapper"]');
+          return tw && tw.textContent.trim() === want;
+        }, 3000);
+        if (t) await saved.wait(2500);
+        return t ? { ok: true } : { ok: false, reason: 'nochange' };
+      } finally {
+        saved.cancel();
+      }
     } finally {
       if (opened === 'opened') closeDrawer(id);
     }

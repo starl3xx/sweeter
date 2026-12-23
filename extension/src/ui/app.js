@@ -568,6 +568,7 @@
     // Here, because persist() runs from the start.
     let prefsWatch = false;
     let prefsPush = 0;
+    let persistTimer = 0; // persistSoon
 
     // Anonymous usage counts (Mac app only, through TelemetryDeck): a name
     // and a few short values Sweeter chooses, never anything from X.
@@ -958,7 +959,6 @@
     window.addEventListener('resize', () => fitWidth());
     if ('ResizeObserver' in window) new ResizeObserver(() => fitWidth()).observe(colsEl);
 
-    let persistTimer = 0;
     function persist() {
       if (persistTimer) {
         clearTimeout(persistTimer);

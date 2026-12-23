@@ -903,7 +903,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         // An edit still waiting to reach the page goes first.
         flushSync()
-        endUpload()
+        endUpload(sameDraft: isOpen && snap.key == key)
         // It opens in front, so the colors are its own from here on.
         takeColors()
         key = snap.key
@@ -1810,11 +1810,15 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     private static let partSize = 1_500_000
 
-    private func endUpload() {
-        // What waits, a held post too, belongs to the draft that was open.
-        afterBytes = []
-        afterChange = []
-        savingToClose = false
+    private func endUpload(sameDraft: Bool = false) {
+        // What waits belongs to the draft that was open. The same draft again
+        // (split into a thread) keeps what waits for a photo's change; a Save
+        // whose bytes stop here ends with them. A held post never goes on.
+        if !sameDraft || uploading {
+            afterBytes = []
+            afterChange = []
+            savingToClose = false
+        }
         letGo()
         guard uploading else { return }
         uploadRun += 1
@@ -2506,7 +2510,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     /// The page cuts the post at sentence ends and sends the thread back.
     @objc private func splitPressed() {
-        guard !busy, !uploading else { return }
+        guard !busy, !uploading, !held else { return }
         syncTimer?.invalidate()
         syncTimer = nil
         stash()

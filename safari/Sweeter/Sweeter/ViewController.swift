@@ -1274,12 +1274,22 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     func windowDidMove(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
-        DeckSpaces.scheduleRecord()
+        DeckSpaces.userMoved(self)
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
-        DeckSpaces.scheduleRecord()
+        DeckSpaces.userMoved(self)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === view.window else { return }
+        DeckSpaces.restoreIfPending(self)
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === view.window else { return }
+        DeckSpaces.restoreIfPending(self)
     }
 
     // MARK: - Notifications

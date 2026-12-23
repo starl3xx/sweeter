@@ -2,6 +2,21 @@
 
 Every version, newest first. The app shows this file in **Sweeter ▸ About Sweeter ▸ Release Notes**. `scripts/release.sh` checks that it has the version being released.
 
+## 0.28.0 (2026-12-23)
+
+Sweeter shows X’s translations of posts, and the release notes and acknowledgments open in windows of their own.
+
+### What’s new
+**Translated posts.** When X sends a post already translated into your language, Sweeter shows the translation, with **Show original** above it to switch back. Quoted posts have their own switch, and **Read Thread** switches the whole thread. Filters, mutes, and Find match both languages. X decides which posts to translate, and Sweeter asks for none itself. To turn this off: Settings ▸ General ▸ Translations.
+
+**Release notes in the app.** **Sweeter ▸ About Sweeter ▸ Release Notes** opens a window with every version’s notes, instead of GitHub.
+
+**New Acknowledgments window.** Each project Sweeter builds on has a card, with its license a click away.
+
+**Fixed.**
+- The compose window could show an empty box when a post had no link, or keep the link card of the draft you had open before.
+- The command palette has clean rounded corners, and its shortcuts are no longer cut off at the right.
+
 ## 0.27.0 (2026-12-22)
 
 Sweeter is now only a Mac app. The sidebar, the command palette, and the media viewer are native, and articles show tables and code blocks.

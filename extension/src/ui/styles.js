@@ -124,12 +124,13 @@ img{display:block}
 /* sidebar: 76 px, Tweetbot’s compact mode. In the Mac app the window’s
    buttons sit at its top, above the avatar. */
 .app.native .side{padding-top:38px}
-/* Mac app: a real translucent sidebar shows through (drawn by AppKit), the
+/* Mac app: native AppKit sidebar sits beside the opaque WKWebView; the
    arrow cursor on controls, and only post text can be selected. */
 .app.native{cursor:default;-webkit-user-select:none;user-select:none}
-.app.native.translucent{background:transparent}
 .app.native .cols{background:var(--gutter)}
-.app.native.translucent .side{background:transparent;border-right-color:rgba(0,0,0,.45)}
+.app.native-side .side{display:none}
+.app.native-side .boot{left:0}
+.app.native-side .skip{left:8px}
 .app.native button,.app.native .ch,.app.native .tab,.app.native .round,.app.native .pill,.app.native .media .m,.app.native .quote,.app.native .card{cursor:default}
 .app.native .tx,.app.native .quote .tx,.app.native .fmeta,.app.native textarea,.app.native input{-webkit-user-select:text;user-select:text;cursor:auto}
 .app.native .tx a,.app.native .rtop a,.app.native .meta a,.app.native .atx a{cursor:pointer}

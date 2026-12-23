@@ -61,12 +61,15 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     let world = WKContentWorld.world(name: "Sweeter")
     var storage: NativeStorage { account.storage }
     private var cover: LaunchCover?
-    /// The web view's top: the window's top edge while Sweeter covers X Pro
-    /// (its sidebar leaves the window buttons room), or below the title bar
-    /// while X Pro's own page shows (⌥X, a hand-off, X's sign-in pages), so
-    /// the buttons don't sit on X Pro's.
+    /// The web view's edges: beside the 76 pt native AppKit sidebar and flush
+    /// with the top edge while Sweeter covers X Pro, or full-width below the
+    /// title bar while X Pro's own page shows (⌥X, a hand-off, X's sign-in
+    /// pages), so the window buttons don't sit on X Pro's.
     private var webTopFull: NSLayoutConstraint!
     private var webTopBelowTitle: NSLayoutConstraint!
+    private var webLeadingSidebar: NSLayoutConstraint!
+    private var webLeadingFull: NSLayoutConstraint!
+    private let sidebarView = SidebarView()
     private var xProShown = false
     private var offXPro = false
     private var scriptsInstalled = false
@@ -75,8 +78,6 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private var unlockBar: NSView?
     /// A drag strip: the title bar still moves and zooms the window.
     private let titleFill = DragStrip()
-    /// Whether the page can let the translucent sidebar show through.
-    private var translucentSidebar = false
     /// Last state the page reported (theme, font size, column titles), for menus.
     private(set) var pageState: [String: Any] = [:]
     /// Sweeter is drawn in the page and takes commands (App Intents wait for it).
@@ -149,56 +150,45 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     override func viewDidLoad() {
         super.viewDidLoad()
         Accounts.opened(self)
-        // The template storyboard gives the web view a fixed frame; pin it to
-        // every edge so it follows the window.
+        // Native AppKit sidebar (76 pt, dark .sidebar vibrancy): sits beside an
+        // opaque WKWebView so WebKit stays fully GPU-composited and the sidebar
+        // never stalls on JS layout.
+        view.addSubview(sidebarView)
+        // The template storyboard gives the web view a fixed frame; pin it
+        // beside the sidebar while Sweeter covers X Pro, or full-width below
+        // the title bar when X Pro / sign-in shows.
         webView.translatesAutoresizingMaskIntoConstraints = false
         webTopFull = webView.topAnchor.constraint(equalTo: view.topAnchor)
         webTopBelowTitle = webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
+        webLeadingSidebar = webView.leadingAnchor.constraint(equalTo: sidebarView.trailingAnchor)
+        webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([
-            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            sidebarView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            sidebarView.topAnchor.constraint(equalTo: view.topAnchor),
+            sidebarView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            sidebarView.widthAnchor.constraint(equalToConstant: SidebarView.width),
+            webLeadingSidebar,
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             webTopFull,
             webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        wireSidebar()
         // No title bar: the page runs to the top edge and the window buttons
-        // sit over Sweeter’s sidebar, above the avatar. This strip under them
-        // is where the window can be dragged (a web view never moves it).
+        // sit over Sweeter’s native sidebar, above the avatar.
         if #available(macOS 26.0, *) { webView.obscuredContentInsets = NSEdgeInsetsZero }
-        // A real macOS sidebar: dark and translucent, drawn behind the page,
-        // which leaves its own sidebar transparent in the app.
-        let sidebar = NSVisualEffectView()
-        sidebar.material = .sidebar
-        sidebar.blendingMode = .behindWindow
-        sidebar.state = .followsWindowActiveState
-        sidebar.appearance = NSAppearance(named: .darkAqua)
-        sidebar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(sidebar, positioned: .below, relativeTo: webView)
         // The title bar's strip while X Pro's page shows below it: the
         // page's own background color, so it reads as the page's title bar
         // (not the window's background with the sidebar showing through).
         titleFill.wantsLayer = true
         titleFill.isHidden = true
         titleFill.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(titleFill, positioned: .above, relativeTo: sidebar)
+        view.addSubview(titleFill, positioned: .above, relativeTo: webView)
         NSLayoutConstraint.activate([
             titleFill.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             titleFill.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             titleFill.topAnchor.constraint(equalTo: view.topAnchor),
             titleFill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
         ])
-        NSLayoutConstraint.activate([
-            sidebar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            sidebar.topAnchor.constraint(equalTo: view.topAnchor),
-            sidebar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 76),
-        ])
-        // WebKit exposes this only as _setDrawsBackground: (verified on this
-        // SDK); key-value coding reaches it through the key "drawsBackground".
-        if webView.responds(to: NSSelectorFromString("_setDrawsBackground:")) {
-            webView.setValue(false, forKey: "drawsBackground")
-            translucentSidebar = true
-        }
-        webView.underPageBackgroundColor = .clear
         // Picture in Picture: WebKit leaves it off in an app's web view on
         // the Mac (Safari turns it on for itself), so neither a video's PiP
         // button nor requestPictureInPicture works until it is allowed.
@@ -216,23 +206,13 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         launch.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(launch, positioned: .above, relativeTo: webView)
         NSLayoutConstraint.activate([
-            launch.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 76),
+            launch.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
             launch.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             launch.topAnchor.constraint(equalTo: view.topAnchor),
             launch.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         cover = launch
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.dismissCover() }
-
-        let strip = DragStrip()
-        strip.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(strip, positioned: .above, relativeTo: launch)
-        NSLayoutConstraint.activate([
-            strip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            strip.topAnchor.constraint(equalTo: view.topAnchor),
-            strip.widthAnchor.constraint(equalToConstant: 76),
-            strip.heightAnchor.constraint(equalToConstant: 34),
-        ])
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.customUserAgent = Self.safariUserAgent()
@@ -336,7 +316,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 // The recorder must run in X Pro’s own page, before X’s code.
                 controller.addUserScript(WKUserScript(source: entry.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
             } else {
-                controller.addUserScript(WKUserScript(source: Self.bridge(version: loaded.version, translucent: translucentSidebar, second: !account.isFirst) + "\n;\n" + entry.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+                controller.addUserScript(WKUserScript(source: Self.bridge(version: loaded.version, second: !account.isFirst) + "\n;\n" + entry.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
             }
         }
         controller.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: world, name: "sweeter")
@@ -344,15 +324,15 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
 
     /// Stands in for the WebExtension APIs Sweeter uses (storage, manifest) and
-    /// adds the native hooks (counts, notifications, log).
-    static func bridge(version: String, translucent: Bool, second: Bool) -> String {
+    /// adds the native hooks (counts, notifications, log, sidebar).
+    static func bridge(version: String, second: Bool) -> String {
         """
         (function () {
           const post = (m) => window.webkit.messageHandlers.sweeter.postMessage(m);
           globalThis.SweeterNative = {
-            translucent: \(translucent ? "true" : "false"),
             second: \(second ? "true" : "false"),
             osVersion: '\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.minorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.patchVersion)',
+            sidebar: (s) => { post({ type: 'sidebar', json: JSON.stringify(s) }); },
             counts: (c) => { post({ type: 'counts', notifications: c.notifications | 0, posts: c.posts | 0, columns: JSON.stringify(c.columns || []) }); },
             state: (s) => { post({ type: 'state', json: JSON.stringify(s) }); },
             menu: (m) => post({ type: 'menu', json: JSON.stringify(m) }),
@@ -437,6 +417,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.dismissCover() }
                 if SettingsWindowController.made { SettingsWindowController.shared.pageMounted(self) }
             }
+            replyHandler(nil, nil)
+        case "sidebar":
+            sidebarView.apply(json: body["json"] as? String ?? "")
             replyHandler(nil, nil)
         case "state":
             if let d = (body["json"] as? String)?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
@@ -834,13 +817,36 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         run("Sweeter.native && Sweeter.native.cmd(\(arg)[0])")
     }
 
+    private func wireSidebar() {
+        sidebarView.onProfile = { [weak self] in self?.command("me") }
+        sidebarView.onSwitchAccount = { id in Accounts.with(id: id)?.showWindow() }
+        sidebarView.onDeckMenu = { [weak self] in self?.command("deckmenu") }
+        sidebarView.onFocusColumn = { [weak self] vid in self?.command("focusCol:\(vid)") }
+        sidebarView.onColumnMenu = { [weak self] vid in self?.command("colMenu:\(vid)") }
+        sidebarView.onReorderColumn = { [weak self] fromVid, toVid in self?.command("reorderCol:\(fromVid)\n\(toVid)") }
+        sidebarView.onCompose = { [weak self] in self?.compose() }
+        sidebarView.onUpdate = { Updater.shared.check() }
+        sidebarView.onSettings = { [weak self] in
+            guard let self else { return }
+            SettingsWindowController.shared.show(tab: "", for: self)
+        }
+        sidebarView.onToggleXPro = { [weak self] in self?.command("xpro") }
+    }
+
     private func placeWebView() {
         let below = xProShown || offXPro || locked
+        sidebarView.isHidden = below
         titleFill.isHidden = !below
         if below { fillTitleBar() }
         guard webTopBelowTitle.isActive != below else { return }
-        NSLayoutConstraint.deactivate([below ? webTopFull : webTopBelowTitle])
-        NSLayoutConstraint.activate([below ? webTopBelowTitle : webTopFull])
+        NSLayoutConstraint.deactivate([
+            below ? webTopFull : webTopBelowTitle,
+            below ? webLeadingSidebar : webLeadingFull,
+        ])
+        NSLayoutConstraint.activate([
+            below ? webTopBelowTitle : webTopFull,
+            below ? webLeadingFull : webLeadingSidebar,
+        ])
     }
 
     /// Colors the title bar's strip like the page under it: its body's (or
@@ -983,8 +989,8 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             return menu
         }
         let menu = build(items)
-        let point = webView.convert(view.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
-        menu.popUp(positioning: nil, at: point, in: webView)
+        let point = view.convert(view.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        menu.popUp(positioning: nil, at: point, in: view)
         return target.chosen
     }
 

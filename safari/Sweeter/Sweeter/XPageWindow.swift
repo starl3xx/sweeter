@@ -1,8 +1,8 @@
 import AppKit
 import WebKit
 
-/// A page of x.com's own that X Pro doesn't have (a chat, a profile's
-/// settings, a subscription), in a window of Sweeter's, signed in as the
+/// A page of x.com's own that X Pro doesn't have (a chat, a Space, Explore,
+/// Grok, a profile's settings, a subscription), in a window of Sweeter's, signed in as the
 /// account it was opened from. Sweeter reads nothing in it and presses
 /// nothing: it is X's page, for the person to use. One window for each
 /// account; another page takes its place.
@@ -37,6 +37,9 @@ final class XPageWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         let config = WKWebViewConfiguration()
         // The account's website data, where X's sign-in left its cookies.
         config.websiteDataStore = account.dataStore
+        // A Space starts a moment after “Start listening” is clicked: too late
+        // for WebKit to count the click.
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addUserScript(WKUserScript(source: LiveVideoWindow.railScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         let size = NSSize(width: 760, height: 780)
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: config)

@@ -651,6 +651,21 @@
       '</div></article>';
   }
 
+  // X searched another spelling, or suggests one (app.js opens its search).
+  function spelling(b) {
+    const link = (q) => '<a href="https://x.com/search?q=' + encodeURIComponent(q) + '" data-spell="' + h(q) + '" target="_blank" rel="noopener noreferrer">' + h(q) + '</a>';
+    return '<div class="spell"' + (b.exact ? ' data-exact="1"' : '') + '>' + (b.did ? '<b>Showing results for ' + h(b.words) + '</b><span>Search instead for ' + link(b.typed) + '</span>' : '<span>Did you mean: ' + link(b.words) + '</span>') + '</div>';
+  }
+
+  // A List or a Community among search results.
+  function foundRow(f, ctx) {
+    const line = [f.type === 'list' ? 'List' : 'Community', f.owner ? '@' + f.owner.handle : '', f.members != null ? compactCount(f.members) + (f.members === 1 ? ' member' : ' members') : '', f.note].filter(Boolean).join(' · ');
+    return '<a class="fnd" href="' + h(safeUrl(f.url)) + '" data-xpage="1" target="_blank" rel="noopener noreferrer">' +
+      (f.image && ctx.settings.media !== 'none' ? '<img src="' + h(mediaUrl(f.image, 'small')) + '" alt="" loading="lazy" decoding="async">' : '<span class="fic">' + icon(f.type === 'list' ? 'list' : 'people') + '</span>') +
+      '<span class="fnb"><span class="fnn" title="' + h(f.name) + '">' + h(f.name) + (f.locked ? icon('lock', 'lock') : '') + '</span>' +
+      (f.about ? '<span class="fna">' + h(f.about) + '</span>' : '') + '<span class="fnm">' + h(line) + '</span></span></a>';
+  }
+
   // Text with bold and italic as UTF-16 ranges (what X's composer keeps
   // for a draft or a scheduled post): escaped, in runs of one style each,
   // never splitting a surrogate pair, with its line breaks.
@@ -705,6 +720,8 @@
   function block(b, ctx, visible) {
     if (b.kind === 'notification') return notification(b.n, ctx);
     if (b.kind === 'person') return person(b.person, ctx);
+    if (b.kind === 'spell') return spelling(b);
+    if (b.kind === 'found') return '<div class="found">' + b.items.map((f) => foundRow(f, ctx)).join('') + '</div>';
     if (b.kind === 'thread') {
       const c = Object.assign({}, ctx, { inThread: true });
       return '<div class="thread">' + visible.map((p) => post(p, c)).join('') +

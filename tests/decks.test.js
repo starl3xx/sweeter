@@ -53,12 +53,35 @@ test('Communities, bookmark folders: columns of their own', () => {
   eq(k('/i/bookmarks/1800000000000000002'), 'folder:1800000000000000002');
 });
 
+test('a post’s quotes, hidden replies and versions: columns of their own', () => {
+  const k = (p) => D.keyFor({ pathname: p });
+  const N = globalThis.Sweeter.normalize;
+  eq(k('/amy/status/12/quotes'), 'quotes:12');
+  eq(k('/amy/status/12/retweets/with_comments'), 'quotes:12');
+  eq(k('/search?q=quoted_tweet_id%3A12&f=live'), 'quotes:12');
+  eq(N.sourceFor('SearchTimeline', { rawQuery: 'quoted_tweet_id:12', product: 'Top' }).key, 'quotes:12');
+  eq(k('/amy/status/12/hidden'), 'hidden:12');
+  eq(N.sourceFor('ModeratedTimeline', { rootTweetId: '12' }).key, 'hidden:12');
+  eq(N.listFor('ModeratedTimeline', { rootTweetId: '12' }), 'hidden:12');
+  eq(k('/amy/status/12/history'), 'history:12');
+  eq(N.sourceFor('TweetEditHistory', { tweetId: '12' }).key, 'history:12');
+});
+
+test('a search X corrected, and the same words as typed, are two sources', () => {
+  const k = (p) => D.keyFor({ pathname: p });
+  const N = globalThis.Sweeter.normalize;
+  const typed = { rawQuery: 'swetter', product: 'Top', querySource: 'spelling_expansion_revert_click' };
+  eq([k('/search?q=swetter&src=typed_query'), N.sourceFor('SearchTimeline', { rawQuery: 'swetter', product: 'Top', querySource: 'typed_query' }).key], ['search:swetter:Top', 'search:swetter:Top']);
+  eq([k('/search?q=swetter&src=spelling_expansion_revert_click'), N.sourceFor('SearchTimeline', typed).key, N.listFor('SearchTimeline', typed)], ['search:swetter:Top!', 'search:swetter:Top!', 'search:swetter:Top!']);
+  eq([k('/search?q=swetter&src=spelling_expansion_revert_click&f=live'), N.listFor('SearchTimeline', Object.assign({}, typed, { product: 'Latest' }))], ['search:swetter:Latest', 'search:swetter:Latest']);
+});
+
 test('every other X Pro column type gets a placeholder of its own', () => {
   const k = (p) => D.keyFor({ pathname: p });
   eq(k('/i/communities/1700000000000000001/about'), 'x:community:/i/communities/1700000000000000001/about');
   eq(k('/messages'), 'x:chat:/messages');
   eq(k('/i/trends'), 'x:trends:/i/trends');
-  eq(k('/nadiabuilds/status/2104599248595714999/retweets/with_comments'), 'x:quotes:/nadiabuilds/status/2104599248595714999/retweets/with_comments');
+  eq(k('/nadiabuilds/status/2104599248595714999/similar'), 'x:similar:/nadiabuilds/status/2104599248595714999/similar');
   eq(k('/nadiabuilds/followers'), null); // until X Pro says who it is
   eq(D.keyFor({ pathname: '/nadiabuilds/followers' }, null, () => '12'), 'followers:12');
   eq(D.keyFor({ pathname: '/nadiabuilds/following' }, null, () => '12'), 'following:12');

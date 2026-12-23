@@ -108,7 +108,7 @@
   const GONE = 200;
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
-  const KIND_ICON = { merged: 'decks', home: 'home', notifications: 'bell', list: 'list', search: 'search', user: 'profile', likes: 'like', bookmarks: 'bookmark', conversation: 'reply', community: 'people', people: 'people', placeholder: 'open' };
+  const KIND_ICON = { merged: 'decks', home: 'home', notifications: 'bell', list: 'list', search: 'search', user: 'profile', likes: 'like', bookmarks: 'bookmark', conversation: 'reply', community: 'people', people: 'people', quotes: 'quote', hidden: 'hide', history: 'pencil', placeholder: 'open' };
   // A source whose title is a stand-in ('List', 'Community', a folder): the
   // column's own title in X Pro's page says it better.
   const standIn = (s) => (s.kind === 'list' && s.title === 'List') || s.kind === 'user' || s.kind === 'conversation' || (s.kind === 'community' && s.key !== 'communities') || /^folder:/.test(s.key) || s.kind === 'people';
@@ -118,10 +118,26 @@
   const PLACEHOLDERS = {
     explore: ['Explore', 'search'], grok: ['Grok', 'spark'], drafts: ['Drafts', 'doc'], scheduled: ['Scheduled posts', 'schedule'],
     communities: ['Communities', 'people'], community: ['Community', 'people'], folder: ['Bookmark folder', 'folder'], chat: ['Chat', 'chat'],
-    trends: ['Trends', 'flame'], topic: ['Topic', 'tag'], event: ['Event', 'calendar'], quotes: ['Quotes', 'quote'], hidden: ['Hidden replies', 'hide'],
-    history: ['Edit history', 'pencil'], similar: ['Related posts', 'sparkle'], following: ['Following', 'people'], followers: ['Followers', 'people'],
+    trends: ['Trends', 'flame'], topic: ['Topic', 'tag'], event: ['Event', 'calendar'],
+    similar: ['Related posts', 'sparkle'], following: ['Following', 'people'], followers: ['Followers', 'people'],
     analytics: ['Account Analytics', 'chartbar'], notes: ['Community Notes', 'people'], place: ['Place', 'location'], broadcast: ['Broadcast', 'live'],
   };
+  // Its page on x.com, or '' for what X Pro has and x.com doesn't.
+  const pageOf = (key) => {
+    const [type, path] = String(key).slice(2).split(/:(.*)/s);
+    return { explore: path || '/explore', grok: path || '/i/grok' }[type] || (type === 'other' ? '' : path || '');
+  };
+  // X's areas that X Pro has no column for, or one Sweeter can't draw: [title,
+  // path, icon, search words]. The Mac app's Go menu lists them too.
+  const X_AREAS = [
+    ['Explore', '/explore', 'search', 'discover for you news sports entertainment'],
+    ['Trending', '/explore/tabs/trending', 'flame', 'trends hashtags topics'],
+    ['Chat', '/i/chat', 'chat', 'messages dm direct message inbox'],
+    ['Grok', '/i/grok', 'spark', 'ai ask'],
+    ['Find Lists', '/i/lists/suggested', 'list', 'discover new lists'],
+    ['Find Communities', '/i/communities/suggested', 'people', 'discover join community'],
+    ['Who to Follow', '/i/connect_people', 'userAdd', 'suggested people accounts connect'],
+  ];
   const placeholderOf = (key) => PLACEHOLDERS[String(key).slice(2).split(':')[0]] || ['X Pro column', 'open'];
   // A column's icon before the person picks one: its kind's, or its placeholder type's.
   const kindIcon = (s) => (s && s.kind === 'placeholder' ? placeholderOf(s.key)[1] : KIND_ICON[s ? s.kind : '']) || 'home';
@@ -2463,6 +2479,14 @@
       const out = [];
       const keep = (p) => !(filter && match(p)) && (!pred || pred(p)) && (!fp || fp(p)) && !(hideSeen && hideSeen(p));
       for (const b of s.sorted) {
+        // Another spelling, a List or a Community: not a post, so no filter
+        // asks for one. Find looks at its words.
+        if (b.kind === 'spell' || b.kind === 'found') {
+          if (pred || (b.kind === 'spell' && (fp || cleared))) continue;
+          if (fp && !(c.findTerms && c.findTerms.length && b.items.some((f) => foundFits(f, c.findTerms)))) continue;
+          out.push({ b, posts: null });
+          continue;
+        }
         // What “Unread only” asks about (the post’s block, in this column).
         if (c) c.unreadNow = !!s.readSort && compareSort(b.sortIndex, s.readSort) > 0;
         if (np && !np(b)) continue;
@@ -2506,6 +2530,13 @@
       } else if (c) c._visCache = null;
       return res;
     }
+
+    // What counts as unread and new: not X's own lines among the posts.
+    const sortsOf = (vis) => vis.filter((x) => x.b.kind !== 'spell' && x.b.kind !== 'found').map((x) => x.b.sortIndex);
+    const foundFits = (f, terms) => {
+      const hay = (f.name + ' ' + f.about + (f.owner ? ' ' + f.owner.name + ' @' + f.owner.handle : '')).toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    };
 
     // Find in a people column: name, handle and bio.
     function findPerson(u, terms) {
@@ -2717,8 +2748,12 @@
         // X Pro itself sends messages to X Chat on x.com (its Messages column says so).
         const type = s.key.slice(2).split(':')[0];
         if (type === 'scheduled') return renderScheduled(c);
-        if (type === 'chat') c.foot.innerHTML = 'X Pro no longer shows messages. X moved them to X Chat, on x.com.<br><button class="more" type="button" data-cmd="xchat">Open X Chat</button>';
-        else c.foot.innerHTML = (type === 'other' ? 'Sweeter can’t show this kind of X Pro column yet.' : 'Sweeter can’t show X’s ' + h(s.title) + ' yet.') + ' It stays in your X Pro deck.<br><button class="more" type="button" data-cmd="xpro">Show X Pro</button>';
+        const page = pageOf(s.key);
+        const button = (cmd, label) => '<button class="more" type="button" data-cmd="' + cmd + '">' + label + '</button>';
+        if (type === 'chat') c.foot.innerHTML = 'X Pro no longer shows messages. X moved them to X Chat.<br>' + button('xpage" data-path="/i/chat', 'Open X Chat');
+        else
+          c.foot.innerHTML = (type === 'other' ? 'Sweeter can’t show this kind of X Pro column yet.' : 'Sweeter can’t show X’s ' + h(s.title) + ' in a column yet.') + ' It stays in your X Pro deck.<br>' +
+            (page ? button('xpage" data-path="' + h(page), native && native.act ? 'Open in a window' : 'Open on x.com') + ' ' : '') + button('xpro', 'Show X Pro');
         c.rendered = true;
         return;
       }
@@ -2768,7 +2803,7 @@
       const restoreRows = [];
       const freshList = c.list.childNodes.length === 0;
       const frag = freshList ? document.createDocumentFragment() : null;
-      c.visSorts = vis.map((x) => x.b.sortIndex);
+      c.visSorts = sortsOf(vis);
       for (const { b, posts } of drawn) {
         wanted.add(b.key);
         let node = c.nodes.get(b.key);
@@ -2914,6 +2949,7 @@
       let n = 0;
       c.visSorts = [];
       for (const { b, posts } of blocks) {
+        if (b.kind === 'spell' || b.kind === 'found') continue;
         if (!pinned && c.gridCut != null && compareSort(b.sortIndex, c.gridCut) > 0) {
           c.visSorts.push(b.sortIndex);
           continue;
@@ -3644,7 +3680,7 @@
         const s = store.get(c.key);
         if (!s || s.kind === 'placeholder') continue;
         notifyNew(c, s);
-        c.visSorts = visibleBlocks(s, c).map((x) => x.b.sortIndex);
+        c.visSorts = sortsOf(visibleBlocks(s, c));
       }
       dataDirty.clear();
       dataT = 0;
@@ -4751,6 +4787,21 @@
       });
     }
 
+    // “Did you mean”: X's search for the other spelling, over the column (or
+    // over the search it stands in). `exact`: for the words as typed, which X
+    // had corrected.
+    function openSpelling(c, words, exact) {
+      const tabs = [['Top' + (exact ? '!' : ''), 'Top'], ['Latest', 'Latest'], ['People', 'People'], ['Media', 'Media']].map(([x, label]) => ({ id: 'search:' + words.trim().toLowerCase() + ':' + x, label, x: label }));
+      openList(c, {
+        title: words,
+        url: 'https://x.com/search?q=' + encodeURIComponent(words) + (exact ? '&src=spelling_expansion_revert_click' : ''),
+        empty: 'No results for ' + words + '.',
+        column: true,
+        tabs,
+        open: (mapping, still) => xpro.openSpelling({ words, mapping, still }),
+      });
+    }
+
     // A tag in a profile: the sheet closes, and the search opens over the
     // column the profile came from. X Pro's profile stays under it (its link
     // is there) until Back.
@@ -4775,9 +4826,10 @@
       const url = 'https://x.com/' + p.author.handle + '/status/' + p.id;
       const end = '/status/' + p.id + '/';
       const mine = viewer && viewer.handle && viewer.handle.toLowerCase() === p.author.handle.toLowerCase();
-      const history = what === 'history';
-      const tabs = history
-        ? [{ id: 'history:' + p.id, label: 'Edits', x: '' }]
+      // One list alone: its versions, or the replies its author hid.
+      const alone = { history: ['Edits', 'Nothing here.'], hidden: ['Hidden replies', 'No hidden replies.'] }[what];
+      const tabs = alone
+        ? [{ id: what + ':' + p.id, label: alone[0], x: '' }]
         : [
             { id: 'quotes:' + p.id, label: 'Quotes', x: end + 'quotes' },
             { id: 'reposters:' + p.id, label: 'Reposts', x: end + 'retweets' },
@@ -4786,7 +4838,7 @@
       const hint = hintFor(p.id, c.key);
       openList(
         c,
-        { title: history ? 'Edits' : 'Activity', url: url + '/' + what, tabs, open: (mapping, still) => xpro.openActivity({ id: p.id, what, mapping, hint, still }) },
+        { title: alone ? alone[0] : 'Activity', url: url + '/' + what, empty: alone ? alone[1] : '', tabs, open: (mapping, still) => xpro.openActivity({ id: p.id, what, mapping, hint, still }) },
         Math.max(0, tabs.findIndex((t) => t.x === end + what)),
       );
     }
@@ -6716,6 +6768,9 @@
       if (/^(verified)?followers:/.test(key)) return { key, kind: 'people', title: key.startsWith('verified') ? 'Verified followers' : 'Followers' };
       if (key.startsWith('following:')) return { key, kind: 'people', title: 'Following' };
       if (key.startsWith('user:')) return { key, kind: 'user', title: 'Profile' };
+      if (key.startsWith('quotes:')) return { key, kind: 'quotes', title: 'Quotes' };
+      if (key.startsWith('hidden:')) return { key, kind: 'hidden', title: 'Hidden replies' };
+      if (key.startsWith('history:')) return { key, kind: 'history', title: 'Edit history' };
       return null;
     }
 
@@ -12683,8 +12738,8 @@
         case 'sched-del':
           askDeleteScheduled(el.dataset.id);
           break;
-        case 'xchat':
-          openUrl('https://x.com/i/chat');
+        case 'xpage':
+          xPage('https://x.com' + el.dataset.path);
           break;
         case 'jump':
           jumpToMarker(c);
@@ -13160,6 +13215,20 @@
         e.preventDefault();
         return playBroadcast(bcard);
       }
+      // A Space, a List or a Community: x.com's page, in a window of the Mac
+      // app (⌘-click: the browser).
+      const xlink = t.closest('a.card.space, a[data-xpage]');
+      if (xlink && native && native.act && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        return xPage(xlink.href);
+      }
+      // Another spelling of a search: its results, over the column.
+      const spell = t.closest('a[data-spell]');
+      const spcol = spell && spell.closest('.col') && cols.get(spell.closest('.col').dataset.vid);
+      if (spcol && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        return openSpelling(spcol, spell.dataset.spell, !!spell.closest('[data-exact]'));
+      }
       // A hashtag or cashtag in a column's post: its posts, over the column
       // (⌘-click: x.com).
       const tag = t.closest('.tx a.h');
@@ -13520,6 +13589,7 @@
       [/^Hide reply$/, 'now', 'eye.slash', 'Reply hidden'],
       [/^Unhide reply$/, 'now', 'eye', 'Reply unhidden'],
       [/^Not interested in this post$/, 'now', 'hand.thumbsdown', 'You’ll see fewer posts like this'],
+      [/^View hidden replies$/i, 'hidden', 'eye.slash'],
       [/^View .*(activity|analytics)/i, 'xpro', 'chart.bar'],
       [/^Embed post$/, 'embed', 'chevron.left.forwardslash.chevron.right'],
       [/^Report /, 'xpro', 'exclamationmark.bubble'],
@@ -13574,6 +13644,7 @@
       if (how === 'edit') return openCompose('edit', p.id, key);
       if (how === 'chat') return xPage('https://x.com/messages/compose?text=' + encodeURIComponent(p.url));
       if (how === 'down') return downvote(p, key);
+      if (how === 'hidden') return openActivity(target(key).col, p, 'hidden');
       if (how === 'undown') {
         const r = await xpro.undoDownvote(p.id, target(key).m, hintFor(p.id, key));
         return toast(r.ok ? 'Downvote removed' : 'X Pro didn’t confirm that.', r.ok ? undefined : 'warn');
@@ -13840,6 +13911,7 @@
       add('group-new', 'New Group From These Columns', 'Groups', () => newGroup(shown().map((e) => e.vid)));
       add('compose', 'New Post', 'Sweeter', () => openCompose('new'), { keys: 'n', icon: 'compose', keywords: ['compose', 'write'] });
       add('add', 'Add Column', 'Sweeter', openAddSheet, { keys: '⌥⌘N' });
+      for (const [title, path, sym, words] of X_AREAS) add('x:' + path, title, 'X', () => xPage('https://x.com' + path), { icon: sym, keywords: [words] });
       add('unread', 'Next Unread', 'Sweeter', () => nextUnread(1), { keys: '⌘J' });
       add('clearall', 'Clear All Columns', 'Sweeter', clearAll, { keys: '⌥⌘K' });
       add('equal', 'Make All Columns Equal', 'Sweeter', equalWidths);
@@ -15371,6 +15443,9 @@
               wcBack.hidden = true;
             }
             return openProfile(T.DEVELOPER);
+          // Go ▸ Explore, Chat, and the rest: x.com's page, in a window.
+          case 'xpage':
+            return X_AREAS.some((x) => x[1] === arg) ? xPage('https://x.com' + arg) : undefined;
           case 'welcome':
             if (!settings.visible) toggle(true);
             return openWelcome();

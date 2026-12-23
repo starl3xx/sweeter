@@ -80,6 +80,16 @@ test('themes: the action row is readable, on a selected post too (icons 3:1, num
   }
 });
 
+test('themes: colored code is readable on its box in every theme (4.5:1)', () => {
+  const css = globalThis.Sweeter.css;
+  const light = cssTokens(/\.app\{([^}]*)\}/.exec(css)[1]);
+  const dark = cssTokens(/\.app\[data-skin="dark"\]\{([^}]*)\}/.exec(css)[1]);
+  const boxes = [['light', light, light.quote], ['dark', dark, dark.quote], ['black', dark, '#161616']];
+  ok(css.includes('--quote:#161616'), 'pure black’s box');
+  for (const [id, p] of Object.entries(P)) boxes.push([id + ' light', light, p.light.quote], [id + ' dark', dark, p.dark.quote]);
+  for (const [at, t, on] of boxes) for (const k of ['ck', 'cs', 'cn', 'cc']) ok(contrast(t[k], on) >= 4.5, at + ' --' + k + ' ' + contrast(t[k], on).toFixed(2));
+});
+
 test('themes: the CSS draws each theme for light, dark and Match system', () => {
   for (const id of Object.keys(P)) {
     ok(globalThis.Sweeter.css.includes('.app[data-skin="light"][data-palette="' + id + '"]'), id + ' light');

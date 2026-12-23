@@ -4520,7 +4520,7 @@
       ['photos', 'Photos', ['UserPhotoTimeline', 'UserMedia']],
       ['videos', 'Videos', ['UserVideoTimeline']],
     ];
-    let prof = null; // { handle, id, key, postId, tab, status, xpro, confirm, token }
+    let prof = null; // { handle, id, key, postId, tab, status, xpro, confirm, token, back }
     let profStack = null; // { handle, key, col, levels } while X Pro has profile stacks open for Sweeter
     let profToken = 0;
     let settleTimer = 0; // settleAfterProfile
@@ -4544,7 +4544,19 @@
       const f = from || {};
       const u = personOf(handle);
       const token = ++profToken;
-      prof = { handle, id: (u && u.id) || null, key: f.key || (profStack && profStack.key) || null, postId: f.postId || null, tab: 'posts', status: 'loading', xpro: !!profStack, confirm: null, token };
+      // The profile shows under the reader, so the reader goes first, and
+      // comes back at the same line when the profile closes. One person’s
+      // profile after another keeps the way back.
+      let back = (prof && prof.back) || null;
+      if (rd) {
+        if (rd.state === 'ready') {
+          dropReader(back);
+          back = { rd, top: rdScroll.scrollTop };
+          store.pinDetail(rd.id);
+        }
+        closeReader();
+      }
+      prof = { handle, id: (u && u.id) || null, key: f.key || (profStack && profStack.key) || null, postId: f.postId || null, tab: 'posts', status: 'loading', xpro: !!profStack, confirm: null, token, back };
       store.watch(handle, prof.id);
       holds.add('profile');
       profBack.hidden = false;
@@ -4600,7 +4612,7 @@
       // X Pro closed that stack level itself (a profile X Pro already
       // showed was not one Sweeter opened, so it is not counted).
       if (profStack && --profStack.levels <= 0) profStack = null;
-      if (prof === p0) closeProfile();
+      if (prof === p0) closeProfile(true);
       toast('@' + p0.handle + ' is a column now');
     }
 
@@ -4610,7 +4622,9 @@
       if (prof) prof.addAfter = true;
     }
 
-    function closeProfile() {
+    // stay: the columns are what to look at next, not the article the
+    // profile was opened from.
+    function closeProfile(stay) {
       if (!prof) return;
       const p = prof;
       prof = null;
@@ -4620,6 +4634,8 @@
       closeProfileStack();
       settleAfterProfile();
       app.focus({ preventScroll: true });
+      if (stay) dropReader(p.back);
+      else returnToReader(p.back);
       resumeWelcome();
     }
 
@@ -4687,6 +4703,25 @@
       if (rd) store.unpinDetail(rd.id);
       rd = next;
       if (rd) store.pinDetail(rd.id);
+    }
+
+    // The reader a profile was opened from: its own state, kept as it was
+    // (a thread’s page can’t be made again from the store), with nothing
+    // asked of X Pro, which is still closing the profile.
+    function returnToReader(back) {
+      if (!back) return;
+      if (!rd) {
+        setReader(back.rd);
+        rdBack.hidden = false;
+        applyReaderStyle();
+        renderReader(false);
+        rdScroll.scrollTop = back.top;
+        rdScroll.focus({ preventScroll: true });
+      }
+      dropReader(back);
+    }
+    function dropReader(back) {
+      if (back) store.unpinDetail(back.rd.id);
     }
 
     function openReader(post, key) {
@@ -11557,6 +11592,9 @@
         case 'rd-close':
           closeReader();
           break;
+        case 'rd-copy':
+          copyText(el.closest('.rd-code').querySelector('code').textContent, 'Code copied');
+          break;
         case 'rd-smaller':
           readerSize(-1);
           break;
@@ -11949,7 +11987,7 @@
       }
       // A person (avatar, name, handle, @mention, a notification’s faces)
       // opens their profile sheet; ⌘-click still opens x.com.
-      const who = t.closest('a.avl, a.nm, a.hd, .tx a.m, .minis a, a.who, .rtop a');
+      const who = t.closest('a.avl, a.nm, a.hd, .tx a.m, .rd-body a.m, .minis a, a.who, .rtop a');
       if (who && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         const handle = who.dataset.user || handleOf(who.getAttribute('href'));
         if (handle) {
@@ -11957,9 +11995,6 @@
           const pc = who.closest('.cell[data-id]');
           const pcol = who.closest('.col');
           if (pc) selectCell(pc, false);
-          // The author of an article: the profile sheet shows under the
-          // reader, so the reader goes first.
-          if (who.closest('.rd')) closeReader();
           openProfile(handle, { postId: pc ? pc.dataset.id : null, key: pcol ? pcol.dataset.key : null });
           return;
         }

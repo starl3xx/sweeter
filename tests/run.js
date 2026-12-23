@@ -2,10 +2,10 @@
 const path = require('path');
 const fs = require('fs');
 
-const LIB = ['util', 'text', 'chain', 'carousel', 'normalize', 'mutes', 'filters', 'decks', 'people', 'store'];
+const LIB = ['util', 'text', 'chain', 'carousel', 'markdown', 'normalize', 'mutes', 'filters', 'decks', 'people', 'store'];
 for (const f of LIB) require(path.join(__dirname, '../extension/src/lib', f + '.js'));
 // UI files whose logic runs without a DOM.
-const UI = ['styles', 'art', 'palette', 'tips'];
+const UI = ['styles', 'art', 'code', 'palette', 'tips'];
 for (const f of UI) require(path.join(__dirname, '../extension/src/ui', f + '.js'));
 
 let passed = 0;

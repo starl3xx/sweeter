@@ -223,6 +223,53 @@ test('a conversation carries the article body: blocks, styles, links and media (
   ok(!('body' in N.post(t2, 0).article));
 });
 
+test('an article’s mentions, tags, addresses, tables and code (X shapes, 2026-12-22)', () => {
+  const body = (blocks, entityMap) => {
+    const t = F.tweet({ text: 'x' });
+    t.article = { article_results: { result: { rest_id: '1', title: 'T', preview_text: 'P', content_state: { entityMap: entityMap || [], blocks } } } };
+    return N.post(t, 0).article.body;
+  };
+  const strip = (h) => h.replace(/ (target|rel|title)="[^"]*"/g, '');
+  const p = (text, data, o) => Object.assign({ type: 'unstyled', text, inlineStyleRanges: [], entityRanges: [], data }, o);
+  const at = (text, what, word) => {
+    const i = Array.from(text.slice(0, text.indexOf(what))).length;
+    return { fromIndex: i, toIndex: i + Array.from(what).length, text: word || what };
+  };
+  // The range takes in the @, # or $; `text` leaves it out. Code points: 🚀.
+  let s = '🚀 @maralind@halfpixel on #日本 and $IMD at https://example.com/a?b=1&c or main.py';
+  let html = body([p(s, {
+    mentions: [at(s, '@maralind', 'maralind'), at(s, '@halfpixel', 'halfpixel')], hashtags: [at(s, '#日本', '日本')], cashtags: [at(s, '$IMD', 'IMD')],
+    urls: [at(s, 'https://example.com/a?b=1&c'), at(s, 'main.py')],
+  })])[0].html;
+  eq(strip(html), '🚀 <a class="m" href="https://x.com/maralind" data-user="maralind">@maralind</a><a class="m" href="https://x.com/halfpixel" data-user="halfpixel">@halfpixel</a>' +
+    ' on <a class="h" href="https://x.com/hashtag/%E6%97%A5%E6%9C%AC">#日本</a> and <a class="h" href="https://x.com/search?q=%24IMD">$IMD</a>' +
+    ' at <a class="u" href="https://example.com/a?b=1&amp;c">https://example.com/a?b=1&amp;c</a> or main.py');
+  // X's public reader spells the range from_index; a styled mention keeps its style.
+  s = 'by @maralind';
+  html = body([p(s, { mentions: [{ from_index: 3, to_index: 12, text: 'maralind' }] }, { inlineStyleRanges: [{ offset: 0, length: 12, style: 'Bold' }] })])[0].html;
+  eq(strip(html), '<strong>by </strong><a class="m" href="https://x.com/maralind" data-user="maralind"><strong>@maralind</strong></a>');
+  // The author's link wins over the whole tag; a range that isn't over its
+  // text, or isn't a handle, is left as text.
+  s = 'see @maralind now';
+  eq(strip(body([p(s, { mentions: [at(s, '@maralind', 'maralind')] }, { entityRanges: [{ key: 0, offset: 0, length: 8 }] })], [{ key: '0', value: { type: 'LINK', data: { url: 'https://example.com/' } } }])[0].html), '<a class="u" href="https://example.com/">see @mar</a>alind now');
+  for (const m of [{ fromIndex: 0, toIndex: 5, text: 'maralind' }, { fromIndex: 4, toIndex: 99, text: 'maralind' }, { fromIndex: -1, toIndex: 13, text: 'maralind' }, { text: 'maralind' }, null, { fromIndex: 0, toIndex: 17, text: s }]) eq(body([p(s, { mentions: [m] })])[0].html, s);
+  for (const d of [undefined, null, [], { mentions: null, urls: {} }]) eq(body([p('x', d)])[0].html, 'x');
+
+  const md = (key) => ({ type: 'atomic', text: ' ', entityRanges: [{ key, offset: 0, length: 1 }] });
+  const b = body([
+    md(0), md(1), { type: 'atomic', text: 'e = mc^2', entityRanges: [{ key: 2, offset: 0, length: 1 }] },
+    p('Small', {}, { type: 'header-three' }), p('a = 1', {}, { type: 'code-block' }), p('', {}, { type: 'code-block' }), p('b = 2', {}, { type: 'code-block' }), md(3),
+  ], [
+    { key: '0', value: { type: 'MARKDOWN', data: { markdown: '| A | B |\n|---|--:|\n| **1** | 2 |' } } },
+    { key: '1', value: { type: 'MARKDOWN', data: { markdown: '```python\nx = 1\n```' } } },
+    { key: '2', value: { type: 'LATEX', data: {} } }, { key: '3', value: { type: 'MARKDOWN', data: {} } },
+  ]);
+  eq(b, [
+    { t: 'table', align: ['', 'right'], head: ['A', 'B'], rows: [['<strong>1</strong>', '2']] }, { t: 'code', text: 'x = 1', lang: 'python' }, { t: 'code', text: 'e = mc^2', lang: 'latex' },
+    { t: 'h3', html: 'Small' }, { t: 'code', text: 'a = 1\n\nb = 2', lang: '' },
+  ]);
+});
+
 test('smart tags and cashtag attachments become ticker cards; the text shows $TICKER', () => {
   const F = require('./fixtures');
   const N = globalThis.Sweeter.normalize;

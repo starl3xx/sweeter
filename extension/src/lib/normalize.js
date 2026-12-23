@@ -8,6 +8,7 @@
   const Sweeter = root.Sweeter || (root.Sweeter = {});
   const { escapeHtml, snowflakeMs } = Sweeter.util;
   const { richText, plainText, editableText } = Sweeter.text;
+  const markdown = Sweeter.markdown;
 
   // ---------- sources (one per X Pro column) ----------
 
@@ -309,7 +310,7 @@
   // offsets and lengths count code points. X's own reader (verified in its
   // bundle) knows these block types and atomic entities; anything else is
   // read as a paragraph, or left out.
-  const ART_BLOCKS = { unstyled: 'p', 'header-one': 'h1', 'header-two': 'h2', 'unordered-list-item': 'ul', 'ordered-list-item': 'ol', blockquote: 'quote' };
+  const ART_BLOCKS = { unstyled: 'p', 'header-one': 'h1', 'header-two': 'h2', 'header-three': 'h3', 'unordered-list-item': 'ul', 'ordered-list-item': 'ol', blockquote: 'quote' };
 
   function articleMedia(info) {
     if (!info) return null;
@@ -325,11 +326,45 @@
     return null;
   }
 
+  // The people, tags and addresses X found in a block's text (its `data`),
+  // as { s, e, open }: the range in code points and the link's tag. The
+  // rules are X's own reader's (read in its bundle, 2026-12-22): a handle
+  // opens the profile, a tag a search, and only a full web address links
+  // (X marks a bare "main.py" or "example.com" too, and leaves it as text).
+  // The range takes in the @, # or $ that `text` can leave out.
+  const BLANK = '" target="_blank" rel="noopener noreferrer"';
+  const ART_TAGS = {
+    mentions: (t) => (/^@?[A-Za-z0-9_]{1,15}$/.test(t) ? '<a class="m" href="https://x.com/' + t.replace('@', '') + BLANK + ' data-user="' + t.replace('@', '') + '">' : ''),
+    hashtags: (t) => '<a class="h" href="https://x.com/hashtag/' + encodeURIComponent(t.replace(/^[#＃]/, '')) + BLANK + '>',
+    cashtags: (t) => '<a class="h" href="https://x.com/search?q=%24' + encodeURIComponent(t.replace(/^\$/, '')) + BLANK + '>',
+    urls: (t) => (/^https?:\/\/[^\s/]/i.test(t) ? markdown.link(t, '').replace('</a>', '') : ''),
+  };
+  function articleTags(data, cps) {
+    const out = [];
+    for (const kind of Object.keys(ART_TAGS)) {
+      const list = data && data[kind];
+      for (const r of Array.isArray(list) ? list : []) {
+        const t = String((r && r.text) || '');
+        // X Pro writes fromIndex, X's public reader from_index.
+        const s = r && (r.fromIndex != null ? r.fromIndex : r.from_index);
+        const e = r && (r.toIndex != null ? r.toIndex : r.to_index);
+        if (!t || !Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e <= s || e > cps.length) continue;
+        // A range that isn't over its own text (an edit X didn't recount)
+        // would link the wrong words.
+        if (!cps.slice(s, e).join('').toLowerCase().includes(t.toLowerCase())) continue;
+        const open = ART_TAGS[kind](t);
+        if (open) out.push({ s, e, open });
+      }
+    }
+    return out;
+  }
+
   // One block's text as HTML: bold, italic, strikethrough and links.
   function articleInline(b, ents) {
     const cps = Array.from(b.text || '');
     const n = cps.length;
     const style = new Uint8Array(n);
+    // Each character's link: one object per link, so two that touch stay two.
     const link = new Array(n).fill(null);
     const BITS = { bold: 1, italic: 2, strikethrough: 4 };
     for (const r of b.inlineStyleRanges || []) {
@@ -339,16 +374,18 @@
     for (const r of b.entityRanges || []) {
       const e = ents.get(String(r.key));
       const url = e && e.type === 'LINK' && e.data && /^https?:\/\//i.test(e.data.url || '') ? e.data.url : null;
-      if (url) for (let i = Math.max(0, r.offset); i < Math.min(n, r.offset + r.length); i++) link[i] = url;
+      if (url) link.fill({ open: markdown.link(url, '').replace('</a>', '') }, Math.max(0, r.offset), Math.max(0, Math.min(n, r.offset + r.length)));
     }
+    // The author's own link wins over a tag inside it.
+    for (const t of articleTags(b.data, cps)) if (link.slice(t.s, t.e).every((x) => !x)) link.fill(t, t.s, t.e);
     const text = (s) => escapeHtml(s).replace(/\n/g, '<br>');
     const styled = (s, m) => (m & 4 ? '<s>' : '') + (m & 2 ? '<em>' : '') + (m & 1 ? '<strong>' : '') + text(s) + (m & 1 ? '</strong>' : '') + (m & 2 ? '</em>' : '') + (m & 4 ? '</s>' : '');
     let html = '';
     let i = 0;
     while (i < n) {
-      const url = link[i];
+      const at = link[i];
       let j = i;
-      while (j < n && link[j] === url) j++;
+      while (j < n && link[j] === at) j++;
       let inner = '';
       let k = i;
       while (k < j) {
@@ -357,7 +394,7 @@
         inner += styled(cps.slice(k, m).join(''), style[k]);
         k = m;
       }
-      html += url ? '<a class="u" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer" title="' + escapeHtml(url) + '">' + inner + '</a>' : inner;
+      html += at ? at.open + inner + '</a>' : inner;
       i = j;
     }
     return html;
@@ -379,8 +416,16 @@
     const media = new Map();
     for (const m of a.media_entities || []) if (m && m.media_id) media.set(String(m.media_id), m.media_info);
     const out = [];
+    let code = null; // the code block that lines of it are added to
     for (const b of cs.blocks) {
       if (!b) continue;
+      // Draft.js's own code blocks hold one line each: X's reader joins them.
+      if (b.type === 'code-block' || b.type === 'code') {
+        if (code) code.text += '\n' + (b.text || '');
+        else out.push((code = { t: 'code', text: b.text || '', lang: '' }));
+        continue;
+      }
+      code = null;
       if (b.type === 'atomic') {
         const r = (b.entityRanges || [])[0];
         const e = r ? ents.get(String(r.key)) : null;
@@ -401,10 +446,10 @@
             out.push({ t: 'hr' });
             break;
           case 'MARKDOWN':
-            if (d.markdown) out.push({ t: 'code', text: String(d.markdown).replace(/^```[^\n]*\n([\s\S]*?)\n?```\s*$/, '$1') });
+            out.push(...markdown.blocks(d.markdown));
             break;
           case 'LATEX':
-            if (/\S/.test(b.text || '')) out.push({ t: 'code', text: b.text });
+            if (/\S/.test(b.text || '')) out.push({ t: 'code', text: b.text, lang: 'latex' });
             break;
           default:
             break;

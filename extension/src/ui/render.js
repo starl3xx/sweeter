@@ -262,7 +262,10 @@
   // media list (the lightbox's order).
   function readingMinutes(body) {
     let words = 0;
-    for (const b of body || []) if (b.html) words += b.html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+    for (const b of body || []) {
+      const html = b.t === 'table' ? [b.head || []].concat(b.rows).map((r) => r.join(' ')).join(' ') : b.html;
+      if (html) words += html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+    }
     return Math.max(1, Math.round(words / 230));
   }
 
@@ -275,6 +278,26 @@
     const poster = m.url ? ' poster="' + h(mediaUrl(m.url, 'large')) + '"' : '';
     if (m.type === 'gif' && ctx.settings.autoplayGifs) return '<div class="rd-m"' + ratio + '><video src="' + h(video) + '"' + poster + ' autoplay loop muted playsinline aria-label="' + (alt || 'GIF') + '"></video><span class="gif">GIF</span></div>';
     return '<div class="rd-m"' + ratio + '><video src="' + h(video) + '"' + poster + ' controls playsinline preload="none"' + (m.type === 'gif' ? ' loop muted' : '') + ' aria-label="' + (alt || (m.type === 'gif' ? 'GIF' : 'Video')) + '"></video></div>';
+  }
+
+  // A code block: its language and a Copy button over the code, which
+  // scrolls sideways (with the arrow keys too, once it has the focus).
+  function readerCode(b) {
+    const label = h(Sweeter.code.codeLabel(b.lang));
+    return '<div class="rd-code"><div class="rd-ch"><span>' + label + '</span><button type="button" data-cmd="rd-copy" aria-label="Copy code">Copy</button></div>' +
+      '<pre tabindex="0" role="region" aria-label="' + label + '"><code>' + Sweeter.code.codeHtml(b.text, b.lang) + '</code></pre></div>';
+  }
+
+  // A table, in a box of its own that scrolls when the table is wider. A
+  // column of short values (numbers, names) stays on one line and takes only
+  // the room it needs; the others wrap. Chinese, Japanese and Korean
+  // characters are twice as wide.
+  function readerTable(b) {
+    const wide = (html) => Array.from(html.replace(/<[^>]+>/g, '').replace(/&#?\w+;/g, '.')).reduce((n, c) => n + (c > '\u2E7F' ? 2 : 1), 0);
+    const kind = b.align.map((al, k) => [al, [b.head || []].concat(b.rows).every((r) => wide(r[k] || '') <= 14 && !(r[k] || '').includes('<br>')) ? 'short' : ''].filter(Boolean).join(' '));
+    const cell = (tag, html, k) => '<' + tag + (kind[k] ? ' class="' + kind[k] + '"' : '') + (tag === 'th' ? ' scope="col"' : '') + '>' + html + '</' + tag + '>';
+    const row = (tag, r) => '<tr>' + r.map((html, k) => cell(tag, html, k)).join('') + '</tr>';
+    return '<div class="rd-tbl" tabindex="0" role="region" aria-label="Table"><table>' + (b.head ? '<thead>' + row('th', b.head) + '</thead>' : '') + '<tbody>' + b.rows.map((r) => row('td', r)).join('') + '</tbody></table></div>';
   }
 
   function articlePage(p, ctx, o) {
@@ -317,6 +340,9 @@
         case 'h2':
           parts.push('<h3>' + b.html + '</h3>');
           break;
+        case 'h3':
+          parts.push('<h4>' + b.html + '</h4>');
+          break;
         case 'quote':
           parts.push('<blockquote>' + b.html + '</blockquote>');
           break;
@@ -339,7 +365,10 @@
           parts.push('<hr>');
           break;
         case 'code':
-          parts.push('<pre><code>' + h(b.text) + '</code></pre>');
+          parts.push(readerCode(b));
+          break;
+        case 'table':
+          parts.push(readerTable(b));
           break;
         default:
           parts.push('<p>' + b.html + '</p>');

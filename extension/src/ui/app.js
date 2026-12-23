@@ -811,6 +811,9 @@
     const cmpAv = shadow.querySelector('.cmp-av');
     const cmpText = shadow.querySelector('#cmp-text');
     Sweeter.editor.textbox(cmpText);
+    const cmpTextFocused = () => !cmpBack.hidden && !macCmp && cmpText === (cmpWin && !cmpWin.closed ? cmpWin.document.activeElement : shadow.activeElement);
+    cmpText.addEventListener('focus', () => native && setTimeout(reportState, 0));
+    cmpText.addEventListener('blur', () => native && setTimeout(reportState, 0));
     const cmpCount = shadow.querySelector('.cmp-count');
     const cmpSplit = shadow.querySelector('.cmp-split');
     const cmpStatus = shadow.querySelector('.cmp-status');
@@ -3161,6 +3164,8 @@
         hasQuickLook,
         finding: !!(fc && fc.el.classList.contains('finding')),
         composing: cmpHere(),
+        webComposing: !cmpBack.hidden && !macCmp,
+        composeTextFocused: cmpTextFocused(),
         colWidth: fc ? (settings.colWidths || {})[fc.vid] || 0 : 0,
       };
       const json = JSON.stringify(payload);
@@ -15776,10 +15781,10 @@
           case 'xpro':
             return toggle();
           case 'saveDraft':
-            if (cmpHere()) saveDraftNow();
+            if (!cmpBack.hidden && !macCmp) saveDraftNow();
             return;
           case 'style':
-            if (cmpHere() && (arg === 'bold' || arg === 'italic')) applyStyle(arg);
+            if (cmpTextFocused() && (arg === 'bold' || arg === 'italic')) applyStyle(arg);
             return;
           case 'find':
             if (overlayOpen()) return;

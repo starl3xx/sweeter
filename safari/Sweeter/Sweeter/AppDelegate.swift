@@ -680,12 +680,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         return Accounts.all.compactMap(\.activeLightbox).first { $0.isVisible && $0.window === key }
     }
 
+    private func keyWebComposeDeck() -> ViewController? {
+        if let deck = keyDeck(), deck.pageState["composing"] as? Bool == true { return deck }
+        if let key = NSApp.keyWindow,
+           let deck = Accounts.all.first(where: { $0.activeWebComposeWindow === key }),
+           deck.pageState["webComposing"] as? Bool == true {
+            return deck
+        }
+        return nil
+    }
+
     @objc func saveActiveDocument(_ sender: Any?) {
         if let lb = keyLightbox() {
             lb.saveCurrent()
         } else if let compose = keyCompose() {
             compose.saveDraft(sender)
-        } else if let deck = keyDeck(), deck.pageState["composing"] as? Bool == true {
+        } else if let deck = keyWebComposeDeck() {
             deck.command("saveDraft")
         }
     }
@@ -693,7 +703,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     @objc func toggleComposeBold(_ sender: Any?) {
         if let compose = keyCompose() {
             compose.toggleBold(sender)
-        } else if let deck = keyDeck(), deck.pageState["composing"] as? Bool == true {
+        } else if let deck = keyWebComposeDeck(), deck.pageState["composeTextFocused"] as? Bool == true {
             deck.command("style:bold")
         }
     }
@@ -701,7 +711,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     @objc func toggleComposeItalic(_ sender: Any?) {
         if let compose = keyCompose() {
             compose.toggleItalic(sender)
-        } else if let deck = keyDeck(), deck.pageState["composing"] as? Bool == true {
+        } else if let deck = keyWebComposeDeck(), deck.pageState["composeTextFocused"] as? Bool == true {
             deck.command("style:italic")
         }
     }
@@ -758,7 +768,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             }
             item.title = "Save Draft"
             if let compose = keyCompose() { return compose.canSaveDraft }
-            return keyDeck()?.pageState["composing"] as? Bool == true
+            return keyWebComposeDeck() != nil
         }
         if item.action == #selector(toggleComposeBold(_:)) || item.action == #selector(toggleComposeItalic(_:)) {
             let style: ComposeStyle = item.action == #selector(toggleComposeBold(_:)) ? .bold : .italic
@@ -768,7 +778,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 return enabled
             }
             item.state = .off
-            return keyDeck()?.pageState["composing"] as? Bool == true
+            return keyWebComposeDeck()?.pageState["composeTextFocused"] as? Bool == true
         }
         if item.action == #selector(fitWindowToColumns) {
             guard let win = NSApp.keyWindow as? SweeterWindow else { return false }

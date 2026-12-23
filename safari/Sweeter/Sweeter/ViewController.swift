@@ -74,6 +74,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private var mediaLightbox: MediaLightboxController?
     var activeLightbox: MediaLightboxController? { mediaLightbox }
     var activeComposer: ComposeWindowController? { composer }
+    var activeWebComposeWindow: NSWindow? { composePanel }
     private var iconPicker: IconPickerController?
     private var xProShown = false
     private var offXPro = false

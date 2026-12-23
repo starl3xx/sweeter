@@ -436,16 +436,21 @@ final class ComposeTrimSheet: NSWindowController {
     private let player: AVPlayer
     private let playerView = AVPlayerView()
     private let asset: AVURLAsset
-    private let done: (Result<URL?, Error>) -> Void
+    private let done: (Result<(url: URL, range: CMTimeRange)?, Error>) -> Void
     private var watch: NSKeyValueObservation?
     private var export: AVAssetExportSession?
 
     struct Failed: Error {}
 
-    init(url: URL, done: @escaping (Result<URL?, Error>) -> Void) {
+    /// `at`: the part an earlier trim kept, where this one starts.
+    init(url: URL, at range: CMTimeRange? = nil, done: @escaping (Result<(url: URL, range: CMTimeRange)?, Error>) -> Void) {
         asset = AVURLAsset(url: url)
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         self.done = done
+        if let range {
+            player.currentItem?.reversePlaybackEndTime = range.start
+            player.currentItem?.forwardPlaybackEndTime = range.end
+        }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420), styleMask: [.titled], backing: .buffered, defer: true)
         w.title = "Trim video"
         w.isReleasedWhenClosed = false
@@ -487,8 +492,9 @@ final class ComposeTrimSheet: NSWindowController {
         player.pause()
         let from = item.reversePlaybackEndTime.isValid ? item.reversePlaybackEndTime : .zero
         let to = item.forwardPlaybackEndTime.isValid ? item.forwardPlaybackEndTime : item.duration
-        Self.cut(asset, CMTimeRange(start: from, end: to), keep: { self.export = $0 }) { [weak self] url in
-            self?.end(url.map { .success($0) } ?? .failure(Failed()))
+        let range = CMTimeRange(start: from, end: to)
+        Self.cut(asset, range, keep: { self.export = $0 }) { [weak self] url in
+            self?.end(url.map { .success((url: $0, range: range)) } ?? .failure(Failed()))
         }
     }
 
@@ -508,7 +514,7 @@ final class ComposeTrimSheet: NSWindowController {
         }
     }
 
-    private func end(_ result: Result<URL?, Error>) {
+    private func end(_ result: Result<(url: URL, range: CMTimeRange)?, Error>) {
         player.pause()
         if let w = window { w.sheetParent?.endSheet(w) }
         done(result)

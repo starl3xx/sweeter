@@ -1475,7 +1475,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         // An @, #, or $ close enough before the caret, or there is nothing to ask.
         let near = text.substring(with: NSRange(location: from, length: caret.location - from))
         guard isOpen, !busy, !uploading, let deck, caret.length == 0, !textView.hasMarkedText(), near.contains(where: { "@#＃$".contains($0) }) else {
-            if caret.length == 0 { peopleOff = nil }
+            // Escape's choice stays while its word is still there.
+            if caret.length == 0, !near.contains(where: { "@#＃$".contains($0) }) { peopleOff = nil }
             return hidePeople()
         }
         let asked = textView.string
@@ -2539,7 +2540,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     /// The line under the media, and who can reply or where it goes above.
     private func showMarks() {
-        marksLabel.stringValue = marks.line(media: !media.isEmpty, photo: hasPhoto, scheduled: when != nil)
+        // X Pro's Edit keeps the post's own labels, and changes none.
+        marksLabel.stringValue = kind == "edit" ? "" : marks.line(media: !media.isEmpty, photo: hasPhoto, scheduled: when != nil)
         marksLabel.isHidden = marksLabel.stringValue.isEmpty
         fitSoon()
     }
@@ -2552,6 +2554,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === moreMenu else { return }
         for i in menu.items { i.isEnabled = true }
+        for i in [tagItem, warnItem, aiItem, paidItem] { i.isHidden = kind == "edit" }
         aiItem.state = marks.ai ? .on : .off
         paidItem.state = marks.paid ? .on : .off
         tagItem.isEnabled = hasPhoto && when == nil
@@ -2761,13 +2764,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         let source = m.from ?? m, key = self.key
         guard let url = source.file else { return }
         changing = true
-        let sheet = ComposeTrimSheet(url: url) { [weak self] result in
+        let sheet = ComposeTrimSheet(url: url, at: m.cut) { [weak self] result in
             guard let self else { return }
             self.mediaSheet = nil
             var ok = true
             switch result {
-            case .success(let url):
-                if let url, self.isOpen, self.key == key, let new = ComposeMedia(trimmed: url, from: source) {
+            case .success(let made):
+                if let made, self.isOpen, self.key == key, let new = ComposeMedia(trimmed: made.url, from: source, cut: made.range) {
                     new.captions = m.captions
                     self.replace(m, with: new)
                 }

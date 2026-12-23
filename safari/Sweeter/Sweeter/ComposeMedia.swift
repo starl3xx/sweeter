@@ -29,6 +29,8 @@ final class ComposeMedia {
     private(set) var from: ComposeMedia?
     /// The part of `from` a crop kept (ComposeCropView); nil: not cropped.
     private(set) var crop: CGRect?
+    /// The part of `from` a trim kept; nil: not trimmed.
+    private(set) var cut: CMTimeRange?
     /// A video's captions, as an .srt file: its name and its text.
     var captions: (name: String, data: Data)?
     private(set) var piece: (number: Int, of: Int)?
@@ -65,9 +67,10 @@ final class ComposeMedia {
     }
 
     /// A trimmed video, which Undo makes the whole one again.
-    convenience init?(trimmed url: URL, from: ComposeMedia) {
+    convenience init?(trimmed url: URL, from: ComposeMedia, cut: CMTimeRange) {
         self.init(url: url)
         self.from = from
+        self.cut = cut
         captions = from.captions
     }
 

@@ -9825,12 +9825,15 @@
       const label = w ? Sweeter.text.whenLabel(w, Date.now()) : '';
       cmpWhen.querySelector('.wh-s').textContent = label ? 'Will send on ' + label : '';
     }
+    // The Mac window says the same (ComposeWindow.swift, schedule).
+    const NO_BOTH = 'X doesn’t schedule posts to a Community. Choose Everyone first.';
     function setWhen() {
       const c = compose;
       if (!c || c.kind === 'edit') return;
       if (c.when) return whD.focus();
       stashPost();
       if (c.thread.some((p) => p.poll)) return toast('X Pro can’t schedule a post with a poll. Remove the poll first.', 'warn');
+      if (c.community) return toast(NO_BOTH, 'warn');
       // X Pro's own first choice: an hour from now.
       c.when = Sweeter.text.whenOf(new Date(Date.now() + 36e5));
       renderWhen();
@@ -9993,7 +9996,7 @@
       compose.thread = [null].concat((draft.more || []).map((p) => Object.assign({}, p, { files: (p.files || []).slice() })));
       compose.thread[0] = Object.assign(livePost(), { marks: kind === 'edit' ? null : draft.marks || null });
       compose.leaveOut = kind === 'reply' ? (draft.leaveOut || []).slice() : [];
-      compose.community = kind === 'new' && !draft.when ? draft.community || '' : '';
+      compose.community = kind === 'new' && !compose.when ? draft.community || '' : '';
       cmpReply.value = draft.reply;
       syncWho();
       cmpReply.closest('.cmp-who').hidden = kind === 'reply' || kind === 'edit';
@@ -10268,7 +10271,7 @@
       const styled = (p) => (p.styles && (p.styles.bold.length || p.styles.italic.length) ? p.styles : null);
       if (!problem && c.when) {
         const reply = c.kind === 'reply';
-        problem = Sweeter.text.scheduleProblem(c.when, Date.now(), { poll: posts.some((p) => p.poll), reply: reply ? null : cmpReply.value, styledReply: reply && !!styled(posts[0]), longReply: reply && weighted(posts[0].text) > 280 });
+        problem = (c.community && NO_BOTH) || Sweeter.text.scheduleProblem(c.when, Date.now(), { poll: posts.some((p) => p.poll), reply: reply ? null : cmpReply.value, styledReply: reply && !!styled(posts[0]), longReply: reply && weighted(posts[0].text) > 280 });
         if (problem) {
           cmpStatus.textContent = problem;
           whD.focus();
@@ -10925,7 +10928,7 @@
       if (pf && pf.of > pf.posts && more && more.length) {
         const rest = more.slice(pf.posts - 1);
         const one = (p) => ({ text: p.text, styles: p.styles || null, gif: p.gif || null, poll: p.poll ? draftPoll(p.poll) : null, marks: p.marks || null, files: p.files || [] });
-        drafts.set(draftKey({ kind, id, draftId: newDraftId() }), Object.assign(one(rest[0]), { reply: reply || 'Everyone', more: rest.slice(1).map(one), when: when || null, at: Date.now() }));
+        drafts.set(draftKey({ kind, id, draftId: newDraftId() }), Object.assign(one(rest[0]), { reply: reply || 'Everyone', more: rest.slice(1).map(one), when: when || null, leaveOut: (extra && extra.leaveOut) || [], community: (extra && extra.community) || '', at: Date.now() }));
         storeDrafts();
         say('X Pro’s composer took ' + pf.posts + ' of ' + pf.of + ' posts. The rest are your draft in Sweeter.');
       }
@@ -12335,6 +12338,10 @@
           const last = posts[posts.length - 1];
           if (tool === 'grok' && last && last.poll) {
             toast('A post can have a poll or media, not both.', 'warn');
+            break;
+          }
+          if (c && c.when && c.community) {
+            toast(NO_BOTH, 'warn');
             break;
           }
           const p0 = posts[0] || emptyPost();

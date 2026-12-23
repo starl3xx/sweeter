@@ -20,6 +20,7 @@ final class ReleaseNotesWindowController: NSWindowController, NSTextViewDelegate
         window.title = "Release Notes"
         // One window, reused: closing hides it.
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         window.minSize = NSSize(width: 400, height: 300)
         // Wider than this, the lines get too long to read.
         window.maxSize = NSSize(width: 760, height: CGFloat.greatestFiniteMagnitude)

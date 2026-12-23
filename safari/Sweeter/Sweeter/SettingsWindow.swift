@@ -214,6 +214,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.toolbarStyle = .preference
+        window.isRestorable = false
         window.setFrameAutosaveName("SweeterSettings")
         window.delegate = self
         Self.made = true

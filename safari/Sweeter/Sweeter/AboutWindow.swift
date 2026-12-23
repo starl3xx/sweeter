@@ -29,6 +29,7 @@ final class AboutWindowController: NSWindowController {
         window.title = "About Sweeter"
         // One window, reused: closing hides it.
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         // A fixed panel: Close only.
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true

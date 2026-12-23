@@ -508,6 +508,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         // on switching apps and was left out of Mission Control).
         let panel = QuietWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 460), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
         panel.tabbingMode = .disallowed
         panel.collectionBehavior = [.fullScreenAuxiliary]
         // Wide enough for the floating bar's every tool.

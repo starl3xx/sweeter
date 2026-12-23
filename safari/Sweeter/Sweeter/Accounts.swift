@@ -59,10 +59,25 @@ final class Account {
     }
 }
 
+@objc(SweeterDeckWindowRestoration)
+@MainActor
+final class DeckWindowRestoration: NSObject, NSWindowRestoration {
+    static func restoreWindow(
+        withIdentifier identifier: NSUserInterfaceItemIdentifier,
+        state: NSCoder,
+        completionHandler: @escaping (NSWindow?, Error?) -> Void
+    ) {
+        completionHandler(Accounts.restoreDeckWindow(identifier: identifier), nil)
+    }
+}
+
 @MainActor
 enum Accounts {
     private static let idKey = "SweeterSecondAccount"
     private static let removedKey = "SweeterRemovedAccounts"
+
+    static let firstWindowID = NSUserInterfaceItemIdentifier("SweeterDeckFirst")
+    static let secondWindowID = NSUserInterfaceItemIdentifier("SweeterDeckSecond")
 
     /// The first account's window, from the storyboard.
     private(set) static weak var first: ViewController?
@@ -81,6 +96,12 @@ enum Accounts {
         if vc.account.isFirst { first = vc }
     }
 
+    private enum LaunchOrder {
+        case frontKey
+        case frontPassive
+        case below(NSWindow)
+    }
+
     // MARK: Launch
 
     static func start() {
@@ -92,10 +113,43 @@ enum Accounts {
             }
         }
         for id in UserDefaults.standard.stringArray(forKey: removedKey) ?? [] { if let id = UUID(uuidString: id) { erase(id) } }
+        // Ensure the first deck is visible on launch if it wasn't minimized.
+        if let firstWin = first?.view.window, !firstWin.isVisible, !firstWin.isMiniaturized {
+            firstWin.makeKeyAndOrderFront(nil)
+        }
         guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
-        open(id)
-        // The first account's window starts in front, as without a second.
-        first?.view.window?.makeKeyAndOrderFront(nil)
+        if second == nil {
+            let placement: LaunchOrder
+            if let firstWin = first?.view.window, firstWin.isVisible {
+                if firstWin.windowNumber > 0, firstWin.isOnActiveSpace, !firstWin.styleMask.contains(.fullScreen) {
+                    placement = .below(firstWin)
+                } else {
+                    placement = .frontPassive
+                }
+            } else {
+                placement = .frontKey
+            }
+            _ = open(id, restored: false, placement: placement)
+        } else {
+            retitle()
+        }
+    }
+
+    /// Hands AppKit an account deck window so macOS places it back into its
+    /// previous Mission Control Space and fullscreen state on relaunch.
+    static func restoreDeckWindow(identifier: NSUserInterfaceItemIdentifier) -> NSWindow? {
+        if identifier == firstWindowID {
+            let win = first?.view.window ?? NSApp.windows.first { $0.identifier == firstWindowID }
+            guard let win else { return nil }
+            let vc = first ?? (win.contentViewController as? ViewController)
+            vc?.configureDeckWindow(win, restored: true)
+            return win
+        }
+        if identifier == secondWindowID {
+            guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return nil }
+            return open(id, restored: true)
+        }
+        return nil
     }
 
     /// Whose window it is: nil for About, an update's window, a panel.
@@ -106,20 +160,42 @@ enum Accounts {
 
     // MARK: Adding and removing
 
-    private static func open(_ id: UUID) {
+    @discardableResult
+    private static func open(_ id: UUID, restored: Bool = false, placement: LaunchOrder = .frontKey) -> NSWindow {
+        if let existing = secondWindow { return existing }
         let vc = ViewController(account: Account(second: id))
         let window = SweeterWindow(contentViewController: vc)
         window.isReleasedWhenClosed = false
-        window.isRestorable = false
+        window.isRestorable = true
+        window.identifier = secondWindowID
+        window.restorationClass = DeckWindowRestoration.self
         second = vc
         secondWindow = window
-        // Its first time: beside the first account's window, not over it.
-        if !window.setFrameUsingName(vc.account.frameName("SweeterMain")), let home = first?.view.window {
-            window.setFrame(home.frame.offsetBy(dx: 32, dy: -32), display: false)
-            window.saveFrame(usingName: vc.account.frameName("SweeterMain"))
+        if !restored {
+            // Its first time: beside the first account's window, not over it.
+            if !window.setFrameUsingName(vc.account.frameName("SweeterMain")) {
+                if let home = first?.view.window {
+                    window.setFrame(home.frame.offsetBy(dx: 32, dy: -32), display: false)
+                } else {
+                    window.setContentSize(NSSize(width: 1440, height: 900))
+                    window.center()
+                }
+                window.saveFrame(usingName: vc.account.frameName("SweeterMain"))
+            }
         }
-        window.makeKeyAndOrderFront(nil)
+        vc.configureDeckWindow(window, restored: restored)
+        if !restored {
+            switch placement {
+            case .below(let anchor) where anchor.windowNumber > 0:
+                window.order(.below, relativeTo: anchor.windowNumber)
+            case .frontPassive:
+                window.orderFront(nil)
+            case .frontKey, .below:
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
         retitle()
+        return window
     }
 
     static func add() {
@@ -185,14 +261,17 @@ enum Accounts {
         if SettingsWindowController.made { SettingsWindowController.shared.forget(vc) }
         LiveVideoWindow.shared.close(for: vc.account)
         vc.shutDown()
+        secondWindow?.isRestorable = false
+        secondWindow?.identifier = nil
+        secondWindow?.invalidateRestorableState()
         secondWindow?.setFrameAutosaveName("")
         secondWindow?.delegate = nil
         secondWindow?.close()
         secondWindow?.contentViewController = nil
+        NSApp.invalidateRestorableState()
         secondWindow = nil
         second = nil
         if last === vc { last = nil }
-        hidden = []
         NSWindow.removeFrame(usingName: main)
         NotificationCenter.default.post(name: .sweeterCounts, object: nil, userInfo: ["account": vc.account.id])
         retitle()
@@ -275,19 +354,15 @@ enum Accounts {
         second == nil ? title : title + " – " + vc.account.name
     }
 
-    private static var hidden: [ViewController] = []
-
-    /// The show/hide hotkey: every deck window goes, and those come back.
+    /// The show/hide hotkey: hide Sweeter without discarding deck Spaces, or
+    /// bring the active account back to the front.
     static func toggle() {
         let shown = all.filter { $0.view.window?.isVisible == true }
         if NSApp.isActive, !shown.isEmpty {
-            hidden = shown
-            for vc in shown { vc.view.window?.orderOut(nil) }
+            NSApp.hide(nil)
             return
         }
-        let front = front
-        for vc in all where shown.isEmpty && vc !== front && hidden.contains(where: { $0 === vc }) { vc.view.window?.orderFront(nil) }
-        hidden = []
+        if NSApp.isHidden { NSApp.unhide(nil) }
         front?.showWindow()
     }
 }

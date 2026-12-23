@@ -9,7 +9,9 @@
 #   scripts/release.sh notes.md
 #
 # notes.md is the release's text. The update window shows it up to its
-# "### Install" heading.
+# "### Install" heading. The same text is this version's part of
+# RELEASE-NOTES.md, which the app shows in About ▸ Release Notes: add it in
+# the pull request that raises the version.
 #
 # The feed carries the zip's signature, made with Sweeter's own key from
 # the login keychain
@@ -36,6 +38,13 @@ BUILD=$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)
 TELEMETRY=$(sed -n 's/^SWEETER_TELEMETRY=//p' "$ROOT/scripts/local.env" 2>/dev/null || true)
 TELEMETRY_NS=$(sed -n 's/^SWEETER_TELEMETRY_NAMESPACE=//p' "$ROOT/scripts/local.env" 2>/dev/null || true)
 [ -n "$TELEMETRY" ] || echo "warning: no SWEETER_TELEMETRY in scripts/local.env, so this build sends no usage counts" >&2
+
+# The app carries its own notes, so they must be right before it is built.
+words() { awk '/^### Install/{exit} NF {print}'; }
+if ! diff <(awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' "$ROOT/RELEASE-NOTES.md" | words) <(words < "$NOTES") >&2; then
+  echo "error: $VERSION in RELEASE-NOTES.md (<) and $NOTES (>) differ (above)" >&2
+  exit 1
+fi
 
 node "$ROOT/tests/run.js"
 

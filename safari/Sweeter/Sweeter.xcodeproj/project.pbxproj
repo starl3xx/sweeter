@@ -10,6 +10,7 @@
 		4A5B8F30306AC8D60046AF31 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F2F306AC8D60046AF31 /* AppDelegate.swift */; };
 		4A5B8F6C306AC8D80046AF31 /* sweeter-hero.mov in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F6B306AC8D80046AF31 /* sweeter-hero.mov */; };
 		4A5B8FA0306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */; };
+		4A5B8FC0306AC8D80046AF31 /* RELEASE-NOTES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8FC1306AC8D80046AF31 /* RELEASE-NOTES.md */; };
 		4A5B8F3C306AC8D60046AF31 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F3B306AC8D60046AF31 /* ViewController.swift */; };
 		4A5B8F3F306AC8D60046AF31 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F3D306AC8D60046AF31 /* Main.storyboard */; };
 		4A5B8F41306AC8D70046AF31 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F40306AC8D70046AF31 /* Assets.xcassets */; };
@@ -28,6 +29,7 @@
 		4A5B8F83306AC8D80046AF31 /* ComposeLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F82306AC8D80046AF31 /* ComposeLook.swift */; };
 		4A5B8F85306AC8D80046AF31 /* ComposeCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F84306AC8D80046AF31 /* ComposeCalendar.swift */; };
 		730F3E0A3A4710E106A5C047 /* Licensing.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCA9797A338B563819A35E5D /* Licensing.swift */; };
+		4A5B8FC2306AC8D80046AF31 /* ReleaseNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FC3306AC8D80046AF31 /* ReleaseNotes.swift */; };
 		4A5B8F87306AC8D80046AF31 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F86306AC8D80046AF31 /* Updater.swift */; };
 		4A5B8FA3306AC8D80046AF31 /* Accounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FA2306AC8D80046AF31 /* Accounts.swift */; };
 		4A5B8FB1306AC8D80046AF31 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FB0306AC8D80046AF31 /* SidebarView.swift */; };
@@ -50,6 +52,7 @@
 		4A5B8F5A306AC8D80046AF31 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../extension/manifest.json; sourceTree = SOURCE_ROOT; };
 		4A5B8F5B306AC8D80046AF31 /* src */ = {isa = PBXFileReference; lastKnownFileType = folder; name = src; path = ../../extension/src; sourceTree = SOURCE_ROOT; };
 		4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "THIRD-PARTY-NOTICES.txt"; path = "../../../../THIRD-PARTY-NOTICES.txt"; sourceTree = "<group>"; };
+		4A5B8FC1306AC8D80046AF31 /* RELEASE-NOTES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = "RELEASE-NOTES.md"; path = "../../../../RELEASE-NOTES.md"; sourceTree = "<group>"; };
 		4A5B8F63306AC8D80046AF31 /* SettingsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindow.swift; sourceTree = "<group>"; };
 		4A5B8F65306AC8D80046AF31 /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
 		4A5B8F67306AC8D80046AF31 /* AboutWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutWindow.swift; sourceTree = "<group>"; };
@@ -62,6 +65,7 @@
 		4A5B8F82306AC8D80046AF31 /* ComposeLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeLook.swift; sourceTree = "<group>"; };
 		4A5B8F84306AC8D80046AF31 /* ComposeCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeCalendar.swift; sourceTree = "<group>"; };
 		CCA9797A338B563819A35E5D /* Licensing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Licensing.swift; sourceTree = "<group>"; };
+		4A5B8FC3306AC8D80046AF31 /* ReleaseNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotes.swift; sourceTree = "<group>"; };
 		70288C1A5E133E16798CA447 /* Purchase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Purchase.swift; sourceTree = "<group>"; };
 		4A5B8F86306AC8D80046AF31 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		4A5B8FA2306AC8D80046AF31 /* Accounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Accounts.swift; sourceTree = "<group>"; };
@@ -115,6 +119,7 @@
 				4A5B8F82306AC8D80046AF31 /* ComposeLook.swift */,
 				4A5B8F84306AC8D80046AF31 /* ComposeCalendar.swift */,
 				CCA9797A338B563819A35E5D /* Licensing.swift */,
+				4A5B8FC3306AC8D80046AF31 /* ReleaseNotes.swift */,
 				70288C1A5E133E16798CA447 /* Purchase.swift */,
 				4A5B8F86306AC8D80046AF31 /* Updater.swift */,
 				4A5B8FA2306AC8D80046AF31 /* Accounts.swift */,
@@ -135,6 +140,7 @@
 			children = (
 				4A5B8F6B306AC8D80046AF31 /* sweeter-hero.mov */,
 				4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */,
+				4A5B8FC1306AC8D80046AF31 /* RELEASE-NOTES.md */,
 				4A5B8F5A306AC8D80046AF31 /* manifest.json */,
 				4A5B8F5B306AC8D80046AF31 /* src */,
 			);
@@ -209,6 +215,7 @@
 			files = (
 				4A5B8F6C306AC8D80046AF31 /* sweeter-hero.mov in Resources */,
 				4A5B8FA0306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt in Resources */,
+				4A5B8FC0306AC8D80046AF31 /* RELEASE-NOTES.md in Resources */,
 				4A5B8F3F306AC8D60046AF31 /* Main.storyboard in Resources */,
 				4A5B8F41306AC8D70046AF31 /* Assets.xcassets in Resources */,
 				4A5B8F5E306AC8D80046AF31 /* src in Resources */,
@@ -235,6 +242,7 @@
 				4A5B8F83306AC8D80046AF31 /* ComposeLook.swift in Sources */,
 				4A5B8F85306AC8D80046AF31 /* ComposeCalendar.swift in Sources */,
 				730F3E0A3A4710E106A5C047 /* Licensing.swift in Sources */,
+				4A5B8FC2306AC8D80046AF31 /* ReleaseNotes.swift in Sources */,
 				10349C06A2EBC05BA26C07DE /* Purchase.swift in Sources */,
 				4A5B8F87306AC8D80046AF31 /* Updater.swift in Sources */,
 				4A5B8FA3306AC8D80046AF31 /* Accounts.swift in Sources */,

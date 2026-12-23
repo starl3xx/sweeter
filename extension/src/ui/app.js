@@ -4767,7 +4767,7 @@
         if (!current()) return;
         const now = articleOf(post.id);
         if (now && (embedsLoaded(now) || rdTried.has(post.id))) return rd.state === 'ready' ? renderReader(false) : readerDetail(post.id);
-        const hold = 'article:' + token;
+        const hold = 'article:' + token + ':' + load; // its own: an earlier load lets go of its hold late
         holds.add(hold);
         try {
           const r = await xpro.loadArticle({ id: post.id, handle: post.author.handle, mapping: target(key).m, hint: hintFor(post.id, key), ready: () => !!articleOf(post.id), settled: () => embedsLoaded(articleOf(post.id)) });
@@ -4782,9 +4782,12 @@
     }
 
     // Once nothing loads for this reader and no profile opened from it is in
-    // front, opening or closing: an action of its bar can act in X Pro.
+    // front (nor another article opened from that profile), opening or
+    // closing: an action of its bar can act in X Pro.
     async function readerIdle(token) {
-      const away = () => (rd ? rd.token === token && !prof && (profOpening || holds.has('profile')) : prof && prof.back && prof.back.rd.token === token);
+      const saved = () => !!prof && !!prof.back && prof.back.rd.token === token;
+      const settling = () => !!rd && rd.token === token && !prof && (profOpening > 0 || holds.has('profile'));
+      const away = () => saved() || settling();
       for (let seen = null; seen !== rdLoads; ) {
         seen = rdLoads;
         await seen;

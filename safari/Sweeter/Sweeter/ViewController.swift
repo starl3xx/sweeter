@@ -2383,11 +2383,11 @@ final class QuickLookPhotos: NSObject, QLPreviewPanelDataSource {
         let mine = token
         let batch = Array(urls.prefix(4))
         Task {
-            let saved: [URL] = await Task.detached(priority: .userInitiated) {
+            let saved: [(Int, URL)] = await Task.detached(priority: .userInitiated) {
                 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Quick Look", isDirectory: true)
                 try? FileManager.default.removeItem(at: dir)
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let results: [(Int, URL)] = await withTaskGroup(of: (Int, URL)?.self) { group in
+                return await withTaskGroup(of: (Int, URL)?.self) { group in
                     for (i, url) in batch.enumerated() {
                         group.addTask {
                             guard let (data, response) = try? await ViewController.fetchSession.data(from: url),
@@ -2409,11 +2409,11 @@ final class QuickLookPhotos: NSObject, QLPreviewPanelDataSource {
                     }
                     return list.sorted { $0.0 < $1.0 }
                 }
-                return results.map(\.1)
             }.value
             guard mine == self.token, !saved.isEmpty, let panel = QLPreviewPanel.shared() else { return }
-            self.files = saved
-            self.start = min(max(0, index), saved.count - 1)
+            self.files = saved.map(\.1)
+            let clamped = max(0, index)
+            self.start = saved.firstIndex(where: { $0.0 >= clamped }) ?? (saved.count - 1)
             if panel.isVisible {
                 panel.reloadData()
                 panel.currentPreviewItemIndex = self.start

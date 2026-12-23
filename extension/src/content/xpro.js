@@ -814,48 +814,53 @@
       const step = Math.max(120, Math.round(sc.clientHeight * 0.8));
       const off = () => !!still && !still();
       const tried = new Set();
-      const at = async (top) => {
+      const at = async (top, settleMs) => {
         if (off()) return null;
         const maxTop = Math.max(0, sc.scrollHeight - sc.clientHeight);
         const clamped = Math.max(0, Math.min(top, maxTop));
         const bucket = Math.round(clamped / 24);
         if (tried.has(bucket)) return null;
-        tried.add(bucket);
         sc.scrollTop = clamped;
         await nextFrame();
         if (off()) return null;
         const quick = findArticle(id, scope);
         if (quick) return quick;
-        await wait(35);
-        return off() ? null : findArticle(id, scope);
+        await wait(settleMs);
+        if (off()) return null;
+        const foundHere = findArticle(id, scope);
+        if (!foundHere) tried.add(bucket);
+        return foundHere;
       };
       let found = null;
       if (typeof hint === 'number' && isFinite(hint)) {
         // Recent top-of-feed posts: check scrollTop 0 first for an instant 1-frame hit.
-        if (hint <= 0.08) found = await at(0);
+        if (hint <= 0.08) found = await at(0, 35);
         if (!found) {
           const center = hint * sc.scrollHeight - sc.clientHeight / 2;
-          found = await at(center);
+          found = await at(center, 35);
           let hitTop = center <= 0;
           let hitBot = center >= sc.scrollHeight - sc.clientHeight;
           for (let i = 1; !found && !off() && i <= 12 && (!hitTop || !hitBot); i++) {
             const down = center + i * step;
             const up = center - i * step;
             if (!hitBot) {
-              found = await at(down);
+              found = await at(down, 35);
               if (down >= sc.scrollHeight - sc.clientHeight) hitBot = true;
             }
             if (!found && !hitTop) {
-              found = await at(up);
+              found = await at(up, 35);
               if (up <= 0) hitTop = true;
             }
           }
         }
       }
-      if (!found) {
-        found = await at(0);
+      if (!found && !off()) {
+        // Fallback scan clears the fast-pass cache and uses a full settle wait
+        // so slices checked before X Pro finished rendering are never skipped.
+        tried.clear();
+        found = await at(0, 75);
         for (let pos = step, i = 0; !found && !off() && i < 40 && pos <= Math.max(0, sc.scrollHeight - sc.clientHeight) + step; pos += step, i++) {
-          found = await at(pos);
+          found = await at(pos, 75);
         }
       }
       if (found) return { art: found, restore, top: start };

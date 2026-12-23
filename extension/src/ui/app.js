@@ -5104,6 +5104,7 @@
     function closeDetail(c) {
       if (!c || !c.detail) return Promise.resolve();
       const d = c.detail;
+      const closedAt = Date.now();
       dropDetail(c);
       const at = d.colMap || mapOf(c);
       const closedNow = at ? xpro.closeDetail(at) : false;
@@ -5115,10 +5116,10 @@
             return;
           }
           // If the user closed Sweeter's pane before X Pro finished pushing
-          // the stack, wait briefly for it to appear and close it cleanly.
-          if (c.detail || !r || !(r.ok || r.pushed) || (d.openedAt && Date.now() - d.openedAt > 600)) return;
+          // the stack, wait briefly for it to appear and close it cleanly
+          // before any next conversation starts (its openDetail awaits leaving).
+          if (!r || !(r.ok || r.pushed) || (d.openedAt && closedAt - d.openedAt > 600)) return;
           if (!(await xpro.stackedSoon(at, 400))) return;
-          if (c.detail) return;
           xpro.closeDetail(at);
           await xpro.unstacked(at);
         })
@@ -8762,19 +8763,19 @@
     function sourceKeyFor(c, id) {
       if (!c) return null;
       if (!c.merge) return c.key;
-      const cache = mergeCopies.get(c.merge.id);
-      if (cache && id) {
-        for (const entry of cache.values()) {
-          if (entry && entry.copy && blockHas(entry.copy, id)) return entry.src;
-        }
-      }
+      const srcs = c.merge.srcs || [];
       if (id) {
-        for (const k of c.merge.srcs || []) {
+        let fallback = null;
+        for (const k of srcs) {
           const s = store.get(k);
-          if (s && s.sorted && s.sorted.some((b) => blockHas(b, id))) return k;
+          if (s && s.sorted && s.sorted.some((b) => blockHas(b, id))) {
+            if (mappingFor(k)) return k;
+            if (!fallback) fallback = k;
+          }
         }
+        if (fallback) return fallback;
       }
-      return (c.merge.srcs && c.merge.srcs[0]) || null;
+      return srcs.find((k) => mappingFor(k)) || srcs[0] || null;
     }
 
     // Where the post sits in X Pro’s unfiltered timeline, from 0 (top) to 1

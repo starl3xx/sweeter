@@ -96,6 +96,12 @@ enum Accounts {
         if vc.account.isFirst { first = vc }
     }
 
+    private enum LaunchOrder {
+        case frontKey
+        case frontPassive
+        case below(NSWindow)
+    }
+
     // MARK: Launch
 
     static func start() {
@@ -113,15 +119,17 @@ enum Accounts {
         }
         guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
         if second == nil {
-            let firstAnchor: NSWindow? = {
-                guard let win = first?.view.window,
-                      win.isVisible,
-                      win.windowNumber > 0,
-                      win.isOnActiveSpace,
-                      !win.styleMask.contains(.fullScreen) else { return nil }
-                return win
-            }()
-            _ = open(id, restored: false, below: firstAnchor)
+            let placement: LaunchOrder
+            if let firstWin = first?.view.window, firstWin.isVisible {
+                if firstWin.windowNumber > 0, firstWin.isOnActiveSpace, !firstWin.styleMask.contains(.fullScreen) {
+                    placement = .below(firstWin)
+                } else {
+                    placement = .frontPassive
+                }
+            } else {
+                placement = .frontKey
+            }
+            _ = open(id, restored: false, placement: placement)
         } else {
             retitle()
         }
@@ -153,7 +161,7 @@ enum Accounts {
     // MARK: Adding and removing
 
     @discardableResult
-    private static func open(_ id: UUID, restored: Bool = false, below anchor: NSWindow? = nil) -> NSWindow {
+    private static func open(_ id: UUID, restored: Bool = false, placement: LaunchOrder = .frontKey) -> NSWindow {
         if let existing = secondWindow { return existing }
         let vc = ViewController(account: Account(second: id))
         let window = SweeterWindow(contentViewController: vc)
@@ -177,9 +185,12 @@ enum Accounts {
         }
         vc.configureDeckWindow(window, restored: restored)
         if !restored {
-            if let anchor, anchor.windowNumber > 0 {
+            switch placement {
+            case .below(let anchor) where anchor.windowNumber > 0:
                 window.order(.below, relativeTo: anchor.windowNumber)
-            } else {
+            case .frontPassive:
+                window.orderFront(nil)
+            case .frontKey, .below:
                 window.makeKeyAndOrderFront(nil)
             }
         }
@@ -261,7 +272,6 @@ enum Accounts {
         secondWindow = nil
         second = nil
         if last === vc { last = nil }
-        hidden = []
         NSWindow.removeFrame(usingName: main)
         NotificationCenter.default.post(name: .sweeterCounts, object: nil, userInfo: ["account": vc.account.id])
         retitle()
@@ -344,27 +354,15 @@ enum Accounts {
         second == nil ? title : title + " – " + vc.account.name
     }
 
-    private static var hidden: [ViewController] = []
-
-    /// The show/hide hotkey: every deck window goes, and those come back.
+    /// The show/hide hotkey: hide Sweeter without discarding deck Spaces, or
+    /// bring the active account back to the front.
     static func toggle() {
         let shown = all.filter { $0.view.window?.isVisible == true }
         if NSApp.isActive, !shown.isEmpty {
-            hidden = shown
-            for vc in shown {
-                if let win = vc.view.window {
-                    // Don't persist hidden deck windows into macOS's saved state.
-                    win.isRestorable = false
-                    win.invalidateRestorableState()
-                    win.orderOut(nil)
-                }
-            }
-            NSApp.invalidateRestorableState()
+            NSApp.hide(nil)
             return
         }
-        let front = front
-        for vc in all where shown.isEmpty && vc !== front && hidden.contains(where: { $0 === vc }) { vc.view.window?.orderFront(nil) }
-        hidden = []
+        if NSApp.isHidden { NSApp.unhide(nil) }
         front?.showWindow()
     }
 }

@@ -22,3 +22,20 @@ test('compose icons: every tool in both windows has one', () => {
   const mac = Array.from(read('safari/Sweeter/Sweeter/ComposeWindow.swift').matchAll(/\.drawing\("(\w+)"\)/g), (m) => m[1]);
   eq(mac.sort(), Object.keys(S.COMPOSE_ICONS).sort());
 });
+
+test('lazy UI assets: core symbols + picker symbols + emoji-data.json stay in sync', () => {
+  require('../extension/src/ui/symbols.js');
+  const core = S.SYMBOLS || {};
+  const picker = JSON.parse(fs.readFileSync(path.join(__dirname, '../extension/src/ui/symbols-picker.json'), 'utf8'));
+  const emoji = JSON.parse(fs.readFileSync(path.join(__dirname, '../extension/src/ui/emoji-data.json'), 'utf8'));
+  for (const name of S.MASK_ICONS) ok(typeof core[name] === 'string' && core[name].length > 0, 'core has mask icon ' + name);
+  for (const name of Object.keys(picker)) ok(!(name in core), 'no duplicate between core and picker: ' + name);
+  const all = Object.assign({}, core, picker);
+  const appSrc = fs.readFileSync(path.join(__dirname, '../extension/src/ui/app.js'), 'utf8');
+  const a = appSrc.indexOf('const COL_ICON_GROUPS = [');
+  const b = appSrc.indexOf('];', a);
+  const groupNames = Array.from(appSrc.slice(a, b).matchAll(/\['([A-Za-z0-9_]+)',\s*'[^']+',\s*'[^']*'\]/g), (m) => m[1]);
+  ok(groupNames.length > 100, 'parsed COL_ICON_GROUPS');
+  for (const name of groupNames) ok(typeof all[name] === 'string' && all[name].length > 0, 'COL_ICON_GROUPS icon exists: ' + name);
+  ok(Array.isArray(emoji.g) && emoji.g.length >= 8, 'emoji-data.json has Unicode groups');
+});

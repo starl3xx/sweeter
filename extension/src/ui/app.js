@@ -886,8 +886,73 @@
     let onLook = null;
     // Images' height, as a share of what it would be (Settings ▸ Media).
     const mediaScale = () => Math.min(100, Math.max(30, Number(settings.mediaSize) || 100)) / 100;
+    // Lazy loader for large static UI data files (symbols-picker.json, emoji-data.json)
+    // kept out of document_start so boot parses only the core UI.
+    const assetPromises = new Map();
+    function loadAsset(name) {
+      if (assetPromises.has(name)) return assetPromises.get(name);
+      const fn = (native && native.asset) || opts.asset;
+      if (!fn) return Promise.resolve(null);
+      const p = Promise.resolve()
+        .then(() => fn(name))
+        .then(
+          (v) => {
+            if (!v) assetPromises.delete(name);
+            return v || null;
+          },
+          () => {
+            assetPromises.delete(name);
+            return null;
+          },
+        );
+      assetPromises.set(name, p);
+      return p;
+    }
+    let pickerSymbolsLoaded = !!Sweeter.SYMBOLS_PICKER_LOADED;
+    let pickerSymbolsPromise = null;
+    function ensurePickerSymbols() {
+      if (pickerSymbolsLoaded) return Promise.resolve(true);
+      if (pickerSymbolsPromise) return pickerSymbolsPromise;
+      pickerSymbolsPromise = loadAsset('symbols-picker.json').then((raw) => {
+        if (!raw) {
+          pickerSymbolsPromise = null;
+          return false;
+        }
+        try {
+          const extra = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (extra && typeof extra === 'object') {
+            Object.assign(Sweeter.SYMBOLS || (Sweeter.SYMBOLS = {}), extra);
+            pickerSymbolsLoaded = true;
+            Sweeter.SYMBOLS_PICKER_LOADED = true;
+            return true;
+          }
+        } catch (e) {}
+        pickerSymbolsPromise = null;
+        return false;
+      });
+      return pickerSymbolsPromise;
+    }
+    function ensureCustomIcons() {
+      if (pickerSymbolsLoaded) return;
+      const map = settings.colIcons;
+      if (!map) return;
+      const syms = Sweeter.SYMBOLS || {};
+      for (const k of Object.keys(map)) {
+        const ic = map[k];
+        if (ic && !syms[ic]) {
+          ensurePickerSymbols().then((ok) => {
+            if (!ok) return;
+            for (const c of cols.values()) applyLook(c);
+            renderTabs();
+          });
+          return;
+        }
+      }
+    }
+
     function applySettings() {
       app.dataset.skin = settings.skin;
+      ensureCustomIcons();
       // A palette theme (styles.js PALETTES), or Classic: no attribute.
       if (settings.theme !== 'classic' && Sweeter.PALETTES && Sweeter.PALETTES[settings.theme]) app.dataset.palette = settings.theme;
       else delete app.dataset.palette;
@@ -2101,6 +2166,14 @@
       ipBack.querySelector('.ip-q').focus({ preventScroll: true });
       const on = ipBack.querySelector('.ipi[aria-checked="true"]');
       if (on) on.scrollIntoView({ block: 'nearest' });
+      if (!pickerSymbolsLoaded) {
+        ensurePickerSymbols().then((ok) => {
+          if (!ok || !ipState || ipBack.hidden) return;
+          drawPickerIcons();
+          const sel = ipBack.querySelector('.ipi[aria-checked="true"]');
+          if (sel) sel.scrollIntoView({ block: 'nearest' });
+        });
+      }
     }
     function drawPickerIcons() {
       const c = ipState && cols.get(ipState.vid);
@@ -5989,11 +6062,15 @@
       const i = d.byChar.get(noVS(e));
       return i == null ? null : [d.all[i].name].concat(d.all[i].keys.slice(0, 4));
     }
-    function saveDeckFrom(d, name, emoji) {
+    async function saveDeckFrom(d, name, emoji) {
       const title = String(name || '').trim().slice(0, 40);
       if (!title) return toast('A deck needs a name.', 'info');
       // X Pro's deck emoji come without skin tones: the base emoji.
       const e = (firstEmoji(emoji) || (d && d.icon) || '').replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
+      if (e && !emo && !Sweeter.EMOJI_JSON) {
+        const loaded = await ensureEmojiData();
+        if (!loaded) return toast('Couldn’t load the emoji list right now.', 'warn');
+      }
       const words = e ? emojiWords(e) : [];
       if (e && !words) return toast('Choose one emoji for the deck, or leave it as it is.', 'warn');
       if (d && title === (d.title || '') && noVS(e) === noVS(d.icon || '')) return;
@@ -6573,6 +6650,7 @@
         c.el.style.removeProperty('--cd');
       }
       const ic = (settings.colIcons || {})[c.vid];
+      if (ic && !(Sweeter.SYMBOLS && Sweeter.SYMBOLS[ic])) ensureCustomIcons();
       c.cic.hidden = !ic;
       c.cic.innerHTML = ic ? icon(ic) : '';
     }
@@ -10447,7 +10525,7 @@
     }
 
     // ---------- the emoji picker ----------
-    // Every emoji (emoji.js: Unicode’s list, CLDR’s names and keywords), by
+    // Every emoji (emoji-data.json: Unicode’s list, CLDR’s names and keywords), by
     // category or by search, Frequently used first, in the chosen skin tone.
     // Emoji newer than this Mac can draw are left out. The search field keeps
     // the focus: arrows move the highlight, Return inserts it and closes,
@@ -10499,6 +10577,21 @@
       settings.emojiMax = { key, max, at: Date.now() };
       persist();
       return max;
+    }
+    let emoPromise = null;
+    function ensureEmojiData() {
+      if (emo) return Promise.resolve(emo);
+      if (Sweeter.EMOJI_JSON) return Promise.resolve(emojiData());
+      if (emoPromise) return emoPromise;
+      emoPromise = loadAsset('emoji-data.json').then((raw) => {
+        if (raw) {
+          Sweeter.EMOJI_JSON = typeof raw === 'string' ? raw : JSON.stringify(raw);
+          return emojiData();
+        }
+        emoPromise = null;
+        return null;
+      });
+      return emoPromise;
     }
     function emojiData() {
       if (emo) return emo;
@@ -10555,6 +10648,7 @@
     }
     const emoCell = (i) => '<button type="button" data-i="' + i + '" aria-label="' + h(emo.all[i].name) + '">' + h(toned(emo.all[i])) + '</button>';
     function renderEmoji() {
+      if (!emo && !Sweeter.EMOJI_JSON) return;
       emojiData();
       const q = emoQ.value.trim().toLowerCase().replace(/^:/, '');
       const sections = q ? [['Results', emojiSearch(q)]] : [['recent', recentEmoji()]].concat(emo.groups.filter(([, idx]) => idx.length));
@@ -10630,7 +10724,7 @@
       emoName.textContent = x ? x.name.charAt(0).toUpperCase() + x.name.slice(1) : '';
     }
     function stepEmoji(key) {
-      if (!emo.at) return;
+      if (!emo || !emo.at) return;
       const [s, p] = emo.at;
       const len = (k) => emo.sections[k][1].length;
       const COLS = 9;
@@ -10693,6 +10787,24 @@
       emoToneBtn.textContent = EMO_TONES[settings.emojiTone | 0];
       emoEl.hidden = false;
       const fresh = !emo;
+      if (!emo && !Sweeter.EMOJI_JSON) {
+        emoGrid.innerHTML = '<div class="emo-empty">Loading emoji…</div>';
+        placeEmoji();
+        emoQ.focus();
+        ensureEmojiData().then((loaded) => {
+          if (emoEl.hidden) return;
+          if (loaded) {
+            const t1 = performance.now();
+            renderEmoji();
+            const t2 = performance.now();
+            placeEmoji();
+            tracePicker('emoji', emoQ, emoEl, { data: t1 - t0, render: t2 - t1, place: performance.now() - t2, fresh });
+          } else {
+            emoGrid.innerHTML = '<div class="emo-empty">Couldn’t load emoji right now.</div>';
+          }
+        });
+        return;
+      }
       emojiData();
       const t1 = performance.now();
       renderEmoji();
@@ -10795,7 +10907,7 @@
     emoGrid.addEventListener('scroll', () => requestAnimationFrame(spyEmoji), { passive: true });
     emoTabs.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-g]');
-      if (!b) return;
+      if (!b || !emo) return;
       if (emoQ.value) {
         emoQ.value = '';
         renderEmoji();
@@ -14185,13 +14297,6 @@
     paintDeck();
     for (const c of cols.values()) renderColumn(c, true);
     if (settings.visible) app.focus({ preventScroll: true });
-    // The emoji picker’s data (and its one-time drawable check) is ready
-    // before the first click.
-    setTimeout(() => {
-      try {
-        emojiData();
-      } catch (e) {}
-    }, 8000);
 
     if (native) app.classList.add('native');
     if (native && native.accounts) Promise.resolve(native.accounts()).then(showAccounts, () => {});

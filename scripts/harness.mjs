@@ -17,9 +17,13 @@ const msgs = fs.existsSync(raw)
 const skin = process.argv[2] || 'light';
 const tab = process.argv[3] || '';
 
+const assets = {
+  'emoji-data.json': fs.readFileSync(path.join(root, 'extension/src/ui/emoji-data.json'), 'utf8'),
+  'symbols-picker.json': fs.readFileSync(path.join(root, 'extension/src/ui/symbols-picker.json'), 'utf8'),
+};
 let html = '<!doctype html><html><head><meta charset="utf-8"><title>Sweeter harness</title></head><body style="margin:0">';
 for (const s of scripts) html += '<script>' + fs.readFileSync(path.join(root, 'extension', s), 'utf8') + '</script>';
-html += '<script>const MSGS=' + JSON.stringify(msgs).replace(/</g, '\\u003c') + ';</script>';
+html += '<script>const ASSETS=' + JSON.stringify(assets).replace(/</g, '\\u003c') + ';const MSGS=' + JSON.stringify(msgs).replace(/</g, '\\u003c') + ';</script>';
 html += `<script>
   const store = Sweeter.createStore({});
   for (const m of MSGS) store.ingest(m);
@@ -38,7 +42,7 @@ html += `<script>
     const second = { rest_id: '901', config: { icon: '🧪', is_pinned: true, title: 'Lab' }, deck_columns_v2: [{ rest_id: '301', pathname: '/home?mode=home_latest', width: 'Medium' }] };
     store.ingest({ op: 'ViewerAccountSync', vars: {}, body: { data: { viewer_v2: { accountsync_client_config: { active_deck_id: '900' }, decks: [{ rest_id: '900', config: { icon: '⭐️', is_pinned: true, title: 'Personal' }, deck_columns_v2: cols.map((c) => Object.assign({ width: 'Medium', media_preview: 'Small', latest: true }, c)) }, second] } } } });
   })();
-  const ui = Sweeter.ui.mount({ store, xpro: Sweeter.xpro, settings: Object.assign({ skin: ${JSON.stringify(skin)} }, ${JSON.stringify(tab)} === 'small' ? { media: 'small', actions: 'always' } : {}), mutes: [], save: () => {}, native: ${JSON.stringify(tab)} === 'native' ? { counts() {}, notify() {}, log() {} } : null });
+  const ui = Sweeter.ui.mount({ store, xpro: Sweeter.xpro, settings: Object.assign({ skin: ${JSON.stringify(skin)} }, ${JSON.stringify(tab)} === 'small' ? { media: 'small', actions: 'always' } : {}), mutes: [], save: () => {}, asset: (n) => Promise.resolve(ASSETS[n] || null), native: ${JSON.stringify(tab)} === 'native' ? { counts() {}, notify() {}, log() {}, asset: (n) => Promise.resolve(ASSETS[n] || null) } : null });
   for (const t of ['keydown','keypress','keyup']) window.addEventListener(t, (e) => ui.onWindowKey(e), true);
   window.__ui = ui; window.__store = store;
   const TAB = ${JSON.stringify(tab)};

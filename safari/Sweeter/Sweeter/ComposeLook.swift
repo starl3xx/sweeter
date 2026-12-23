@@ -91,29 +91,29 @@ enum SweeterColor {
     }
 
     /// The box, the text in it, quieter text, and hairlines.
-    static var paper: NSColor { pick({ $0.bg }, hex(0xFF_FFFF), hex(0x1E_1E1E)) }
-    static var text: NSColor { pick({ $0.t1 }, hex(0x00_0000), hex(0xFF_FFFF)) }
-    static var secondary: NSColor { pick({ $0.t3 }, hex(0x6E_6E73), hex(0x98_989D)) }
-    static var line: NSColor { pick({ $0.line }, NSColor.black.withAlphaComponent(0.14), NSColor.white.withAlphaComponent(0.16)) }
+    static let paper: NSColor = pick({ $0.bg }, hex(0xFF_FFFF), hex(0x1E_1E1E))
+    static let text: NSColor = pick({ $0.t1 }, hex(0x00_0000), hex(0xFF_FFFF))
+    static let secondary: NSColor = pick({ $0.t3 }, hex(0x6E_6E73), hex(0x98_989D))
+    static let line: NSColor = pick({ $0.line }, NSColor.black.withAlphaComponent(0.14), NSColor.white.withAlphaComponent(0.16))
     /// A card on the paper (a quoted post): the text color, faintly.
-    static var card: NSColor { pick({ $0.t1.withAlphaComponent($0.dark ? 0.05 : 0.035) }, NSColor.black.withAlphaComponent(0.035), NSColor.white.withAlphaComponent(0.05)) }
-    static var link: NSColor { pick({ $0.accent }, hex(0x0A_66D8), hex(0x4D_A3FF)) }
+    static let card: NSColor = pick({ $0.t1.withAlphaComponent($0.dark ? 0.05 : 0.035) }, NSColor.black.withAlphaComponent(0.035), NSColor.white.withAlphaComponent(0.05))
+    static let link: NSColor = pick({ $0.accent }, hex(0x0A_66D8), hex(0x4D_A3FF))
     /// The solid accent (the bird's pink in Sweeter's theme): Post and a
     /// chosen chip, the text on it, the ring.
-    static var pinkFill: NSColor { pick({ $0.solid }, hex(0xC2_3A72), hex(0xD1_4A82)) }
-    static var onPink: NSColor { pick({ $0.onAccent }, .white, .white) }
-    static var pink: NSColor { pick({ $0.solid }, hex(0xEE_5A8E), hex(0xEE_5A8E)) }
+    static let pinkFill: NSColor = pick({ $0.solid }, hex(0xC2_3A72), hex(0xD1_4A82))
+    static let onPink: NSColor = pick({ $0.onAccent }, .white, .white)
+    static let pink: NSColor = pick({ $0.solid }, hex(0xEE_5A8E), hex(0xEE_5A8E))
     /// A soft pill in the solid accent: its text and background.
-    static var pinkText: NSColor { pick({ toward($0.solid, 0.3, $0) }, hex(0xB8_336A), hex(0xFF_8FB5)) }
-    static var pinkTint: NSColor { pick({ $0.solid.withAlphaComponent($0.dark ? 0.22 : 0.12) }, hex(0xEE_5A8E, 0.12), hex(0xEE_5A8E, 0.22)) }
+    static let pinkText: NSColor = pick({ toward($0.solid, 0.3, $0) }, hex(0xB8_336A), hex(0xFF_8FB5))
+    static let pinkTint: NSColor = pick({ $0.solid.withAlphaComponent($0.dark ? 0.22 : 0.12) }, hex(0xEE_5A8E, 0.12), hex(0xEE_5A8E, 0.22))
     /// A soft pill in the accent (the icon's sky in Sweeter's theme).
-    static var skyTint: NSColor { pick({ $0.accent.withAlphaComponent($0.dark ? 0.20 : 0.16) }, hex(0x7E_C0FA, 0.22), hex(0x7E_C0FA, 0.20)) }
-    static var skyText: NSColor { pick({ toward($0.accent, 0.3, $0) }, hex(0x24_5C8F), hex(0x9F_D0FB)) }
+    static let skyTint: NSColor = pick({ $0.accent.withAlphaComponent($0.dark ? 0.20 : 0.16) }, hex(0x7E_C0FA, 0.22), hex(0x7E_C0FA, 0.20))
+    static let skyText: NSColor = pick({ toward($0.accent, 0.3, $0) }, hex(0x24_5C8F), hex(0x9F_D0FB))
     /// A lettered circle's colors.
-    static var discSky: NSColor { pick({ $0.accent.withAlphaComponent($0.dark ? 0.28 : 0.20) }, hex(0xD6_EBFE), hex(0x7E_C0FA, 0.28)) }
-    static var discSkyText: NSColor { pick({ toward($0.accent, 0.45, $0) }, hex(0x1F_4F7A), hex(0xCF_E7FD)) }
-    static var discPink: NSColor { pick({ $0.solid.withAlphaComponent($0.dark ? 0.28 : 0.16) }, hex(0xFD_E0EA), hex(0xEE_5A8E, 0.28)) }
-    static var discPinkText: NSColor { pick({ toward($0.solid, 0.45, $0) }, hex(0x8A_1F4B), hex(0xFF_D0E0)) }
+    static let discSky: NSColor = pick({ $0.accent.withAlphaComponent($0.dark ? 0.28 : 0.20) }, hex(0xD6_EBFE), hex(0x7E_C0FA, 0.28))
+    static let discSkyText: NSColor = pick({ toward($0.accent, 0.45, $0) }, hex(0x1F_4F7A), hex(0xCF_E7FD))
+    static let discPink: NSColor = pick({ $0.solid.withAlphaComponent($0.dark ? 0.28 : 0.16) }, hex(0xFD_E0EA), hex(0xEE_5A8E, 0.28))
+    static let discPinkText: NSColor = pick({ toward($0.solid, 0.45, $0) }, hex(0x8A_1F4B), hex(0xFF_D0E0))
 }
 
 /// A tool's icon: an SF Symbol, one of Sweeter's own drawings

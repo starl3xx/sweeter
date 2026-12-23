@@ -72,23 +72,108 @@ enum LinkCard {
 
     /// A 2xx response's body, up to `limit` bytes. Over the limit, an HTML
     /// page keeps its start and an image is refused. A redirect is followed
-    /// only to a host `allowed` accepts.
+    nonisolated private static let metaRegex = try! NSRegularExpression(pattern: "<meta\\s[^>]*>", options: [.caseInsensitive])
+    nonisolated private static let attrRegex = try! NSRegularExpression(pattern: "([a-zA-Z:_-]+)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>\"']+)")
+    nonisolated private static let titleRegex = try! NSRegularExpression(pattern: "<title[^>]*>([^<]*)</title>", options: [.caseInsensitive])
+    nonisolated private static let numEntityRegex = try! NSRegularExpression(pattern: "&#(x?)([0-9a-fA-F]{1,6});")
+
+    /// Reads up to `limit` bytes in network chunks (and stops early at </head>
+    /// for HTML), following redirects only to a host `allowed` accepts.
     nonisolated private static func read(_ req: URLRequest, limit: Int, untilHeadEnds: Bool) async -> (Data, HTTPURLResponse)? {
-        guard let (bytes, response) = try? await session.bytes(for: req, delegate: Redirects.shared),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-        if let n = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init), n > limit, !untilHeadEnds { return nil }
-        var data = Data()
-        let headEnd = Data("</head>".utf8)
-        do {
-            for try await b in bytes {
-                data.append(b)
-                if data.count > limit { return untilHeadEnds ? (data, http) : nil }
-                if untilHeadEnds, data.count % 16_384 == 0, data.range(of: headEnd) != nil { break }
-            }
-        } catch {
-            return nil
+        let reader = ChunkReader(limit: limit, untilHeadEnds: untilHeadEnds)
+        return await reader.run(req, on: session)
+    }
+
+    /// Streams network chunks instead of byte-by-byte AsyncBytes iteration and
+    /// cancels as soon as `limit` or case-insensitive `</head>` is reached.
+    private final class ChunkReader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let limit: Int
+        private let untilHeadEnds: Bool
+        private var response: HTTPURLResponse?
+        private var data = Data()
+        private var continuation: CheckedContinuation<(Data, HTTPURLResponse)?, Never>?
+        private var done = false
+
+        nonisolated init(limit: Int, untilHeadEnds: Bool) {
+            self.limit = limit
+            self.untilHeadEnds = untilHeadEnds
         }
-        return (data, http)
+
+        nonisolated func run(_ req: URLRequest, on session: URLSession) async -> (Data, HTTPURLResponse)? {
+            await withCheckedContinuation { cont in
+                self.continuation = cont
+                let task = session.dataTask(with: req)
+                task.delegate = self
+                task.resume()
+            }
+        }
+
+        nonisolated private func finish(_ result: (Data, HTTPURLResponse)?) {
+            guard !done else { return }
+            done = true
+            let cont = continuation
+            continuation = nil
+            cont?.resume(returning: result)
+        }
+
+        nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            if let url = request.url, LinkCard.allowed(url.absoluteString) != nil {
+                var next = request
+                next.httpShouldHandleCookies = false
+                completionHandler(next)
+            } else {
+                completionHandler(nil)
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                completionHandler(.cancel)
+                finish(nil)
+                return
+            }
+            if let n = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int.init), n > limit, !untilHeadEnds {
+                completionHandler(.cancel)
+                finish(nil)
+                return
+            }
+            self.response = http
+            completionHandler(.allow)
+        }
+
+        nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+            guard !done else { return }
+            let prevCount = data.count
+            data.append(chunk)
+            if data.count > limit {
+                dataTask.cancel()
+                if untilHeadEnds, let http = response {
+                    data.removeSubrange(limit..<data.count)
+                    finish((data, http))
+                } else {
+                    finish(nil)
+                }
+                return
+            }
+            if untilHeadEnds, let http = response {
+                // Only scan the newly arrived window (+7 bytes overlap for "</head>").
+                let start = max(0, prevCount - 7)
+                if let slice = String(data: data[start..<data.count], encoding: .isoLatin1),
+                   slice.range(of: "</head>", options: .caseInsensitive) != nil {
+                    dataTask.cancel()
+                    finish((data, http))
+                }
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            guard !done else { return }
+            if error == nil, let http = response {
+                finish((data, http))
+            } else {
+                finish(nil)
+            }
+        }
     }
 
     /// The page's <meta property|name content> values, first one wins, keyed
@@ -96,12 +181,10 @@ enum LinkCard {
     nonisolated static func metaTags(_ html: String) -> [String: String] {
         var out: [String: String] = [:]
         let ns = html as NSString
-        let meta = try! NSRegularExpression(pattern: "<meta\\s[^>]*>", options: [.caseInsensitive])
-        let attr = try! NSRegularExpression(pattern: "([a-zA-Z:_-]+)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>\"']+)")
-        for m in meta.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+        for m in metaRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
             let tag = ns.substring(with: m.range) as NSString
             var a: [String: String] = [:]
-            for p in attr.matches(in: tag as String, range: NSRange(location: 0, length: tag.length)) {
+            for p in attrRegex.matches(in: tag as String, range: NSRange(location: 0, length: tag.length)) {
                 var v = tag.substring(with: p.range(at: 2))
                 if v.hasPrefix("\"") || v.hasPrefix("'") { v = String(v.dropFirst().dropLast()) }
                 a[tag.substring(with: p.range(at: 1)).lowercased()] = v
@@ -110,8 +193,7 @@ enum LinkCard {
             let v = decode(content).trimmingCharacters(in: .whitespacesAndNewlines)
             if !v.isEmpty { out[key] = v }
         }
-        let title = try! NSRegularExpression(pattern: "<title[^>]*>([^<]*)</title>", options: [.caseInsensitive])
-        if let t = title.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)) {
+        if let t = titleRegex.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)) {
             let v = decode(ns.substring(with: t.range(at: 1))).trimmingCharacters(in: .whitespacesAndNewlines)
             if !v.isEmpty { out["<title>"] = v }
         }
@@ -123,8 +205,7 @@ enum LinkCard {
         guard s.contains("&") else { return s }
         var out = s
         for (k, v) in [("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " ")] { out = out.replacingOccurrences(of: k, with: v) }
-        let num = try! NSRegularExpression(pattern: "&#(x?)([0-9a-fA-F]{1,6});")
-        for m in num.matches(in: out, range: NSRange(location: 0, length: (out as NSString).length)).reversed() {
+        for m in numEntityRegex.matches(in: out, range: NSRange(location: 0, length: (out as NSString).length)).reversed() {
             let ns = out as NSString
             let hex = ns.substring(with: m.range(at: 1)) == "x"
             if let n = UInt32(ns.substring(with: m.range(at: 2)), radix: hex ? 16 : 10), let u = Unicode.Scalar(n) {

@@ -38,10 +38,15 @@ final class ComposePersonRow: NSView {
     }
     static let height: CGFloat = 42
 
+    private let avatarView: ComposeMiniAvatar
+    private var shownPicture: String
+
     init(_ p: ComposePeople.Person) {
+        let avatar = ComposeMiniAvatar(size: 28)
+        self.avatarView = avatar
+        self.shownPicture = p.picture
         super.init(frame: NSRect(x: 0, y: 0, width: 280, height: Self.height))
         translatesAutoresizingMaskIntoConstraints = false
-        let avatar = ComposeMiniAvatar(size: 28)
         avatar.square = p.square
         avatar.show(dataURL: p.picture, handle: p.handle)
         let name = Self.label(p.name, 13, .semibold, SweeterColor.text)
@@ -78,6 +83,13 @@ final class ComposePersonRow: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func updatePicture(_ p: ComposePeople.Person) {
+        guard p.picture != shownPicture else { return }
+        shownPicture = p.picture
+        avatarView.square = p.square
+        avatarView.show(dataURL: p.picture, handle: p.handle)
+    }
 
     private static func label(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSTextField {
         let l = NSTextField(labelWithString: s)
@@ -156,14 +168,19 @@ final class ComposePeoplePanel: NSPanel {
         let keep = same ? sel : list.sel
         if shown != list {
             shown = list
-            rows.forEach { $0.removeFromSuperview() }
-            rows = list.people.enumerated().map { i, p in
-                let r = ComposePersonRow(p)
-                r.onHover = { [weak self] in if self?.sel != i { self?.choose(i) } }
-                r.onPick = { [weak self] in self?.onPick?(p) }
-                stack.addArrangedSubview(r)
-                r.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-                return r
+            if same && rows.count == list.people.count {
+                // Only avatars updated: patch in place instead of rebuilding views.
+                for (r, p) in zip(rows, list.people) { r.updatePicture(p) }
+            } else {
+                rows.forEach { $0.removeFromSuperview() }
+                rows = list.people.enumerated().map { i, p in
+                    let r = ComposePersonRow(p)
+                    r.onHover = { [weak self] in if self?.sel != i { self?.choose(i) } }
+                    r.onPick = { [weak self] in self?.onPick?(p) }
+                    stack.addArrangedSubview(r)
+                    r.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                    return r
+                }
             }
         }
         choose(keep)

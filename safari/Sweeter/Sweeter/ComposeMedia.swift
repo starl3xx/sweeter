@@ -29,10 +29,13 @@ final class ComposeMedia {
     private(set) var from: ComposeMedia?
     private(set) var piece: (number: Int, of: Int)?
     /// The color along its top and bottom edges if that is one flat color (a
-    /// screenshot's); nil if not, or not known.
-    private(set) lazy var edge: CGColor? = thumb?.cgImage(forProposedRect: nil, context: nil, hints: nil).flatMap(ComposePicture.edge)
+    /// screenshot's); nil if not, or not known. Computed off-main-thread when
+    /// the downsampled thumbnail loads.
+    private(set) var edge: CGColor?
     /// Kept while it works: a generator let go of never calls back.
     private var generator: AVAssetImageGenerator?
+    private var loadingThumb = false
+    private var thumbWaiters: [(NSImage?) -> Void] = []
 
     /// What X takes (app.js ACCEPT): JPEG, PNG, WebP, GIF, MP4 and MOV.
     static let types: [UTType] = [.jpeg, .png, .webP, .gif, .mpeg4Movie, .quickTimeMovie]
@@ -74,21 +77,55 @@ final class ComposeMedia {
     var badge: String? { type == "image/gif" ? "GIF" : type.hasPrefix("video/") ? "VIDEO" : nil }
 
     /// The bytes, read when the post goes (a video is mapped, not copied).
-    func bytes() throws -> Data {
+    nonisolated static func readBytes(data: Data?, url: URL?) throws -> Data {
         if let data { return data }
         guard let url else { throw CocoaError(.fileNoSuchFile) }
         return try Data(contentsOf: url, options: .mappedIfSafe)
     }
 
-    /// A thumbnail: the image itself, or a video's first frame.
+    func bytes() throws -> Data {
+        try Self.readBytes(data: data, url: url)
+    }
+
+    /// Snapshot of backing storage so off-main-thread tasks can read bytes safely.
+    var byteSource: (data: Data?, url: URL?) { (data, url) }
+
+    /// A downsampled thumbnail (max 640 px) decoded off the main thread, or a
+    /// video's first frame.
     func loadThumb(_ done: @escaping (NSImage?) -> Void) {
         if let thumb { return done(thumb) }
-        if !type.hasPrefix("video/") {
-            let img = data.flatMap { NSImage(data: $0) } ?? url.flatMap { NSImage(contentsOf: $0) }
-            thumb = img
-            return done(img)
+        thumbWaiters.append(done)
+        guard !loadingThumb else { return }
+        loadingThumb = true
+        let finish: (NSImage?, CGColor?) -> Void = { [weak self] img, edgeColor in
+            guard let self else { return }
+            self.loadingThumb = false
+            self.thumb = img
+            if edgeColor != nil { self.edge = edgeColor }
+            let waiters = self.thumbWaiters
+            self.thumbWaiters = []
+            for cb in waiters { cb(img) }
         }
-        guard let url else { return done(nil) }
+        if !type.hasPrefix("video/") {
+            let srcData = data
+            let srcURL = url
+            Task.detached(priority: .userInitiated) {
+                let src: CGImageSource? = srcData.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+                    ?? srcURL.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }
+                let opts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 640,
+                    kCGImageSourceShouldCacheImmediately: true,
+                ]
+                let cg = src.flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, opts as CFDictionary) }
+                let edgeColor = cg.flatMap(ComposePicture.edge)
+                let img = cg.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+                await MainActor.run { finish(img, edgeColor) }
+            }
+            return
+        }
+        guard let url else { return finish(nil, nil) }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: 480, height: 480)
@@ -99,8 +136,7 @@ final class ComposeMedia {
                 MainActor.assumeIsolated {
                     self.generator = nil
                     if let error { Log.write("compose window: no video thumbnail: \(error.localizedDescription)") }
-                    self.thumb = img
-                    done(img)
+                    finish(img, nil)
                 }
             }
         }
@@ -434,11 +470,36 @@ nonisolated enum ComposePicture {
             g.draw(line, in: CGRect(x: 0, y: row, width: 64, height: 1))
         }
         guard let bytes = g.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        let px = (0 ..< 128).map { i in (0 ..< 4).map { Int(bytes[i * 4 + $0]) } }
-        let mid = (0 ..< 4).map { c in px.map { $0[c] }.sorted()[64] }
-        let off = px.filter { p in (0 ..< 4).contains { abs(p[$0] - mid[$0]) > 12 } }.count
-        guard off * 10 <= px.count, mid[3] > 250 else { return nil }
-        return CGColor(srgbRed: Double(mid[0]) / 255, green: Double(mid[1]) / 255, blue: Double(mid[2]) / 255, alpha: 1)
+        // Find per-channel medians via 256-bucket histograms (zero heap array churn).
+        var hist = [Int](repeating: 0, count: 256)
+        var mid = (0, 0, 0, 0)
+        func median(_ channel: Int) -> Int {
+            for i in 0 ..< 256 { hist[i] = 0 }
+            for i in 0 ..< 128 { hist[Int(bytes[i * 4 + channel])] += 1 }
+            var acc = 0
+            for v in 0 ..< 256 {
+                acc += hist[v]
+                if acc > 64 { return v }
+            }
+            return 255
+        }
+        mid.0 = median(0)
+        mid.1 = median(1)
+        mid.2 = median(2)
+        mid.3 = median(3)
+        guard mid.3 > 250 else { return nil }
+        var off = 0
+        for i in 0 ..< 128 {
+            let base = i * 4
+            if abs(Int(bytes[base]) - mid.0) > 12 ||
+               abs(Int(bytes[base + 1]) - mid.1) > 12 ||
+               abs(Int(bytes[base + 2]) - mid.2) > 12 ||
+               abs(Int(bytes[base + 3]) - mid.3) > 12 {
+                off += 1
+            }
+        }
+        guard off * 10 <= 128 else { return nil }
+        return CGColor(srgbRed: Double(mid.0) / 255, green: Double(mid.1) / 255, blue: Double(mid.2) / 255, alpha: 1)
     }
 }
 

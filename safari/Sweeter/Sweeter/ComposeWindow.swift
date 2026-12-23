@@ -84,7 +84,7 @@ struct ComposeSnapshot: Decodable {
 
 /// What the page reports while the window is open (app.js nativeState).
 struct ComposeState: Decodable {
-    struct Card: Decodable {
+    struct Card: Decodable, Equatable {
         let host: String
         let title: String
         let image: String
@@ -102,6 +102,8 @@ struct ComposeState: Decodable {
     /// "alttext" while X Pro's image description reminder waits.
     let ask: String
     let card: Card?
+    /// True when the page's link card is unchanged since the last state push.
+    let cardKeep: Bool?
     /// The window's title (“New post · 2 of 3”), and, in Post's answer
     /// only, the post a check stopped on.
     let title: String?
@@ -959,6 +961,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         avatarHandle = handle
         avatarView.show(dataURL: nil, handle: handle)
         refreshTools()
+        lastCard = nil
+        cardToken += 1
         apply(snap.state)
         isOpen = true
         closingFromPage = false
@@ -1053,7 +1057,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         countRing.show(s.count, level: s.level)
         countLabel.textColor = s.level == "over" ? .systemRed : s.level == "long" ? .systemOrange : SweeterColor.secondary
         underline(s.links)
-        showCard(s.card)
+        if s.cardKeep != true { showCard(s.card) }
         if s.ask != asked {
             asked = s.ask
             if s.ask == "alttext" { askAltText() }
@@ -1248,36 +1252,57 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
     }
 
+    private var lastCard: ComposeState.Card?
+    private var cardToken = 0
+
     private func showCard(_ card: ComposeState.Card?) {
-        guard let card, !(card.title.isEmpty && card.image.isEmpty) else {
+        let normalized = (card != nil && !(card!.title.isEmpty && card!.image.isEmpty)) ? card : nil
+        if normalized == lastCard { return }
+        lastCard = normalized
+        cardToken += 1
+        let mine = cardToken
+        guard let card = normalized else {
             cardBox.isHidden = true
             cardBig.isHidden = true
+            cardImage.image = nil
+            cardBigImage.image = nil
             return
         }
         let host = card.host.hasPrefix("www.") ? String(card.host.dropFirst(4)) : card.host
-        var img: NSImage?
-        if let comma = card.image.firstIndex(of: ","), card.image.hasPrefix("data:image/"), let data = Data(base64Encoded: String(card.image[card.image.index(after: comma)...])) {
-            img = NSImage(data: data)
+        let applyImage: (NSImage?) -> Void = { [weak self] img in
+            guard let self, self.cardToken == mine else { return }
+            // A page that asks for the big card gets it, as X will draw it.
+            if card.large == true, let img {
+                self.cardBigImage.image = img
+                self.cardBigTitle.stringValue = card.title
+                self.cardBigPill.isHidden = card.title.isEmpty
+                self.cardBigFrom.stringValue = "From " + host
+                self.cardBig.isHidden = false
+                self.cardBox.isHidden = true
+                self.fitSoon()
+                return
+            }
+            self.cardHost.stringValue = host
+            self.cardTitle.stringValue = card.title
+            self.cardTitle.isHidden = card.title.isEmpty
+            self.cardImage.image = img
+            self.cardImage.isHidden = img == nil
+            self.cardBox.isHidden = false
+            self.cardBig.isHidden = true
+            self.fitSoon()
         }
-        // A page that asks for the big card gets it, as X will draw it.
-        if card.large == true, let img {
-            cardBigImage.image = img
-            cardBigTitle.stringValue = card.title
-            cardBigPill.isHidden = card.title.isEmpty
-            cardBigFrom.stringValue = "From " + host
-            cardBig.isHidden = false
-            cardBox.isHidden = true
-            fitSoon()
-            return
+        if let comma = card.image.firstIndex(of: ","), card.image.hasPrefix("data:image/") {
+            let b64 = String(card.image[card.image.index(after: comma)...])
+            Task {
+                let img: NSImage? = await Task.detached(priority: .userInitiated) {
+                    guard let data = Data(base64Encoded: b64) else { return nil }
+                    return NSImage(data: data)
+                }.value
+                applyImage(img)
+            }
+        } else {
+            applyImage(nil)
         }
-        cardHost.stringValue = host
-        cardTitle.stringValue = card.title
-        cardTitle.isHidden = card.title.isEmpty
-        cardImage.image = img
-        cardImage.isHidden = img == nil
-        cardBox.isHidden = false
-        cardBig.isHidden = true
-        fitSoon()
     }
 
     // MARK: Edits go to the page
@@ -1286,7 +1311,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         normalizeLooks()
         scheduleSync()
         fitSoon()
-        findPeople()
+        schedulePeople()
     }
 
     // MARK: @handle suggestions
@@ -1298,11 +1323,23 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }()
     /// Each question to the page; only the last one's answer counts.
     private var peopleRun = 0
+    private var peopleTimer: Timer?
     /// The @ whose list stays closed: Escape closed it (no handle), or the
     /// handle was just picked there, until it is edited.
     private var peopleOff: (start: Int, handle: String?)?
 
+    private func schedulePeople() {
+        peopleTimer?.invalidate()
+        let t = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.findPeople() }
+        }
+        t.tolerance = 0.02
+        peopleTimer = t
+    }
+
     private func hidePeople() {
+        peopleTimer?.invalidate()
+        peopleTimer = nil
         peopleRun += 1
         if people.shown != nil { people.hide() }
     }
@@ -1716,29 +1753,44 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     /// Each file's bytes to the page in base64 parts, in order (app.js
-    /// macFile); nil when all arrived, or what went wrong.
+    /// macFile); nil when all arrived, or what went wrong. Reads and base64-
+    /// encodes chunks off the main thread so large videos don't stall typing/UI.
     private func upload(_ items: [ComposeMedia], run: Int, done: @escaping (String?) -> Void) {
         guard let vc = deck else { return done("X Pro’s page isn’t open. Nothing was posted.") }
-        var queue: [(ComposeMedia, Data)] = []
-        for m in items {
-            guard let data = try? m.bytes() else { return done("Sweeter couldn’t read “\(m.name)”. Nothing was posted.") }
-            queue.append((m, data))
-        }
-        func next(_ i: Int, _ part: Int) {
-            guard i < queue.count else { return done(nil) }
-            let (m, data) = queue[i]
-            let parts = max(1, (data.count + Self.partSize - 1) / Self.partSize)
-            let lo = part * Self.partSize
-            let chunk = data.subdata(in: lo ..< min(data.count, lo + Self.partSize))
-            let arg: [String: Any] = ["id": m.id, "name": m.name, "type": m.type, "part": part, "parts": parts, "b64": chunk.base64EncodedString()]
-            vc.composeOp("file", arg) { [weak self] reply in
-                // Closed, or another draft opened: this upload is over.
+        let specs = items.map { (id: $0.id, name: $0.name, type: $0.type, src: $0.byteSource) }
+        let chunkSize = Self.partSize
+        Task { [weak self] in
+            var loaded: [(id: String, name: String, type: String, data: Data)] = []
+            for s in specs {
+                let data: Data? = await Task.detached(priority: .userInitiated) {
+                    try? ComposeMedia.readBytes(data: s.src.data, url: s.src.url)
+                }.value
                 guard let self, self.uploadRun == run else { return }
-                guard let r = reply as? String, r == "more" || r == "done" else { return done("X Pro’s page didn’t take the media. Nothing was posted.") }
-                if part + 1 < parts { next(i, part + 1) } else { next(i + 1, 0) }
+                guard let data else { return done("Sweeter couldn’t read “\(s.name)”. Nothing was posted.") }
+                loaded.append((s.id, s.name, s.type, data))
             }
+            for item in loaded {
+                let parts = max(1, (item.data.count + chunkSize - 1) / chunkSize)
+                for part in 0 ..< parts {
+                    let b64: String = await Task.detached(priority: .userInitiated) {
+                        let lo = part * chunkSize
+                        let hi = min(item.data.count, lo + chunkSize)
+                        return item.data[lo ..< hi].base64EncodedString()
+                    }.value
+                    guard let self, self.uploadRun == run else { return }
+                    let arg: [String: Any] = ["id": item.id, "name": item.name, "type": item.type, "part": part, "parts": parts, "b64": b64]
+                    let ok: Bool = await withCheckedContinuation { cont in
+                        vc.composeOp("file", arg) { reply in
+                            let r = reply as? String
+                            cont.resume(returning: r == "more" || r == "done")
+                        }
+                    }
+                    guard self.uploadRun == run else { return }
+                    if !ok { return done("X Pro’s page didn’t take the media. Nothing was posted.") }
+                }
+            }
+            done(nil)
         }
-        next(0, 0)
     }
 
     // MARK: Photos and video
@@ -1888,11 +1940,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         let png = source.type == "image/png", webp = source.type == "image/webp"
         let dark = window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let key = self.key
+        let src = source.byteSource
         changing = true
         Task { [weak self] in
-            let data = try? source.bytes()
             let made = await Task.detached(priority: .userInitiated) { () -> [ComposePicture.Made]? in
-                guard let data else { return nil }
+                guard let data = try? ComposeMedia.readBytes(data: src.data, url: src.url) else { return nil }
                 if let shape { return ComposePicture.fitted(data, png: png, shape: shape, dark: dark).map { [$0] } }
                 return ComposePicture.pieces(data, png: png, webp: webp, parts: parts ?? [])
             }.value
@@ -2081,6 +2133,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         alert.beginSheetModal(for: w) { [weak self] response in
             guard let self, self.isOpen, response != .alertSecondButtonReturn else { return }
             guard response == .alertFirstButtonReturn else {
+                self.mediaByKey[self.key] = nil
                 self.deck?.composeOp("discard", self.draft()) { _ in }
                 self.closeDecided = true
                 return w.close()
@@ -2285,6 +2338,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func showDrafts(_ list: [ComposeState.DraftRef]) {
         guard list != draftsShown else { return }
         draftsShown = list
+        // Prune media buffers belonging to deleted/expired drafts.
+        var keep = Set(list.map(\.key))
+        keep.insert(key)
+        for k in mediaByKey.keys where !keep.contains(k) { mediaByKey[k] = nil }
         let menu = NSMenu()
         let save = NSMenuItem(title: "Save Draft", action: #selector(saveDraftPicked), keyEquivalent: "s")
         save.target = self
@@ -2334,6 +2391,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     @objc private func deleteDraftPicked(_ sender: NSMenuItem) {
         guard isOpen, let key = sender.representedObject as? String else { return }
+        mediaByKey[key] = nil
         var d = draft()
         d["target"] = key
         send("deleteDraft", d)

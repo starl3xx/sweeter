@@ -63,6 +63,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Accounts.start()
         NotificationCenter.default.addObserver(self, selector: #selector(countsChanged(_:)), name: .sweeterCounts, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: .sweeterHotKey, object: nil)
+        // Clean leftover temporary drag-drop files from prior sessions.
+        Task.detached(priority: .background) {
+            let drops = FileManager.default.temporaryDirectory.appendingPathComponent("SweeterDrops", isDirectory: true)
+            try? FileManager.default.removeItem(at: drops)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        NativeStorage.flushAll()
+        Log.flush()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -657,7 +667,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
 extension AppDelegate: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
-        refreshLoginState()
+        if menu === statusItem?.menu { refreshLoginState() }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

@@ -114,6 +114,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
 
     private static var cachedScripts: (version: String, entries: [(mainWorld: Bool, source: String)])?
+    private static var cachedAssets: [String: String] = [:]
 
     /// Runs `body` once Sweeter is drawn and takes commands (after a launch
     /// or a reload, that can take a few seconds); after 20 s the window
@@ -372,6 +373,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             accounts: (what, id) => post({ type: 'accounts', do: String(what || ''), id: String(id || '') }),
             dexLogo: (u) => post({ type: 'dexLogo', url: String(u || '') }),
             geckoLogo: (n, a) => post({ type: 'geckoLogo', network: String(n || ''), address: String(a || '') }),
+            asset: (n) => post({ type: 'asset', name: String(n || '') }),
             linkCard: (u) => post({ type: 'linkCard', url: String(u || '') }),
             charPalette: () => post({ type: 'charPalette' }),
             fitWidth: (w, apply) => post({ type: 'fitWidth', width: Number(w) || 0, apply: !!apply }),
@@ -497,6 +499,31 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // Tokens' pairs from DexScreener's public API, for a contract address
         // the reader clicked or ticker cards on screen (up to 30 addresses,
         // comma-separated). Only valid addresses, only that host.
+        case "asset":
+            let name = body["name"] as? String ?? ""
+            guard name == "emoji-data.json" || name == "symbols-picker.json" else {
+                replyHandler(nil, "bad asset")
+                return
+            }
+            if let cached = Self.cachedAssets[name] {
+                replyHandler(cached, nil)
+                return
+            }
+            guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Sweeter Extension.appex/Contents/Resources/src/ui/" + name) else {
+                replyHandler(nil, "missing asset")
+                return
+            }
+            Task {
+                let text: String? = await Task.detached(priority: .utility) {
+                    try? String(contentsOf: url, encoding: .utf8)
+                }.value
+                if let text {
+                    Self.cachedAssets[name] = text
+                    replyHandler(text, nil)
+                } else {
+                    replyHandler(nil, "missing asset")
+                }
+            }
         case "dex":
             let address = body["address"] as? String ?? ""
             let one = "(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})"

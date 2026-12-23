@@ -104,6 +104,9 @@
         geckoLogo: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
           ? (network, address) => Promise.resolve(api.runtime.sendMessage({ type: 'geckoLogo', network, address })).then((r) => (r && r.ok ? r.body : ''))
           : null,
+        asset: api.runtime && api.runtime.sendMessage && !globalThis.SweeterNative
+          ? (name) => Promise.resolve(api.runtime.sendMessage({ type: 'asset', name })).then((r) => (r && r.ok ? r.body : null), () => null)
+          : null,
       });
       // The native Mac app drives these from its menus and global hotkeys.
       Sweeter.native = { compose: ui.compose, toggle: ui.toggle, cmd: ui.cmd, closeTop: ui.closeTop, prefs: ui.prefs, composeClosed: ui.composeClosed, cw: ui.cw, occluded: ui.occluded };

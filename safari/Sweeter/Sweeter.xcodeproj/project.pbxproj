@@ -8,12 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		4A5B8F30306AC8D60046AF31 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F2F306AC8D60046AF31 /* AppDelegate.swift */; };
-		4A5B8F34306AC8D60046AF31 /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F32306AC8D60046AF31 /* Main.html */; };
-		4A5B8F36306AC8D60046AF31 /* Icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F35306AC8D60046AF31 /* Icon.png */; };
 		4A5B8F6C306AC8D80046AF31 /* sweeter-hero.mov in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F6B306AC8D80046AF31 /* sweeter-hero.mov */; };
 		4A5B8FA0306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */; };
-		4A5B8F38306AC8D60046AF31 /* Style.css in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F37306AC8D60046AF31 /* Style.css */; };
-		4A5B8F3A306AC8D60046AF31 /* Script.js in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F39306AC8D60046AF31 /* Script.js */; };
 		4A5B8F3C306AC8D60046AF31 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F3B306AC8D60046AF31 /* ViewController.swift */; };
 		4A5B8F3F306AC8D60046AF31 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F3D306AC8D60046AF31 /* Main.storyboard */; };
 		4A5B8F41306AC8D70046AF31 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F40306AC8D70046AF31 /* Assets.xcassets */; };
@@ -66,11 +62,7 @@
 /* Begin PBXFileReference section */
 		4A5B8F2C306AC8D60046AF31 /* Sweeter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sweeter.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A5B8F2F306AC8D60046AF31 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		4A5B8F33306AC8D60046AF31 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Base; path = Base.lproj/Main.html; sourceTree = "<group>"; };
-		4A5B8F35306AC8D60046AF31 /* Icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Icon.png; sourceTree = "<group>"; };
 		4A5B8F6B306AC8D80046AF31 /* sweeter-hero.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "sweeter-hero.mov"; sourceTree = "<group>"; };
-		4A5B8F37306AC8D60046AF31 /* Style.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = Style.css; sourceTree = "<group>"; };
-		4A5B8F39306AC8D60046AF31 /* Script.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Script.js; sourceTree = "<group>"; };
 		4A5B8F3B306AC8D60046AF31 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		4A5B8F3E306AC8D60046AF31 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		4A5B8F40306AC8D70046AF31 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -164,12 +156,8 @@
 		4A5B8F31306AC8D60046AF31 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
-				4A5B8F32306AC8D60046AF31 /* Main.html */,
-				4A5B8F35306AC8D60046AF31 /* Icon.png */,
 				4A5B8F6B306AC8D80046AF31 /* sweeter-hero.mov */,
 				4A5B8FA1306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt */,
-				4A5B8F37306AC8D60046AF31 /* Style.css */,
-				4A5B8F39306AC8D60046AF31 /* Script.js */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -282,14 +270,10 @@
 		4A5B8F2A306AC8D60046AF31 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
-				4A5B8F36306AC8D60046AF31 /* Icon.png in Resources */,
 				4A5B8F6C306AC8D80046AF31 /* sweeter-hero.mov in Resources */,
 				4A5B8FA0306AC8D80046AF31 /* THIRD-PARTY-NOTICES.txt in Resources */,
 				4A5B8F3F306AC8D60046AF31 /* Main.storyboard in Resources */,
-				4A5B8F3A306AC8D60046AF31 /* Script.js in Resources */,
-				4A5B8F34306AC8D60046AF31 /* Main.html in Resources */,
 				4A5B8F41306AC8D70046AF31 /* Assets.xcassets in Resources */,
-				4A5B8F38306AC8D60046AF31 /* Style.css in Resources */,
 			);
 		};
 		4A5B8F45306AC8D80046AF31 /* Resources */ = {
@@ -342,14 +326,6 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
-		4A5B8F32306AC8D60046AF31 /* Main.html */ = {
-			isa = PBXVariantGroup;
-			children = (
-				4A5B8F33306AC8D60046AF31 /* Base */,
-			);
-			name = Main.html;
-			sourceTree = "<group>";
-		};
 		4A5B8F3D306AC8D60046AF31 /* Main.storyboard */ = {
 			isa = PBXVariantGroup;
 			children = (

@@ -112,7 +112,16 @@
       .then((body) => sendResponse({ ok: true, body }), () => sendResponse({ ok: false }));
     return true;
   }
+  const ASSETS = new Set(['emoji-data.json', 'symbols-picker.json']);
+  function loadAsset(name, sendResponse) {
+    if (!ASSETS.has(name) || !api.runtime || !api.runtime.getURL) return false;
+    fetch(api.runtime.getURL('src/ui/' + name))
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+      .then((body) => sendResponse({ ok: true, body }), () => sendResponse({ ok: false }));
+    return true;
+  }
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.type === 'asset') return loadAsset(String(msg.name || ''), sendResponse);
     if (msg && msg.type === 'chain') return chainProbe(String(msg.chain || ''), String(msg.op || ''), msg.addresses, sendResponse);
     if (msg && msg.type === 'latestRelease') return latestRelease(sendResponse);
     if (msg && msg.type === 'dexLogo') return logo(msg.url, sendResponse);

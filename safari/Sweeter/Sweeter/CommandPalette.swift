@@ -281,7 +281,8 @@ private final class PaletteRowCell: NSTableCellView {
         groupLabel.font = .systemFont(ofSize: 11.5, weight: .regular)
         groupLabel.lineBreakMode = .byTruncatingTail
         groupLabel.setContentHuggingPriority(.required, for: .horizontal)
-        groupLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        groupLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        groupLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 140).isActive = true
 
         keyPill.translatesAutoresizingMaskIntoConstraints = false
         keyPill.wantsLayer = true

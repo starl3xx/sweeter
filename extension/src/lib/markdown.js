@@ -30,8 +30,37 @@
     return re.exec(s);
   };
 
+  // Where the stars that open at i close, or -1. Stars come in runs, read
+  // whole: one after a space opens emphasis inside this one, and a later
+  // run closes the inner ones first (**a ***b*** c**, **g *h***).
+  function closingStars(s, i, n) {
+    const inner = [];
+    let j = i + n;
+    if (j >= s.length || /\s/.test(s[j])) return -1;
+    while ((j = s.indexOf('*', j)) >= 0) {
+      if (s[j - 1] === '\\') {
+        j++;
+        continue;
+      }
+      let end = j;
+      while (s[end] === '*') end++;
+      const before = /\s/.test(s[j - 1]);
+      const after = end >= s.length || /\s/.test(s[end]);
+      let left = end - j;
+      if (before && !after) inner.push(left);
+      else if (!before) {
+        while (inner.length && left >= inner[inner.length - 1]) left -= inner.pop();
+        // Two stars never close one: they are a pair of their own.
+        if (!inner.length && left >= n && !(n === 1 && left === 2)) return end - left;
+      }
+      j = end;
+    }
+    return -1;
+  }
+
   // Where the marker that opens at i closes, or -1.
   function closing(s, i, mark) {
+    if (mark[0] === '*') return closingStars(s, i, mark.length);
     const n = mark.length;
     const from = i + n;
     if (from >= s.length || /\s/.test(s[from])) return -1;
@@ -39,13 +68,24 @@
     if (mark[0] === '_' && i > 0 && WORD.test(s[i - 1])) return -1;
     for (let j = s.indexOf(mark, from + 1); j >= 0; j = s.indexOf(mark, j + 1)) {
       if (/\s/.test(s[j - 1]) || s[j - 1] === '\\') continue;
-      // One star inside a pair of them is the pair's.
+      // One underscore inside a pair of them is the pair's.
       if (n === 1 && (s[j + 1] === mark || s[j - 1] === mark)) continue;
       if (mark[0] === '_' && j + n < s.length && WORD.test(s[j + n])) continue;
-      // **bold and *italic***: the pair is the outer two of the three.
-      return mark === '**' && s[j + 2] === '*' && s[j + 3] !== '*' ? j + 1 : j;
+      return j;
     }
     return -1;
+  }
+
+  // An address without the sentence's own punctuation after it: a closing
+  // parenthesis is the address's only when it opened one too.
+  function trimUrl(url) {
+    let extra = url.split(')').length - url.split('(').length;
+    let end = url.length;
+    for (; end; end--) {
+      if (url[end - 1] === ')' && extra > 0) extra--;
+      else if (!".,;:!?'*_~]".includes(url[end - 1])) break;
+    }
+    return url.slice(0, end);
   }
 
   // Bold, italic, strikethrough, code, links and line breaks, as HTML.
@@ -118,8 +158,7 @@
       if ((c === 'h' || c === 'H') && !(i > 0 && WORD.test(s[i - 1]))) {
         const m = at(URL_AT, s, i);
         if (m) {
-          let url = m[0].replace(/[.,;:!?'*_~\]]+$/, '');
-          if (url.endsWith(')') && !url.includes('(')) url = url.replace(/\)+$/, '');
+          const url = trimUrl(m[0]);
           if (/^https?:\/\/[^/?#]/i.test(url)) {
             flush();
             out += link(url, escapeHtml(url));
@@ -210,6 +249,7 @@
   function prose(lines) {
     const out = [];
     let open = null; // the block the next plain line continues
+    let item = -1; // how far the list's items are indented
     const add = (t, src) => {
       open = { t, src };
       out.push(open);
@@ -221,7 +261,13 @@
       }
       if (/^(\t| {4})/.test(line) || /^\s*(<[a-z!/]|!\[|\|)/i.test(line)) return null;
       let m;
-      if (/^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/.test(line)) {
+      const pad = /^ */.exec(line)[0].length;
+      const rule = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/.test(line);
+      if (!rule && /^ *(?:[-*+]|\d{1,9}[.)])[ \t]/.test(line)) {
+        if (item >= 0 && pad >= item + 2) return null; // a list in a list
+        item = pad;
+      } else if (!open) item = -1;
+      if (rule) {
         out.push({ t: 'hr' });
         open = null;
       } else if ((m = /^ {0,3}(#{1,6})[ \t]+(.*)$/.exec(line))) {

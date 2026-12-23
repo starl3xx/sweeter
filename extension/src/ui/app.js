@@ -4549,11 +4549,9 @@
       // profile after another keeps the way back.
       let back = (prof && prof.back) || null;
       if (rd) {
-        if (rd.state === 'ready') {
-          dropReader(back);
-          back = { rd, top: rdScroll.scrollTop };
-          store.pinDetail(rd.id);
-        }
+        dropReader(back);
+        back = { rd, top: rdScroll.scrollTop };
+        store.pinDetail(rd.id);
         closeReader();
       }
       prof = { handle, id: (u && u.id) || null, key: f.key || (profStack && profStack.key) || null, postId: f.postId || null, tab: 'posts', status: 'loading', xpro: !!profStack, confirm: null, token, back };
@@ -4706,17 +4704,21 @@
     }
 
     // The reader a profile was opened from: its own state, kept as it was
-    // (a thread’s page can’t be made again from the store), with nothing
-    // asked of X Pro, which is still closing the profile.
+    // (a thread’s page can’t be made again from the store). What it still
+    // waited for (the body, or posts it embeds) goes on loading.
     function returnToReader(back) {
       if (!back) return;
       if (!rd) {
         setReader(back.rd);
+        // The body may have come while the profile was in front.
+        const full = rd.state === 'ready' ? null : articleOf(rd.id);
+        if (full) Object.assign(rd, { post: full, state: 'ready' });
         rdBack.hidden = false;
         applyReaderStyle();
         renderReader(false);
         rdScroll.scrollTop = back.top;
         rdScroll.focus({ preventScroll: true });
+        if (rd.state !== 'failed' && !rd.find) loadReader(rd, 900);
       }
       dropReader(back);
     }
@@ -4734,6 +4736,14 @@
       applyReaderStyle();
       renderReader(true);
       rdScroll.focus({ preventScroll: true });
+      loadReader(rd, 0);
+    }
+
+    // What the open reader still needs from X Pro. `rest`: ms to leave X Pro
+    // first, while it closes a profile (settleAfterProfile): both open and
+    // close levels of a stack.
+    function loadReader({ post, key, token }, rest) {
+      const full = articleOf(post.id);
       // The body and every embedded post: nothing to load.
       if (full && embedsLoaded(full)) return;
       // X Pro loaded this conversation without the body: asking again won’t
@@ -4746,10 +4756,11 @@
       if (full && Array.from(cols.values()).some((c) => c.detail && c.detail.id === post.id)) return;
       if (full && rdTried.has(post.id)) return;
       rdLoads = rdLoads.then(async () => {
+        if (rest) await new Promise((done) => setTimeout(done, rest));
         // Closed, or another article, while it waited; or all there now.
         if (!rd || rd.token !== token) return;
         const now = articleOf(post.id);
-        if (now && embedsLoaded(now)) return rd.state === 'ready' ? renderReader(false) : readerDetail(post.id);
+        if (now && (embedsLoaded(now) || rdTried.has(post.id))) return rd.state === 'ready' ? renderReader(false) : readerDetail(post.id);
         const hold = 'article:' + token;
         holds.add(hold);
         try {

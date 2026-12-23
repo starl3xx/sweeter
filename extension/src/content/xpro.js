@@ -504,46 +504,59 @@
   // one opens. Just after launch, with every column loading too, that can take
   // more than a few seconds. Nothing is sent while Sweeter waits.
   const COMPOSER_MS = 15000;
-  const dialogCloses = () => Array.from(document.querySelectorAll('[role="dialog"] [data-testid="app-bar-close"]'));
-  // What closes X Pro's composer, found even before its text box is there:
-  // the panel's Done, or its dialog's close button.
-  function composerClose() {
-    const done = document.querySelector('[aria-label="Done"]');
-    if (done) return done;
-    const at = /^\/compose\//.test(location.pathname);
-    return dialogCloses().find((x) => at || x.closest('[role="dialog"]').querySelector('[data-testid="toolBar"], [data-testid^="tweetTextarea_"]')) || null;
+  const dialogs = () => Array.from(document.querySelectorAll('[role="dialog"]'));
+  const dialogClose = (d) => (d && d.querySelector('[data-testid="app-bar-close"]')) || null;
+  // X Pro's composer, found even before its text box is there: the panel (new
+  // posts) by its Done, a dialog (replies, quotes, edits) by what it holds.
+  // Columns and other dialogs have a Done too. The path alone doesn't make a
+  // dialog the composer's: it can stay at /compose/ after one closes.
+  const panelDone = () => Array.from(document.querySelectorAll('[aria-label="Done"]')).find((b) => !b.closest('[role="dialog"], [data-rfd-draggable-id]')) || null;
+  function composerDialog() {
+    const loading = /^\/compose\//.test(location.pathname) ? ', [role="progressbar"]' : '';
+    return dialogs().find((d) => dialogClose(d) && d.querySelector('[data-testid="toolBar"], [data-testid^="tweetTextarea_"]' + loading)) || null;
   }
   // Before a composer opens: one left open would catch the text meant for a
-  // reply, a quote, or an edit, and one whose text box is still loading would
-  // catch any post. false: that one didn't close, so nothing may be typed.
+  // reply, a quote, or an edit, and a dialog whose text box is still loading
+  // would catch any post. null: a dialog stayed open, so nothing may be typed.
+  // old: a panel still there; it is only for new posts (composerReady).
   async function composerAway(kind) {
     if (composerOpen()) {
-      if (kind === 'new') return true;
+      if (kind === 'new') return {};
       closePanel();
       await waitFor(() => !composerOpen(), 1500);
-      return true;
+      return {};
     }
-    const half = composerClose();
-    if (!half) return true;
-    half.click();
-    return !!(await waitFor(() => !composerClose(), 1500));
+    // A dialog can spend the first press on taking the focus (closePanel).
+    for (let i = 0; i < 3 && composerDialog(); i++) {
+      dialogClose(composerDialog()).click();
+      await waitFor(() => !composerDialog(), 800);
+    }
+    if (composerDialog()) return null;
+    const done = panelDone();
+    if (!done) return {};
+    done.click();
+    await waitFor(() => !panelDone(), 800);
+    return { old: kind !== 'new' && panelDone() ? panelDone().closest('[data-testid="drawerAnimatedDiv"]') : null };
   }
   // before: the dialogs that were up before the press, which stay.
-  async function composerReady(before) {
+  async function composerReady(before, old) {
     const t0 = Date.now();
-    if (await waitFor(composerOpen, COMPOSER_MS)) return { ok: true, ms: Date.now() - t0 };
-    // closePanel needs the text box, so a panel without one is closed here.
-    const close = composerClose() || dialogCloses().find((x) => !before.includes(x));
+    if (await waitFor(() => composerOpen() && !(old && old.contains(editor())), COMPOSER_MS)) return { ok: true, ms: Date.now() - t0 };
+    // closePanel needs the text box, so what opened without one is closed here.
+    const d = composerDialog() || dialogs().find((x) => !before.includes(x) && dialogClose(x));
+    const close = d ? dialogClose(d) : panelDone();
     if (close) close.click();
     return { ok: false, reason: 'noopen', step: close ? 'no text box' : 'no panel' };
   }
-  const STUCK = { ok: false, reason: 'noopen', step: 'an older one stayed open' };
+  // keep: what it holds may be the person's, so it is not cleared.
+  const STUCK = { ok: false, reason: 'noopen', step: 'an older one stayed open', keep: true };
 
   // Opens X Pro’s own composer: a reply, a quote, a new post, or an edit.
   async function openComposer(kind, id, mapping, hint) {
     if (kind === 'edit') return openEdit(id, mapping, hint);
-    if (!(await composerAway(kind))) return STUCK;
-    const before = dialogCloses();
+    const away = await composerAway(kind);
+    if (!away) return STUCK;
+    const before = dialogs();
     if (kind === 'new') {
       // The button toggles X Pro’s compose panel, so press it only when closed.
       if (!composerOpen()) {
@@ -574,7 +587,7 @@
         quote.click();
       }
     }
-    return composerReady(before);
+    return composerReady(before, away.old);
   }
 
   // An edit opens from the post's More menu: X Pro's item (testID edit,
@@ -582,8 +595,9 @@
   // text, its media and quoted post kept, and an Update button. X Pro
   // offers it only while the post can still be edited.
   async function openEdit(id, mapping, hint) {
-    if (!(await composerAway('edit'))) return STUCK;
-    const before = dialogCloses();
+    const away = await composerAway('edit');
+    if (!away) return STUCK;
+    const before = dialogs();
     const open = await openPostMenu(id, mapping, hint, 'more');
     if (!open) return { ok: false, reason: 'notfound' };
     const item = menuItems(open.menu).find((m) => m.getAttribute('data-testid') === 'edit' || /^Edit( post)?$/.test((m.textContent || '').trim()));
@@ -594,7 +608,7 @@
     }
     item.click();
     try {
-      const r = await composerReady(before);
+      const r = await composerReady(before, away.old);
       // The post's own text arrives a moment after the editor.
       if (r.ok) await waitFor(() => editor() && norm(editor().innerText), 1500);
       return r;

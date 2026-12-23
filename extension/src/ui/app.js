@@ -9775,7 +9775,7 @@
         afterPassthrough = msg;
         return xproHandoff(async () => ({ ok: true }), () => xpro.dialogOpen() || xpro.composerOpen());
       }
-      if (r.reason !== 'unsent') {
+      if (r.reason !== 'unsent' && !r.keep) {
         xpro.clearEditor();
         xpro.closePanel(true);
       }

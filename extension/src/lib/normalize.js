@@ -172,6 +172,9 @@
         const mp4 = (m.video_info.variants || []).filter((v) => v.content_type === 'video/mp4').sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
         out.videoUrl = mp4.length ? mp4[0].url : null;
         out.durationMs = m.video_info.duration_millis || null;
+        // The same video as a stream, the only copy with captions.
+        const hls = (m.video_info.variants || []).find((v) => v.content_type === 'application/x-mpegURL');
+        if (hls && m.type === 'video') out.hls = hls.url;
       }
       // The people its author tagged, and whose video it is (another
       // account's, shared: X says “From Name” under it).
@@ -361,6 +364,59 @@
       from: String(d.localized_source_language || langName(d.source_language || (r.legacy || {}).lang) || ''),
       lang: String(d.destination_language || ''),
     };
+  }
+
+  // A translation the reader asked X Pro for, as X Pro drew it: pieces of
+  // text, some of them links ({ t, href }). The same shape as translation().
+  function asked(pieces, from) {
+    const plain = pieces.map((x) => x.t).join('').trim();
+    if (!plain) return null;
+    const html = pieces
+      .map((x) => {
+        const words = escapeHtml(x.t).replace(/\n/g, '<br>');
+        const url = x.href && safeLink(x.href);
+        // As in a post's own words: a person, a tag, or a link.
+        const who = /^@(\w{1,15})$/.exec(x.t.trim());
+        const cls = who ? 'm' : /^[#＃$]\S+$/.test(x.t.trim()) ? 'h' : 'u';
+        return url ? '<a class="' + cls + '" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer"' + (who ? ' data-user="' + who[1] + '"' : '') + '>' + words + '</a>' : words;
+      })
+      .join('');
+    return { html, plain, from: from || '', lang: '' };
+  }
+  function safeLink(href) {
+    try {
+      const u = new URL(href, 'https://x.com');
+      if (u.hostname === 'pro.x.com') u.hostname = 'x.com';
+      return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // “About this account” (AboutAccountQuery, X Pro's bundle, 2026-12-23):
+  // where it is based, when it was verified, its name changes, and how it
+  // connects. { rows: [[label, words]], unsure }: unsure when X says the
+  // country may be wrong. null: nothing to tell.
+  function about(body) {
+    const r = body && body.data && body.data.user_result_by_screen_name && body.data.user_result_by_screen_name.result;
+    if (!r || r.__typename === 'UserUnavailable') return null;
+    const a = r.about_profile || {};
+    const day = (ms) => new Date(Number(ms)).toLocaleDateString([], { month: 'long', year: 'numeric' });
+    const rows = [];
+    const joined = Date.parse((r.core && r.core.created_at) || '');
+    if (isFinite(joined)) rows.push(['Date joined', day(joined) + (a.created_country ? ', from ' + a.created_country : '')]);
+    if (a.account_based_in) rows.push(['Account based in', String(a.account_based_in)]);
+    const why = (r.verification_info && r.verification_info.reason) || {};
+    if (Number(why.verified_since_msec)) {
+      const y = Number(why.override_verified_year);
+      rows.push([r.is_blue_verified ? 'Premium' : 'Verified', 'Since ' + (y && y < 0 ? Math.abs(y) + ' BCE' : day(why.verified_since_msec))]);
+    }
+    if (r.verification_info && r.verification_info.is_identity_verified) rows.push(['ID', 'Verified']);
+    if (a.affiliate_username) rows.push(['Affiliated with', '@' + a.affiliate_username]);
+    const ch = a.username_changes || {};
+    if (Number(ch.count) && Number(ch.last_changed_at_msec)) rows.push(['Username changes', Number(ch.count) + ', the last in ' + day(ch.last_changed_at_msec)]);
+    if (a.source) rows.push(['Connected via', String(a.source)]);
+    return rows.length ? { rows, unsure: a.location_accurate === false || (!!a.created_country && a.created_country_accurate === false) } : null;
   }
 
   // Real bold and italic in a long post (note_tweet richtext, written with
@@ -751,6 +807,8 @@
       // lang above stay the author's own.
       tr: tr && !tr.odd ? tr : null,
       trOdd: (tr && tr.odd) || '',
+      // X can translate it when asked, but didn't by itself.
+      canTr: !!r.is_translatable && !(tr && !tr.odd),
       source: sourceName(r.source),
       replyTo: legacy.in_reply_to_screen_name || null,
       replyToId: legacy.in_reply_to_status_id_str || null,
@@ -1030,6 +1088,8 @@
       blockedBy: !!rel.blocked_by,
       muting: !!rel.muting,
       requested: !!r.follow_request_sent,
+      subscribe: !!r.super_follow_eligible && !r.super_following,
+      canMessage: r.can_dm !== false && !(r.dm_permissions && r.dm_permissions.can_dm === false),
       notifications: !!(r.notifications_settings && r.notifications_settings.notifications_enabled),
     });
   }
@@ -1105,6 +1165,6 @@
     };
   }
 
-  Sweeter.normalize = { sourceFor, listFor, user, post, notification, timeline, listInfo, profile, profileOf, drafts, scheduled, space, PEOPLE_OPS: Object.keys(PEOPLE) };
+  Sweeter.normalize = { sourceFor, listFor, user, post, notification, timeline, listInfo, profile, profileOf, about, asked, drafts, scheduled, space, PEOPLE_OPS: Object.keys(PEOPLE) };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.normalize;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

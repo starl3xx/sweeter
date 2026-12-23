@@ -22,6 +22,8 @@ struct LightboxPayload: Decodable {
         let origUrl: String
         let poster: String?
         let alt: String?
+        /// A video's stream, which has its captions when X has any.
+        let hls: String?
         let w: Double?
         let h: Double?
     }
@@ -206,6 +208,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private var saveBtnRef: NSButton!
     private var shareBtnRef: NSButton!
     private var openBtnRef: NSButton!
+    private var ccBtnRef: NSButton!
 
     private var payload: LightboxPayload?
     private var startAt: Double = 0
@@ -214,6 +217,9 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private var loadToken = 0
     private var player: AVPlayer?
     private var looper: AVPlayerLooper?
+    /// The video's stream, once it is known to have captions.
+    private var captioned: URL?
+    private var captionsOn = false
     private var sharePicker: NSSharingServicePicker?
 
     var onClose: ((Int) -> Void)?
@@ -309,7 +315,11 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         let shBtn = makeBarButton(symbol: "square.and.arrow.up", title: "Share", action: #selector(shareCurrent))
         let oBtn = makeBarButton(symbol: "arrow.up.right.square", title: "Open Original", action: #selector(openOriginal))
 
-        let topStack = NSStackView(views: [pBtn, countLabel, nBtn, cBtn, sBtn, shBtn, oBtn])
+        let ccBtn = makeBarButton(symbol: "captions.bubble", title: "Captions (C)", action: #selector(toggleCaptions))
+        ccBtn.isHidden = true
+        ccBtnRef = ccBtn
+
+        let topStack = NSStackView(views: [pBtn, countLabel, nBtn, ccBtn, cBtn, sBtn, shBtn, oBtn])
         topStack.orientation = .horizontal
         topStack.alignment = .centerY
         topStack.spacing = 6
@@ -435,6 +445,9 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private func teardownVideo() {
         player?.pause()
         looper = nil
+        captioned = nil
+        captionsOn = false
+        ccBtnRef.isHidden = true
         player?.replaceCurrentItem(with: nil)
         player = nil
         playerView.player = nil
@@ -593,6 +606,54 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             playerView.player = av
             if startAt > 0 { av.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) }
             av.play()
+            findCaptions(item, token: loadToken)
+        }
+    }
+
+    // MARK: - Captions
+
+    /// Whether captions were on for the last video that had them.
+    private static let captionsKey = "SweeterVideoCaptions"
+
+    /// The MP4 file has no captions; X's stream of the same video does, when
+    /// X has any. Its playlist says so. The button shows then.
+    private func findCaptions(_ item: LightboxPayload.Item, token: Int) {
+        guard let raw = item.hls, let url = Self.allowedMediaURL(raw) else { return }
+        Task {
+            guard let data = await ViewController.download(url), let list = String(data: data, encoding: .utf8), list.contains("TYPE=SUBTITLES") else { return }
+            guard token == self.loadToken, self.player != nil else { return }
+            self.captioned = url
+            self.ccBtnRef.isHidden = false
+            self.showCaptions(UserDefaults.standard.bool(forKey: Self.captionsKey))
+        }
+    }
+
+    @objc private func toggleCaptions() {
+        guard captioned != nil else { return }
+        UserDefaults.standard.set(!captionsOn, forKey: Self.captionsKey)
+        showCaptions(!captionsOn)
+    }
+
+    private func showCaptions(_ on: Bool) {
+        captionsOn = on
+        ccBtnRef.image = NSImage(systemSymbolName: on ? "captions.bubble.fill" : "captions.bubble", accessibilityDescription: "Captions")?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold))
+        ccBtnRef.toolTip = on ? "Turn Captions Off (C)" : "Turn Captions On (C)"
+        ccBtnRef.setAccessibilityLabel(ccBtnRef.toolTip)
+        guard let player, let url = captioned else { return }
+        // The stream takes the file's place, at the same second.
+        if on, (player.currentItem?.asset as? AVURLAsset)?.url != url {
+            let at = player.currentTime()
+            player.appliesMediaSelectionCriteriaAutomatically = false
+            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        guard let now = player.currentItem, (now.asset as? AVURLAsset)?.url == url else { return }
+        Task {
+            guard let group = try? await now.asset.loadMediaSelectionGroup(for: .legible), self.captionsOn == on else { return }
+            // In the reader's language when X has it, or the first.
+            let mine = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages)
+            now.select(on ? mine.first ?? group.options.first : nil, in: group)
         }
     }
 
@@ -711,6 +772,8 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             break
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
+        case "c":
+            if captioned != nil { toggleCaptions(); return true }
         case "m":
             if let player { player.isMuted.toggle(); return true }
         case "+", "=":

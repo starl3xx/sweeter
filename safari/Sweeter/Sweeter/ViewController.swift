@@ -1103,6 +1103,12 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             Log.write("live video: opened in a window")
             LiveVideoWindow.shared.show(url, for: account)
             done(.done)
+        case "xPage":
+            // x.com's own page for what X Pro doesn't have.
+            guard XPageWindow.isXPage(url) else { return done(.failed) }
+            Log.write("x.com page: opened in a window")
+            XPageWindow.show(url, for: account)
+            done(.done)
         case "readingList":
             guard let service = NSSharingService(named: .addToSafariReadingList), service.canPerform(withItems: [url]) else { return done(.failed) }
             service.perform(withItems: [url])

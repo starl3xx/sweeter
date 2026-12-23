@@ -529,3 +529,27 @@ test('a post’s edits come as a list of posts', () => {
   s.ingest({ op: 'TweetEditHistory', vars: { tweetId: '5' }, body: { data: { tweet_result_by_rest_id: { result: { edit_history_timeline: { timeline: { instructions: [{ type: 'TimelineAddEntries', entries: [F.tweetEntry(F.tweet({ text: 'now' }), '9'), F.tweetEntry(F.tweet({ text: 'before' }), '8')] }] } } } } } } });
   eq(s.detail('history:5').blocks.map((b) => b.post.plain), ['now', 'before']);
 });
+
+test('replies sorted another way start anew, and late pages of the old order are dropped', () => {
+  const s = createStore();
+  const focal = F.tweet({ text: 'focal' });
+  const [a, b, c] = ['a', 'b', 'c'].map((text) => F.tweet({ text }));
+  const body = (entries) => ({ data: { threaded_conversation_with_injections_v2: { instructions: [{ type: 'TimelineAddEntries', entries }] } } });
+  const send = (rankingMode, entries, cursor) => s.ingest({ op: 'TweetDetail', vars: Object.assign({ focalTweetId: focal.rest_id, rankingMode }, cursor ? { cursor } : null), body: body(entries) });
+  const now = () => s.detail(focal.rest_id).blocks.map((x) => (x.post || x.posts[0]).plain);
+  send('Relevance', [F.tweetEntry(focal, '9'), F.conversation([a], '8')]);
+  send('Recency', [F.tweetEntry(focal, '9'), F.conversation([b], '8')]);
+  eq(now(), ['focal', 'b']);
+  eq(s.detail(focal.rest_id).rank, 'Recency');
+  send('Relevance', [F.conversation([c], '7')], 'late');
+  eq(now(), ['focal', 'b']);
+  send('Recency', [F.conversation([c], '7')], 'next');
+  eq(now(), ['focal', 'b', 'c']);
+});
+
+test('what X says about an account is kept by handle', () => {
+  const s = createStore();
+  eq(s.about('Amy'), null);
+  s.ingest({ op: 'AboutAccountQuery', vars: { screenName: 'Amy' }, body: { data: { user_result_by_screen_name: { result: { core: {}, about_profile: { account_based_in: 'Canada' } } } } } });
+  eq(s.about('amy').rows, [['Account based in', 'Canada']]);
+});

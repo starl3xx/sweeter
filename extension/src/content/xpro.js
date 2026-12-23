@@ -399,7 +399,7 @@
     const at = () => scopeOf(mapping);
     const tabs = () => (at() ? Array.from(at().querySelectorAll('[role="tab"][href]'), (t) => t.getAttribute('href').replace(/[?#].*$/, (q) => (/[?&]q=/.test(q) ? /[?&]q=[^&#]*/.exec(q)[0] : ''))).sort().join(' ') : '');
     const was = tabs();
-    for (let i = 0; i < Math.min(8, levels || 1) + (was ? 4 : 0); i++) {
+    for (let i = 0; i < Math.min(20, levels || 1) + (was ? 4 : 0); i++) {
       if (stackState(at()) !== 'back') return;
       // X Pro draws the level below anew: give its tabs a moment to go.
       if (i >= (levels || 1) && (await waitFor(() => tabs() !== was, 1000))) return;
@@ -469,6 +469,193 @@
     if (!time) return { ok: false, reason: 'nobutton', pushed: true };
     time.closest('a').click();
     return { ok: true, levels: 2 };
+  }
+
+  // ---------- an opened post's own controls ----------
+  // X Pro's “Relevant”, “Recent”, or “Likes” under an opened post opens a
+  // menu of the three (module 563725); each choice is a new level of the
+  // column's stack.
+  const SORTS = ['Relevant', 'Recent', 'Likes'];
+  async function sortReplies(id, mapping, want) {
+    const scope = () => scopeOf(mapping);
+    const find = () => scope() && Array.from(scope().querySelectorAll('[aria-haspopup="menu"]')).find((b) => SORTS.includes((b.textContent || '').trim()));
+    const btn = await waitFor(find, 3000);
+    if (!btn) return { ok: false, reason: 'nobutton' };
+    if (btn.textContent.trim() === want) return { ok: true, already: true };
+    btn.click();
+    const items = () => Array.from(document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'));
+    const item = await waitFor(() => items().find((m) => (m.textContent || '').trim() === want), 2500);
+    if (!item) {
+      if (items().length) btn.click();
+      return { ok: false, reason: 'nomenu' };
+    }
+    item.click();
+    return { ok: true, pushed: true };
+  }
+
+  // Words as X Pro drew them, with their links and X's emoji pictures:
+  // [{ t, href }].
+  function piecesOf(el) {
+    const out = [];
+    const add = (t, href) => {
+      if (!t) return;
+      const last = out[out.length - 1];
+      if (last && last.href === href) last.t += t;
+      else out.push({ t, href });
+    };
+    const walk = (n, href) => {
+      if (n.nodeType === 3) return add(n.nodeValue, href);
+      if (n.nodeType !== 1 || n.getAttribute('aria-hidden') === 'true') return;
+      if (n.tagName === 'IMG') return add(n.getAttribute('alt') || '', href);
+      if (n.tagName === 'BR') return add('\n', href);
+      const to = n.tagName === 'A' ? n.getAttribute('href') || '' : href;
+      n.childNodes.forEach((c) => walk(c, to));
+    };
+    walk(el, '');
+    return out;
+  }
+
+  // X Pro's own translation, asked for with its button inside `root`, read
+  // once it is whole: { ok, pieces, from }. `texts()`: where words show.
+  const TR_ASK = /^(Translate post|Translate bio|Show translation|Show translated bio)$/;
+  const TR_DONE = /^(Show original|Hide translated (post|bio))$/;
+  async function translated(root, texts) {
+    const all = () => (root() ? Array.from(root().querySelectorAll('[role="button"], button')) : []);
+    const named = (re) => all().find((b) => re.test((b.textContent || '').trim()) || re.test(b.getAttribute('aria-label') || ''));
+    const was = texts().map((e) => e.textContent);
+    const done = named(TR_DONE);
+    if (!done) {
+      const ask = await waitFor(() => named(TR_ASK), 3000);
+      if (!ask) return { ok: false, reason: 'nobutton' };
+      ask.click();
+    }
+    // It grows word by word: whole once it stands still, with its line.
+    let last = '';
+    let still = 0;
+    const el = () => (done ? texts()[0] : texts().find((e) => e.textContent.trim() && !was.includes(e.textContent)));
+    for (let i = 0; i < 150; i++) {
+      await wait(200);
+      const said = root() ? root().textContent || '' : '';
+      if (/Unable to fetch translation/.test(said)) return { ok: false, reason: 'failed' };
+      const now = el() && named(TR_DONE) && !/Translating\.\.\./.test(said) ? el().textContent : '';
+      still = now && now === last ? still + 1 : 0;
+      last = now;
+      if (still >= 3) {
+        const m = /Translated from ([\p{L}() ]{2,40}?)(?= by|Show|Hide|\u00b7|$)/u.exec(said);
+        return { ok: true, pieces: piecesOf(el()), from: m ? m[1].trim() : '' };
+      }
+    }
+    return { ok: false, reason: 'slow' };
+  }
+  function translatePost(id, mapping) {
+    const art = () => focalArticle(id, scopeOf(mapping) || null);
+    const quoted = (e) => !!e.closest('div[role="link"]');
+    return translated(art, () => (art() ? Array.from(art().querySelectorAll('[data-testid="tweetText"]')).filter((e) => !quoted(e)) : []));
+  }
+  function translateBio(handle) {
+    const stack = () => profileStack(String(handle).toLowerCase());
+    const text = () => (stack() ? Array.from(stack().querySelectorAll('[data-testid="UserDescription"]')) : []);
+    const box = () => {
+      let b = text()[0];
+      for (let i = 0; i < 4 && b && b.parentElement; i++) {
+        if (Array.from(b.querySelectorAll('[role="button"], button')).some((x) => TR_ASK.test((x.textContent || '').trim()) || TR_DONE.test((x.textContent || '').trim()))) return b;
+        b = b.parentElement;
+      }
+      return b || null;
+    };
+    return translated(box, text);
+  }
+
+  // The downvote X Pro has under others' replies, for Premium accounts:
+  // pressed, it asks why, in a menu. Answers with its choices.
+  const downButton = (art) => button(art, 'downvote') || button(art, 'undoDownvote');
+  async function openDownvote(id, mapping, hint) {
+    const r = await reveal(id, mapping, hint);
+    const btn = r && button(r.art, 'downvote');
+    if (!btn) {
+      if (r) r.restore();
+      return { ok: false, reason: 'nobutton' };
+    }
+    btn.click();
+    const reasons = () => Array.from(document.querySelectorAll('[role="menuitem"][data-testid^="downvote"], [role="menu"] [data-testid^="downvote"]'));
+    const got = await waitFor(() => (reasons().length ? reasons() : null), 2500);
+    const close = async () => {
+      await closeMenu(btn);
+      r.restore();
+    };
+    if (!got) {
+      await close();
+      return { ok: false, reason: 'nomenu' };
+    }
+    return { ok: true, items: got.map((m) => ({ id: m.getAttribute('data-testid'), text: (m.textContent || '').trim() })), close, pick: async (tid) => {
+      const m = reasons().find((x) => x.getAttribute('data-testid') === tid);
+      if (!m) {
+        await close();
+        return { ok: false, reason: 'nobutton' };
+      }
+      m.click();
+      const dialog = tid === 'downvoteReportPost' && (await waitFor(dialogOpen, 2500));
+      const done = dialog || (await waitFor(() => {
+        const a = findArticle(id, scopeOf(mapping) || null);
+        return !a || button(a, 'undoDownvote');
+      }, 3000));
+      r.restore();
+      return { ok: !!done, dialog: !!dialog };
+    } };
+  }
+  async function undoDownvote(id, mapping, hint) {
+    const r = await reveal(id, mapping, hint);
+    const btn = r && button(r.art, 'undoDownvote');
+    if (btn) btn.click();
+    const done = btn && (await waitFor(() => {
+      const a = findArticle(id, scopeOf(mapping) || null);
+      return a && button(a, 'downvote');
+    }, 3000));
+    if (r) r.restore();
+    return { ok: !!done, reason: btn ? '' : 'nobutton' };
+  }
+
+  // ---------- what an open profile offers ----------
+  // Its tabs by how their links end (“Posts” may also hold All and
+  // Highlights, in a menu), and the buttons X Pro shows for this person.
+  function profileOffers(handle) {
+    const h = String(handle).toLowerCase();
+    const stack = profileStack(h);
+    const tabs = stack ? Array.from(stack.querySelectorAll('[role="tab"]')) : [];
+    if (!tabs.length) return null;
+    const ends = tabs.map((t) => ((hrefPath(t) || {}).pathname || '').toLowerCase()).filter((p) => p === '/' + h || p.startsWith('/' + h + '/')).map((p) => p.slice(h.length + 2));
+    const labeled = (re) => !!Array.from(stack.querySelectorAll('button, [role="button"]')).find((b) => re.test(b.getAttribute('aria-label') || '') || re.test((b.textContent || '').trim()));
+    return {
+      tabs: ends,
+      bell: labeled(/^Turn off post notifications$/) ? 'on' : labeled(/^Turn on post notifications$/) ? 'off' : '',
+      message: !!stack.querySelector('[data-testid="sendDMFromProfile"]'),
+      about: !!Array.from(stack.querySelectorAll('a[href]')).find((a) => ((hrefPath(a) || {}).pathname || '').toLowerCase() === '/' + h + '/about'),
+      bio: labeled(TR_ASK) ? 'ask' : labeled(TR_DONE) ? 'done' : '',
+    };
+  }
+  async function setBell(handle, want) {
+    const find = (on) => {
+      const stack = profileStack(String(handle).toLowerCase());
+      return stack && Array.from(stack.querySelectorAll('button, [role="button"]')).find((b) => b.getAttribute('aria-label') === (on ? 'Turn off post notifications' : 'Turn on post notifications'));
+    };
+    const btn = find(!want);
+    if (!btn) return { ok: !!find(want), reason: 'nobutton' };
+    btn.click();
+    return { ok: !!(await waitFor(() => find(want), 4000)) };
+  }
+  // “About this account” opens over the profile; once X's answer is in
+  // (`got()`), that one level closes again.
+  async function readAbout(handle, got) {
+    const h = String(handle).toLowerCase();
+    const stack = profileStack(h);
+    const wrap = stack && wrapOf(stack);
+    const link = stack && Array.from(stack.querySelectorAll('a[href]')).find((a) => ((hrefPath(a) || {}).pathname || '').toLowerCase() === '/' + h + '/about');
+    const id = wrap && wrap.getAttribute('data-rfd-draggable-id');
+    if (!link || !id) return { ok: false, reason: 'nobutton' };
+    link.click();
+    const ok = !!(await waitFor(got, 8000));
+    if (await waitFor(() => !profileName(h), 1500)) await popStack({ id }, 1);
+    return { ok, reason: ok ? '' : 'silent' };
   }
 
   // The button X Pro puts under a conversation's replies for the ones X
@@ -2351,6 +2538,8 @@
         continue;
       }
       for (const m of menuItems(open.menu)) out.push({ menu: which, text: (m.textContent || '').trim(), testid: m.getAttribute('data-testid') || '' });
+      const down = which === 'more' && downButton(findArticle(id, scopeOf(mapping) || null) || document.createElement('i'));
+      if (down) out.push({ menu: 'down', text: down.getAttribute('data-testid') === 'downvote' ? 'Downvote reply' : 'Undo downvote', testid: '' });
       await closeMenu(open.btn);
       open.restore();
     }
@@ -2406,8 +2595,32 @@
     return (tabChain = tabChain.then(go, go));
   }
   async function chooseProfileTab(handle, label) {
-    const stack = profileStack(String(handle).toLowerCase());
+    const h = String(handle).toLowerCase();
+    const stack = profileStack(h);
     if (!stack) return false;
+    // By how the tab's link ends ('/highlights'); one X Pro keeps in the
+    // menu on Posts is chosen there.
+    if (label[0] === '/') {
+      const to = (end) => Array.from(stack.querySelectorAll('[role="tab"]')).find((t) => ((hrefPath(t) || {}).pathname || '').toLowerCase() === '/' + h + end) || null;
+      const tab = to(label);
+      if (tab) {
+        if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+        return true;
+      }
+      if (label !== '/highlights') return false;
+      // Selected, the tab links to whichever of the three shows.
+      const posts = () => to('') || to('/all') || to('/highlights');
+      if (!posts()) return false;
+      if (posts().getAttribute('aria-selected') !== 'true') {
+        posts().click();
+        if (!(await waitFor(() => posts() && posts().getAttribute('aria-selected') === 'true', 3000))) return false;
+      }
+      posts().click();
+      const item = await waitFor(() => Array.from(document.querySelectorAll('[role="menuitem"]')).find((m) => (m.textContent || '').trim() === 'Highlights') || null, 2000);
+      if (!item) return false;
+      item.click();
+      return true;
+    }
     const media = label === 'Photos' || label === 'Videos';
     const find = () => Array.from(stack.querySelectorAll('[role="tab"]')).find((t) => (media ? /\/media$/.test(t.getAttribute('href') || '') : (t.textContent || '').trim() === label)) || null;
     const on = (t) => t.getAttribute('aria-selected') === 'true';
@@ -3447,5 +3660,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
+  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

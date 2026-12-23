@@ -260,6 +260,7 @@ enum Accounts {
         told[vc.account.id] = nil
         if SettingsWindowController.made { SettingsWindowController.shared.forget(vc) }
         LiveVideoWindow.shared.close(for: vc.account)
+        XPageWindow.close(for: vc.account)
         vc.shutDown()
         secondWindow?.isRestorable = false
         secondWindow?.identifier = nil

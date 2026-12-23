@@ -466,3 +466,24 @@ test('a list X Pro opens is named by what it asked for', () => {
     ['likers:1', 'reposters:1', 'history:1', 'followers:7', 'verifiedfollowers:7', 'known:7', 'quotes:1', 'search:#swé:People', 'search:$btc:Top', null, null],
   );
 });
+
+test('a translation read from X Pro keeps its links, as in a post', () => {
+  const t = N.asked([{ t: 'Hi ', href: '' }, { t: '@amy', href: '/amy' }, { t: ' ', href: '' }, { t: '#go', href: '/hashtag/go' }, { t: ' <b>\n', href: '' }, { t: 'a.com', href: 'https://t.co/x' }, { t: '!', href: 'javascript:x' }], 'French');
+  eq(t.plain, 'Hi @amy #go <b>\na.com!');
+  eq(t.from, 'French');
+  ok(t.html.includes('<a class="m" href="https://x.com/amy"') && t.html.includes('data-user="amy"'), 'person');
+  ok(t.html.includes('<a class="h" href="https://x.com/hashtag/go"'), 'tag');
+  ok(t.html.includes('&lt;b&gt;<br>'), 'words, not markup');
+  ok(!t.html.includes('javascript'), 'only web links');
+  eq(N.asked([{ t: ' ', href: '' }], 'French'), null);
+});
+
+test('about an account: what X says of it, and when it is not sure', () => {
+  const body = (r) => ({ data: { user_result_by_screen_name: { result: r } } });
+  const a = N.about(body({ core: { created_at: '2015-03-04T12:00:00Z' }, about_profile: { account_based_in: 'Canada', location_accurate: false, source: 'Web', username_changes: { count: '2', last_changed_at_msec: '1650000000000' } } }));
+  eq(a.rows.map((r) => r[0]), ['Date joined', 'Account based in', 'Username changes', 'Connected via']);
+  eq(a.unsure, true);
+  eq(N.about(body({ core: {}, about_profile: { account_based_in: 'Canada' } })).unsure, false);
+  eq(N.about(body({ __typename: 'UserUnavailable' })), null);
+  eq(N.about({}), null);
+});

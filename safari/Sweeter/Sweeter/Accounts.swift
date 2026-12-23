@@ -78,7 +78,6 @@ enum Accounts {
 
     static let firstWindowID = NSUserInterfaceItemIdentifier("SweeterDeckFirst")
     static let secondWindowID = NSUserInterfaceItemIdentifier("SweeterDeckSecond")
-    private static var restoredIDs: Set<NSUserInterfaceItemIdentifier> = []
 
     /// The first account's window, from the storyboard.
     private(set) static weak var first: ViewController?
@@ -114,21 +113,19 @@ enum Accounts {
             firstWin.makeKeyAndOrderFront(nil)
         }
         guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
-        let firstVisible = first?.view.window?.isVisible == true
+        let firstAnchor: NSWindow? = {
+            guard let win = first?.view.window,
+                  win.isVisible,
+                  win.windowNumber > 0,
+                  win.isOnActiveSpace || win.isKeyWindow else { return nil }
+            return win
+        }()
         if second == nil {
-            _ = open(id, restored: false, makeKey: !firstVisible)
-            // Keep the first account in front on a fresh open, without pulling
-            // a restored first window off its saved Space.
-            if firstVisible, !restoredIDs.contains(firstWindowID) {
-                first?.view.window?.makeKeyAndOrderFront(nil)
-            }
+            _ = open(id, restored: false, below: firstAnchor)
         } else {
             if let win = secondWindow, !win.isVisible, !win.isMiniaturized {
-                if firstVisible {
-                    win.orderFront(nil)
-                    if !restoredIDs.contains(firstWindowID) {
-                        first?.view.window?.makeKeyAndOrderFront(nil)
-                    }
+                if let firstAnchor {
+                    win.order(.below, relativeTo: firstAnchor.windowNumber)
                 } else {
                     win.makeKeyAndOrderFront(nil)
                 }
@@ -144,13 +141,11 @@ enum Accounts {
             let win = first?.view.window ?? NSApp.windows.first { $0.identifier == firstWindowID }
             guard let win else { return nil }
             let vc = first ?? (win.contentViewController as? ViewController)
-            restoredIDs.insert(firstWindowID)
             vc?.configureDeckWindow(win, restored: true)
             return win
         }
         if identifier == secondWindowID {
             guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return nil }
-            restoredIDs.insert(secondWindowID)
             return open(id, restored: true)
         }
         return nil
@@ -165,7 +160,7 @@ enum Accounts {
     // MARK: Adding and removing
 
     @discardableResult
-    private static func open(_ id: UUID, restored: Bool = false, makeKey: Bool = true) -> NSWindow {
+    private static func open(_ id: UUID, restored: Bool = false, below anchor: NSWindow? = nil) -> NSWindow {
         if let existing = secondWindow { return existing }
         let vc = ViewController(account: Account(second: id))
         let window = SweeterWindow(contentViewController: vc)
@@ -189,10 +184,10 @@ enum Accounts {
         }
         vc.configureDeckWindow(window, restored: restored)
         if !restored {
-            if makeKey {
-                window.makeKeyAndOrderFront(nil)
+            if let anchor, anchor.windowNumber > 0 {
+                window.order(.below, relativeTo: anchor.windowNumber)
             } else {
-                window.orderFront(nil)
+                window.makeKeyAndOrderFront(nil)
             }
         }
         retitle()

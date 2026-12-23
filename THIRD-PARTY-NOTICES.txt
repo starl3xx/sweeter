@@ -6,7 +6,8 @@ Sweeter's own license is in LICENSE.md
 
 ========================================================================
 Sparkle 2 (https://github.com/sparkle-project/Sparkle)
-The Mac app's updater
+Sweeter’s updater
+By Andy Matuschak and others. MIT License
 ========================================================================
 
 Copyright (c) 2006-2013 Andy Matuschak.
@@ -146,7 +147,8 @@ POSSIBILITY OF SUCH DAMAGE.
 
 ========================================================================
 TelemetryDeck Swift SDK (https://github.com/TelemetryDeck/SwiftSDK)
-The Mac app's anonymous usage counts
+Sweeter’s anonymous usage counts
+By Daniel Jilg. MIT License, modified
 ========================================================================
 
 MIT License
@@ -175,6 +177,7 @@ Software.)
 ========================================================================
 Post Preview for X (https://github.com/gtmcknight/post-preview-for-x)
 How a row of photos is sized, and a photo fitted or split for it
+By Taylor McKnight. MIT License
 ========================================================================
 
 MIT License
@@ -201,7 +204,8 @@ IN THE SOFTWARE.
 
 ========================================================================
 Unicode emoji data and CLDR (https://www.unicode.org)
-The emoji picker's list, names and keywords
+The emoji picker’s list, names, and keywords
+By Unicode, Inc. Unicode License V3
 ========================================================================
 
 UNICODE LICENSE V3

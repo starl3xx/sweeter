@@ -639,6 +639,7 @@
       '</div><button class="rd-xo" type="button" data-cmd="rd-open" title="Open on x.com" aria-label="Open on x.com">' + icon('open') + '</button></div>' +
       '<div class="rd-scroll" tabindex="-1"><article class="rd-page"></article></div><div class="rd-foot"></div>' +
       '</div></div>' +
+      '<div class="hc" hidden></div>' +
       '<div class="pop" hidden role="menu"></div>' +
       '<div class="cmp-back" hidden><div class="cmp" role="dialog" aria-modal="true" aria-label="Compose">' +
       '<div class="cmp-head" title="Drag to move. Double-click to put it back."><button class="cmp-dr" type="button" data-cmd="cmp-drafts" aria-haspopup="menu" aria-expanded="false" title="Your saved drafts" hidden>Drafts<span class="cmp-dr-n"></span></button><span class="cmp-title">New post</span><button class="x" type="button" data-cmd="cmp-cancel" aria-label="Close" title="Close (Esc)">×</button></div>' +
@@ -3839,6 +3840,7 @@
       }
       if (key && key.startsWith('detail:')) {
         for (const c of cols.values()) if (c.detail && 'detail:' + c.detail.id === key) renderDetail(c, false);
+        if (prof && prof.list && 'detail:' + peopleId(prof) === key) renderProfile();
         readerDetail(key.slice(7));
         return;
       }
@@ -3968,6 +3970,86 @@
       t.innerHTML = R.acts(p, { settings: c ? colSettings(c) : settings, now: Date.now(), viewer, expanded, originals });
       box.replaceWith(t.content.firstElementChild);
     }
+    // ---------- a person's card ----------
+    // The pointer resting on a name, a picture or an @mention shows who it
+    // is, as X does, from what Sweeter already has. Someone it knows only by
+    // handle gets none. Follow is for a post's own author: X Pro offers it in
+    // that post's menu.
+    const WHO = 'a.avl, a.nm, a.hd, .tx a.m, .minis a, a.who, .rtop a';
+    const cardEl = shadow.querySelector('.hc');
+    let card = null; // { at, handle, post, key, title }
+    let whoTimer = 0;
+    function hideCard() {
+      clearTimeout(whoTimer);
+      if (!card) return;
+      if (card.title != null) card.at.setAttribute('title', card.title);
+      card = null;
+      cardEl.hidden = true;
+    }
+    function drawCard() {
+      const u = card && personOf(card.handle);
+      if (!u) return hideCard();
+      const me = viewer && viewer.handle && viewer.handle.toLowerCase() === u.handle.toLowerCase();
+      const fans = u.followers != null ? u.followers : u.fans;
+      const follows = u.followingCount != null ? u.followingCount : u.follows;
+      const bio = u.bio || h(u.about || '');
+      const pic = u.avatar ? safeUrl(String(u.avatar).replace(/_(normal|mini|x96)\./, '_bigger.')) : '';
+      const btn = me || !card.post || u.blocking ? '' : u.requested ? '<span class="hc-rel">Requested</span>' : '<button type="button" class="pf-btn ' + (u.following ? 'on' : 'solid') + '" data-cmd="card-follow">' + (u.following ? '<span class="a">Following</span><span class="b">Unfollow</span>' : 'Follow') + '</button>';
+      cardEl.innerHTML =
+        '<div class="hc-top"><img class="av' + (u.square ? ' sq' : '') + '" src="' + h(pic) + '" alt="">' + btn + '</div>' +
+        '<div class="hc-name"><span>' + h(u.name || u.handle) + '</span>' + R.badges(u, { settings }) + (u.protected ? icon('lock', 'lock') : '') + '</div>' +
+        '<div class="hc-handle">@' + h(u.handle) + (u.followedBy ? '<span class="pf-fy">Follows you</span>' : '') + '</div>' +
+        (u.label ? '<div class="hc-label">' + icon('info') + h(u.label) + '</div>' : '') +
+        (bio ? '<div class="hc-bio tx">' + bio + '</div>' : '') +
+        (fans != null || follows != null ? '<div class="hc-n">' + (follows != null ? '<span><b>' + fmtCount(follows) + '</b> Following</span>' : '') + (fans != null ? '<span><b>' + fmtCount(fans) + '</b> ' + (fans === 1 ? 'Follower' : 'Followers') + '</span>' : '') + '</div>' : '');
+      cardEl.hidden = false;
+      const r = card.at.getBoundingClientRect();
+      const w = cardEl.offsetWidth;
+      const hgt = cardEl.offsetHeight;
+      const below = r.bottom + 6 + hgt < window.innerHeight - 8;
+      cardEl.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + 'px';
+      cardEl.style.top = Math.max(8, below ? r.bottom + 6 : r.top - hgt - 6) + 'px';
+    }
+    function cardOver(e) {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      const t = e.target;
+      if (cardEl.contains(t)) return clearTimeout(whoTimer);
+      const at = !e.buttons && pop.hidden && t.closest ? t.closest(WHO) : null;
+      if (card && at === card.at) return clearTimeout(whoTimer);
+      clearTimeout(whoTimer);
+      if (!at) {
+        if (card) whoTimer = setTimeout(hideCard, 220);
+        return;
+      }
+      whoTimer = setTimeout(() => {
+        hideCard();
+        const handle = at.dataset.user || handleOf(at.getAttribute('href'));
+        const over = at.matches(':hover') && pop.hidden && !lb && !nativeLbOpen;
+        const u = over && handle && personOf(handle);
+        // Only a name to say: the row says it already.
+        if (!u || (u.fans == null && u.followers == null && !u.about && !u.bio)) return;
+        const cell = at.closest('.cell[data-id]');
+        const col = at.closest('.col');
+        const p = cell && col && findPost(cell.dataset.id);
+        card = { at, handle, post: p && !p.unavailable && p.author.handle.toLowerCase() === handle.toLowerCase() ? p : null, key: col ? col.dataset.vid : null, title: at.getAttribute('title') };
+        // X's own words, not the system's yellow note over them.
+        at.removeAttribute('title');
+        drawCard();
+      }, 450);
+    }
+    async function cardFollow() {
+      const k = card;
+      if (!k || !k.post) return;
+      const off = !!personOf(k.handle).following;
+      hideCard();
+      await runPostX(k.post, k.key, 'more', off ? /^Unfollow @/ : /^Follow @/, xRule(off ? 'Unfollow @x' : 'Follow @x'));
+    }
+    app.addEventListener('pointerover', cardOver, { passive: true });
+    app.addEventListener('pointerleave', () => card && (whoTimer = setTimeout(hideCard, 220)), { passive: true });
+    app.addEventListener('pointerdown', (e) => !cardEl.contains(e.target) && hideCard(), { passive: true, capture: true });
+    app.addEventListener('scroll', (e) => !cardEl.contains(e.target) && hideCard(), { passive: true, capture: true });
+    app.addEventListener('keydown', hideCard, { passive: true, capture: true });
+
     let lastOverRow = null;
     function overCell(cell, at) {
       fillActs(cell);
@@ -4393,27 +4475,57 @@
 
     // ---------- conversations, pushed into the column ----------
 
-    async function openDetail(c, post, parentId) {
-      if (!c || !post || post.unavailable) return;
+    // What opens over what is open (a post, or a list of them) goes back to
+    // it: one level here is one level of X Pro's stack.
+    function pushDetail(c, d) {
       closePop();
+      hideCard();
       // A view and its column share one X Pro column, and X Pro shows one
       // stack there: close a conversation another of them has open.
       const mine = mapOf(c);
       for (const o of cols.values()) if (o !== c && o.detail && mapOf(o) && mine && mapOf(o).id === mine.id) dropDetail(o);
-      if (c.detail) store.unpinDetail(c.detail.id);
-      const d = (c.detail = { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0 });
-      store.pinDetail(post.id);
+      if (c.detail) c.detail.top = c.dscroll.scrollTop;
+      d.back = c.detail || null;
+      c.detail = d;
+      if (d.list) for (const t of d.list.tabs) store.openList(t.id);
+      else store.pinDetail(d.id);
       ensurePane(c);
       renderDetail(c, true);
-      // Closed before X Pro found the post: X Pro opens nothing (still).
-      const ask = () => xpro.openDetail({ id: post.id, handle: post.author.handle, parentId: parentId || null, mapping: mapOf(c), hint: hintFor(parentId || post.id, c.key), still: () => c.detail === d });
-      let r = await ask();
-      // X Pro may still be redrawing a column it just closed: try once more.
-      // Only for this view: one closed or opened again since has its own.
-      if (!r.ok && c.detail === d) {
-        await new Promise((res) => setTimeout(res, 700));
-        r = await ask();
+      return d;
+    }
+    function letDetailGo(d) {
+      if (d.list) for (const t of d.list.tabs) store.closeList(t.id);
+      else store.unpinDetail(d.id);
+    }
+
+    // note: how X Pro finds the notification the post was opened from.
+    async function openDetail(c, post, parentId, note) {
+      if (!c || !post || post.unavailable) return;
+      // Again: X Pro couldn't, or it is what the column shows.
+      if (c.detail && c.detail.id === post.id) {
+        if (!c.detail.failed) return;
+        await goBack(c);
+        if (!c.el.isConnected) return;
       }
+      const hint = note ? note.hint : hintFor(parentId || post.id, c.key);
+      const t0 = Date.now();
+      const d = pushDetail(c, { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0 });
+      // Closed before X Pro found the post: X Pro opens nothing (still).
+      const still = () => c.detail === d;
+      const loaded = () => (store.detail(post.id) || { updated: 0 }).updated > t0;
+      const ask = () => (note ? xpro.openNotified({ id: post.id, who: note.who, text: note.text, mapping: mapOf(c), hint, still, loaded }) : xpro.openDetail({ id: post.id, handle: post.author.handle, parentId: parentId || null, mapping: mapOf(c), hint, still }));
+      const go = async () => {
+        await c.leaving;
+        let r = await ask();
+        // X Pro may still be redrawing a column it just closed: try once more.
+        // Only for this view: one closed or opened again since has its own.
+        if (!r.ok && !r.pushed && c.detail === d) {
+          await new Promise((res) => setTimeout(res, 700));
+          r = await ask();
+        }
+        return r;
+      };
+      const r = await (d.asked = go());
       if (c.detail === d && !r.ok) {
         c.detail.failed = r.reason || 'unknown';
         if (native) native.log('conversation failed: ' + c.detail.failed + (parentId ? ' (quote)' : ''));
@@ -4428,7 +4540,8 @@
       el.innerHTML =
         '<div class="dhead"><button class="dback" type="button" data-cmd="back" title="' + h('Back to ' + (c.title.textContent || 'the column') + ' (←)') + '">‹ <span class="dbl">' + h(c.title.textContent || 'Back') + '</span></button><span class="dtitle">Post</span>' +
         '<button class="dthread" type="button" data-cmd="readThread" hidden title="Read the author’s thread as one page">Read Thread</button>' +
-        '<button class="dcol" type="button" data-cmd="asColumn" title="Open this conversation as a column of its own, in X Pro on all your devices">Open as Column</button></div>' +
+        '<button class="dcol" type="button" data-cmd="asColumn" title="Open this as a column of its own, in X Pro on all your devices">Open as Column</button></div>' +
+        '<div class="dtabs" role="tablist" hidden></div>' +
         '<div class="dscroll"><div class="dlist"></div><div class="dfoot"></div></div>';
       c.el.appendChild(el);
       c.dpane = el;
@@ -4472,9 +4585,143 @@
       return '<div class="shield-row"><button type="button" class="lnk" data-cmd="shield-toggle">' + (shown ? 'Fold ' + what + ' again' : 'Show ' + what) + '</button><span class="shield-why">' + h(parts.join(' · ')) + '</span></div>';
     }
 
+    // The bar on top: what is open, and what Back goes to.
+    function paintPane(c) {
+      const d = c.detail;
+      const to = !d.back ? c.title.textContent || 'Back' : d.back.list ? d.back.list.title : 'Post';
+      c.dpane.querySelector('.dbl').textContent = to;
+      c.dpane.querySelector('.dback').title = 'Back to ' + (d.back ? (d.back.list ? d.back.list.title : 'the post before') : to) + ' (←)';
+      c.dpane.querySelector('.dtitle').textContent = d.list ? d.list.title : 'Post';
+      c.dpane.querySelector('.dtitle').classList.toggle('alone', !!d.list && !d.list.column);
+      c.dpane.querySelector('.dcol').hidden = !!d.list && !d.list.column;
+      const tabs = c.dpane.querySelector('.dtabs');
+      const html = d.list && d.list.tabs.length > 1 ? d.list.tabs.map((t, i) => '<button class="pf-tab" type="button" role="tab" aria-selected="' + (t.id === d.id) + '" data-cmd="list-tab" data-i="' + i + '">' + h(t.label) + '</button>').join('') : '';
+      tabs.hidden = !html;
+      if (tabs.dataset.sig !== html) {
+        tabs.innerHTML = html;
+        tabs.dataset.sig = html;
+      }
+    }
+
+    // ---------- lists, in the same pane ----------
+    // A hashtag's posts, who reposted, a post's quotes, likes or edits: X Pro
+    // opens each over the column, and Sweeter draws what X Pro got.
+    // spec: { title, url, empty, column, tabs: [{ id, label, x }], open }.
+    async function openList(c, spec, at) {
+      if (!c || (c.detail && c.detail.list && c.detail.list.tabs.some((t) => t.id === spec.tabs[0].id))) return;
+      const d = pushDetail(c, { id: spec.tabs[at || 0].id, list: spec, post: null, failed: false, scrolled: true, lastMore: 0 });
+      c.dscroll.scrollTop = 0;
+      const go = async () => {
+        await c.leaving;
+        return spec.open(mapOf(c), () => c.detail === d);
+      };
+      const r = await (d.asked = go());
+      if (c.detail !== d) return;
+      if (!r.ok) return listFailed(c, d, r.reason);
+      listWaits(c, d);
+    }
+    function listFailed(c, d, why) {
+      d.failed = why || 'unknown';
+      if (native) native.log('list failed: ' + d.failed + ' (' + d.id.split(':')[0] + ')');
+      renderDetail(c, false);
+    }
+    // X sent nothing for it: said, not “Loading…” for good.
+    function listWaits(c, d) {
+      const id = d.id;
+      setTimeout(() => {
+        if (c.detail === d && d.id === id && !store.detail(id) && !d.failed) listFailed(c, d, 'silent');
+      }, 12000);
+    }
+    async function listTab(c, i) {
+      const d = c && c.detail;
+      const tab = d && d.list && d.list.tabs[i];
+      if (!tab || tab.id === d.id) return;
+      d.id = tab.id;
+      d.failed = false;
+      renderDetail(c, true);
+      c.dscroll.scrollTop = 0;
+      await d.asked;
+      if (c.detail !== d || d.id !== tab.id) return;
+      const ok = await xpro.listTab(mapOf(c), tab.x);
+      if (c.detail !== d || d.id !== tab.id) return;
+      if (!ok) return listFailed(c, d, 'notab');
+      listWaits(c, d);
+    }
+
+    function renderList(c, first) {
+      const d = c.detail;
+      const data = store.detail(d.id);
+      const ctx = { settings, now: Date.now(), viewer, expanded, originals };
+      const blocks = data ? data.blocks.filter((b) => !(b.kind === 'post' && match(b.post))) : [];
+      const keep = c.dscroll.scrollTop;
+      const at = rowsAt(c.dlist);
+      c.dlist.innerHTML = blocks.map((b) => R.block(b, ctx, b.kind === 'thread' ? b.posts : null)).join('');
+      rowsTo(c.dlist, at);
+      watchTickers(c.dlist);
+      c.dpane.querySelector('.dthread').hidden = true;
+      c.dpane.querySelector('.dcol').disabled = !!d.failed;
+      paintPane(c);
+      const failed = d.failed && !data;
+      c.dfoot.dataset.reason = failed ? d.failed : '';
+      c.dfoot.innerHTML = failed
+        ? 'X Pro couldn’t open this here. <a href="' + h(safeUrl(d.list.url)) + '" target="_blank" rel="noopener noreferrer">Open on x.com</a>'
+        : !data
+          ? 'Loading…'
+          : blocks.length
+            ? ''
+            : h(d.list.empty || 'Nothing here.');
+      if (!first) c.dscroll.scrollTop = keep;
+      if (d.selId) {
+        const v = CSS.escape(d.selId);
+        const cell = c.dlist.querySelector('.cell[data-id="' + v + '"]');
+        if (cell) cell.classList.add('sel');
+        fillActs(cell);
+      }
+      fillActs(c.dlist.querySelector('.cell[data-id]:hover'));
+      observeVideos(c.dlist);
+    }
+
+    // A hashtag or cashtag of a post, as X's own search of it.
+    function openTag(c, tag, postId) {
+      const tabs = [['Top', 'Top'], ['Latest', 'Latest'], ['People', 'People'], ['Media', 'Media']].map(([x, label]) => ({ id: 'search:' + tag.toLowerCase() + ':' + x, label, x }));
+      const hint = hintFor(postId, c.key);
+      openList(c, {
+        title: tag,
+        url: 'https://x.com/search?q=' + encodeURIComponent(tag),
+        empty: 'No results for ' + tag + '.',
+        column: true,
+        tabs,
+        open: (mapping, still) => xpro.openTag({ id: postId, tag, mapping, hint, still }),
+      });
+    }
+
+    // Who reposted, liked or quoted a post, or its earlier versions.
+    function openActivity(c, p, what) {
+      if (!c || !p) return;
+      const url = 'https://x.com/' + p.author.handle + '/status/' + p.id;
+      const end = '/status/' + p.id + '/';
+      const mine = viewer && viewer.handle && viewer.handle.toLowerCase() === p.author.handle.toLowerCase();
+      const history = what === 'history';
+      const tabs = history
+        ? [{ id: 'history:' + p.id, label: 'Edits', x: '' }]
+        : [
+            { id: 'quotes:' + p.id, label: 'Quotes', x: end + 'quotes' },
+            { id: 'reposters:' + p.id, label: 'Reposts', x: end + 'retweets' },
+            mine ? { id: 'likers:' + p.id, label: 'Likes', x: end + 'likes' } : null,
+          ].filter(Boolean);
+      const hint = hintFor(p.id, c.key);
+      openList(
+        c,
+        { title: history ? 'Edits' : 'Activity', url: url + '/' + what, tabs, open: (mapping, still) => xpro.openActivity({ id: p.id, what, mapping, hint, still }) },
+        Math.max(0, tabs.findIndex((t) => t.x === end + what)),
+      );
+    }
+
     function renderDetail(c, first) {
       const d = c.detail;
       if (!d || !c.dpane) return;
+      if (d.list) return renderList(c, first);
+      paintPane(c);
       const data = store.detail(d.id);
       const ctx = { settings, now: Date.now(), viewer, expanded, originals };
       const focalCtx = Object.assign({}, ctx, { focal: true });
@@ -4569,7 +4816,8 @@
 
     // Sweeter’s pane only; X Pro’s stack is left for the caller.
     function dropDetail(c) {
-      if (c.detail) store.unpinDetail(c.detail.id);
+      hideCard();
+      for (let d = c.detail; d; d = d.back) letDetailGo(d);
       c.detail = null;
       if (c.dsb && c.dsb.destroy) {
         c.dsb.destroy();
@@ -4582,10 +4830,29 @@
       }
     }
 
+    // One level back, here and in X Pro: to the post or list before, or to
+    // the column. What opens next waits until X Pro is back too (leaving).
+    function goBack(c) {
+      const d = c && c.detail;
+      if (!d) return Promise.resolve();
+      if (!d.back) return Promise.resolve(closeDetail(c));
+      hideCard();
+      letDetailGo(d);
+      const to = (c.detail = d.back);
+      renderDetail(c, true);
+      c.dscroll.scrollTop = to.top || 0;
+      return (c.leaving = Promise.resolve(d.asked)
+        .then((r) => r && (r.ok || r.pushed) && xpro.backTo(mapOf(c), to.list ? null : to.id))
+        .catch(() => {}));
+    }
+
     function closeDetail(c) {
       if (!c || !c.detail) return;
+      const d = c.detail;
       dropDetail(c);
       xpro.closeDetail(mapOf(c));
+      // A list X Pro was still opening closes once it is there.
+      if (d.asked) d.asked.then((r) => !c.detail && r && (r.ok || r.pushed) && xpro.stacked(mapOf(c)) && xpro.closeDetail(mapOf(c)), () => {});
       setTimeout(() => {
         if (remap(true)) for (const cc of cols.values()) renderColumn(cc, false);
       }, 700);
@@ -4878,6 +5145,8 @@
         store.pinDetail(rd.id);
         closeReader();
       }
+      hideCard();
+      letPeopleGo(prof);
       prof = { handle, id: (u && u.id) || null, key: f.key || (profStack && profStack.key) || null, postId: f.postId || null, tab: 'posts', status: 'loading', xpro: !!profStack, confirm: null, token, back };
       store.watch(handle, prof.id);
       holds.add('profile');
@@ -4903,6 +5172,7 @@
           return;
         }
         if (prof.token !== token) return;
+        if (r.col) prof.col = r.col;
         prof.xpro = r.ok;
         prof.status = r.ok ? 'ready' : 'failed';
         renderProfile();
@@ -4913,6 +5183,94 @@
         }
       }).finally(() => profOpening--);
     }
+
+    // ---------- a person's followers and following, in their sheet ----------
+    // X Pro opens the list over the profile; Back goes to the profile again.
+
+    const PEOPLE = [
+      ['following', 'Following', 'following:'],
+      ['followers', 'Followers', 'followers:'],
+      ['verified_followers', 'Verified', 'verifiedfollowers:'],
+      ['followers_you_follow', 'You know', 'known:'],
+    ];
+    const peopleId = (p) => PEOPLE.find((t) => t[0] === p.list)[2] + p.uid;
+    const profCol = (p) => ({ id: (p && p.col) || (profStack && profStack.col) || (mappingFor(p && p.key) || {}).id || null });
+    async function openPeople(which) {
+      const p = prof;
+      if (!p || p.list === which || !PEOPLE.some((t) => t[0] === which)) return;
+      const pr = store.profile(p.handle);
+      if (!p.xpro || !pr) return toast('Opening the profile in X Pro first…', 'info');
+      const was = p.list;
+      p.list = which;
+      p.listFailed = '';
+      if (!was) {
+        p.uid = pr.id;
+        p.top = profScroll.scrollTop;
+        for (const t of PEOPLE) store.openList(t[2] + p.uid);
+      }
+      renderProfile();
+      profScroll.scrollTop = 0;
+      const now = () => prof === p && p.list === which;
+      let ok;
+      if (was) {
+        await p.asked;
+        if (!now()) return;
+        ok = await xpro.listTab(profCol(p), '/' + p.handle + '/' + which);
+      } else {
+        await p.leaving;
+        if (!now()) return;
+        const r = await (p.asked = xpro.openPeople(p.handle, which));
+        ok = r.ok;
+        if (r.col) p.col = r.col;
+        if (r.pushed) {
+          p.pushed = true;
+          if (profStack) profStack.levels++;
+          else profStack = { handle: p.handle, key: p.key, col: r.col || null, levels: 1 };
+          // The sheet closed while X Pro was still opening the list.
+          if (!prof) {
+            holds.add('profile');
+            closeProfileStack();
+            settleAfterProfile();
+          }
+        }
+      }
+      if (!now()) return;
+      const id = peopleId(p);
+      if (ok) await new Promise((r) => setTimeout(r, 12000));
+      if (!now() || store.detail(id)) return;
+      p.listFailed = ok ? 'silent' : 'nobutton';
+      if (native) native.log('list failed: ' + p.listFailed + ' (' + which + ')');
+      renderProfile();
+    }
+    function letPeopleGo(p) {
+      if (!p || !p.list) return;
+      for (const t of PEOPLE) store.closeList(t[2] + p.uid);
+      p.list = null;
+    }
+    function closePeople() {
+      const p = prof;
+      if (!p || !p.list) return;
+      letPeopleGo(p);
+      renderProfile();
+      profScroll.scrollTop = p.top || 0;
+      p.leaving = Promise.resolve(p.asked).then(async () => {
+        if (!p.pushed || prof !== p) return;
+        p.pushed = false;
+        if (profStack) profStack.levels--;
+        await xpro.backTo(profCol(p), null);
+      });
+    }
+    // Further down the sheet: X Pro's own copy scrolls too, and loads more.
+    let profMore = 0;
+    profScroll.addEventListener(
+      'scroll',
+      () => {
+        if (!prof || !prof.xpro || Date.now() - profMore < 4000 || profScroll.scrollTop + profScroll.clientHeight < profScroll.scrollHeight - 700) return;
+        const m = profCol(prof);
+        if (m.id && xpro.stacked(m) && xpro.loadOlder(m)) profMore = Date.now();
+      },
+      { passive: true },
+    );
 
     // “Followed by” people the reader follows: X Pro asks X for them after
     // the profile, so its line is looked for a few times.
@@ -4964,6 +5322,7 @@
     function closeProfile(stay) {
       if (!prof) return;
       const p = prof;
+      letPeopleGo(p);
       prof = null;
       profBack.hidden = true;
       const pr = store.profile(p.handle);
@@ -5390,10 +5749,10 @@
       if (u.joinedMs) meta.push('<span>' + icon('calendar') + 'Joined ' + h(new Date(u.joinedMs).toLocaleDateString([], { month: 'long', year: 'numeric' })) + '</span>');
       if (u.born) meta.push('<span>' + icon('cake') + h(u.born) + '</span>');
       const known = p.known && p.known.text && !me
-        ? '<div class="pf-known">' + (p.known.pics.length ? '<span class="pf-kp">' + p.known.pics.map((src) => '<img src="' + h(safeUrl(src)) + '" alt="">').join('') + '</span>' : '') + '<span>' + h(p.known.text) + '</span></div>'
+        ? '<button type="button" class="pf-known" data-cmd="prof-people" data-v="followers_you_follow">' + (p.known.pics.length ? '<span class="pf-kp">' + p.known.pics.map((src) => '<img src="' + h(safeUrl(src)) + '" alt="">').join('') + '</span>' : '') + '<span>' + h(p.known.text) + '</span></button>'
         : '';
       const counts = u.followers != null || u.followingCount != null
-        ? '<div class="pf-counts"><span><b>' + fmtCount(u.followingCount) + '</b> Following</span><span><b>' + fmtCount(u.followers) + '</b> Followers</span>' + (u.posts != null ? '<span><b>' + fmtCount(u.posts) + '</b> Posts</span>' : '') + '</div>'
+        ? '<div class="pf-counts"><button type="button" data-cmd="prof-people" data-v="following"><b>' + fmtCount(u.followingCount) + '</b> Following</button><button type="button" data-cmd="prof-people" data-v="followers"><b>' + fmtCount(u.followers) + '</b> Followers</button>' + (u.posts != null ? '<span><b>' + fmtCount(u.posts) + '</b> Posts</span>' : '') + '</div>'
         : '';
       let note = '';
       if (p.status === 'loading' && !store.profile(p.handle)) note = '<div class="pf-note">Opening the profile in X Pro…</div>';
@@ -5440,6 +5799,21 @@
         p.followAfter = false;
         const me = viewer && viewer.handle && viewer.handle.toLowerCase() === p.handle.toLowerCase();
         if (!me && !pr.following && !pr.requested && !pr.blocking) return void profFollow(true);
+      }
+      if (p.list) {
+        profHead.innerHTML = '<div class="pf-lhead"><button type="button" class="pf-lback" data-cmd="prof-people-back" title="Back to the profile (Esc)">‹ <span>' + h(u.name || p.handle) + '</span></button></div>';
+        const tabs = PEOPLE.map(([id, label]) => '<button class="pf-tab" type="button" role="tab" aria-selected="' + (p.list === id) + '" data-cmd="prof-people" data-v="' + id + '">' + label + '</button>').join('');
+        if (profTabs.innerHTML !== tabs) profTabs.innerHTML = tabs;
+        const data = store.detail(peopleId(p));
+        const sig = 'list|' + peopleId(p) + '|' + (data ? data.updated : 0) + '|' + postMutVer;
+        if (profList.dataset.sig !== sig) {
+          const ctx = { settings, now: Date.now(), viewer, expanded, originals };
+          profList.innerHTML = data ? data.blocks.map((b) => R.block(b, ctx, null)).join('') : '';
+          profList.dataset.sig = sig;
+        }
+        if (p.listFailed && !data) profFoot.innerHTML = 'X Pro couldn’t open this list here. <a href="' + h(safeUrl('https://x.com/' + p.handle + '/' + p.list)) + '" target="_blank" rel="noopener noreferrer">Open on x.com</a>';
+        else profFoot.textContent = !data ? 'Loading…' : data.blocks.length ? '' : 'Nobody here.';
+        return;
       }
       profHead.innerHTML = profileHead(u, p);
       profTabs.innerHTML = p.xpro
@@ -6235,11 +6609,11 @@
     // Open as Column: the conversation open in this column becomes a column.
     async function conversationToColumn(c) {
       if (!c || !c.detail) return;
-      if (c.detail.failed) return toast('X Pro doesn’t have this conversation open, so nothing changed.', 'warn');
+      if (c.detail.failed) return toast('X Pro doesn’t have this open, so nothing changed.', 'warn');
       const m = mapOf(c);
       if (refuseDelegated(c.key)) return;
       const id = c.detail.id;
-      const r = await xproOp(() => xpro.conversationToColumn(m, id), null);
+      const r = await xproOp(() => (c.detail && c.detail.list ? xpro.listToColumn(m) : xpro.conversationToColumn(m, id)), null);
       if (r.ok) {
         // X Pro closed that stack level itself, and the rest is closed too.
         dropDetail(c);
@@ -11728,7 +12102,26 @@
           stepLightbox(1);
           break;
         case 'back':
-          closeDetail(c);
+          goBack(c);
+          break;
+        case 'list-tab':
+          listTab(c, Number(el.dataset.i));
+          break;
+        case 'activity': {
+          const cell = el.closest('.cell[data-id]');
+          const p = cell && findPost(cell.dataset.id);
+          if (p && c) openActivity(c, p, el.dataset.v);
+          else if (p) openUrl(p.url + '/' + el.dataset.v);
+          break;
+        }
+        case 'prof-people':
+          openPeople(el.dataset.v);
+          break;
+        case 'prof-people-back':
+          closePeople();
+          break;
+        case 'card-follow':
+          cardFollow();
           break;
         case 'cmp-cancel':
           askClose();
@@ -12375,6 +12768,19 @@
         e.preventDefault();
         return playBroadcast(bcard);
       }
+      // A hashtag or cashtag in a column's post: its posts, over the column
+      // (⌘-click: x.com).
+      const tag = t.closest('.tx a.h');
+      if (tag && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        const tcell = tag.closest('.col .cell[data-id]');
+        const tcol = tcell && cols.get(tcell.closest('.col').dataset.vid);
+        const said = (tag.textContent || '').trim().replace(/^＃/, '#');
+        if (tcol && /^[#$][^\s]+$/.test(said)) {
+          e.preventDefault();
+          selectCell(tcell, false);
+          return openTag(tcol, said, tcell.dataset.id);
+        }
+      }
       if (t.closest('a[href]')) return; // links open in a new tab by themselves
       const prof = t.closest('[data-profile]');
       if (prof) return openUrl('https://x.com/' + encodeURIComponent(prof.dataset.profile));
@@ -12480,7 +12886,16 @@
       const quote = t.closest('.quote[data-url]');
       if (quote && hostPost && hostPost.quote && !hostPost.quote.unavailable) return hostCol ? openDetail(hostCol, hostPost.quote, hostPost.id) : openUrl(quote.dataset.url);
       const q = t.closest('.snip[data-url]');
-      if (q) return openUrl(q.dataset.url);
+      if (q) {
+        // The post a notification is about, in this column with its replies.
+        const row = q.closest('.cell[data-note]');
+        const s = hostCol && row && store.get(hostCol.key);
+        const nb = s && s.sorted.find((b) => b.kind === 'notification' && String(b.n.id) === row.dataset.note);
+        if (!nb || !nb.n.target || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return openUrl(q.dataset.url);
+        selectCell(row, false);
+        const rows = cellsOf(hostCol);
+        return openDetail(hostCol, nb.n.target, null, { who: nb.n.users[0] && nb.n.users[0].handle, text: nb.n.target.plain || q.textContent, hint: rows.indexOf(row) / Math.max(1, rows.length) });
+      }
       const cell = t.closest('.cell');
       if (cell) selectCell(cell, false);
       const col = t.closest('.col');
@@ -13951,7 +14366,8 @@
           if (prof && prof.confirm) {
             prof.confirm = null;
             renderProfile();
-          } else closeProfile();
+          } else if (e.key === 'Escape' && prof && prof.list) closePeople();
+          else closeProfile();
           return true;
         }
         return false;
@@ -14167,7 +14583,7 @@
         case 'ArrowLeft':
         case 'Backspace': {
           const c = focusCol();
-          if (c && c.detail) closeDetail(c);
+          if (c && c.detail) goBack(c);
           return true;
         }
         case 'o':
@@ -14248,7 +14664,7 @@
           const c = focusCol();
           if (!tipEl.hidden) closeTip();
           else if (!starEl.hidden) closeStar();
-          else if (c && c.detail) closeDetail(c);
+          else if (c && c.detail) goBack(c);
           else if (c && c.find) closeFind(c);
           else selectCell(null);
           return true;
@@ -14464,7 +14880,7 @@
         if (!emoEl.hidden) return closeEmoji(true), true;
         if (cmpHere() && !cmpDesc.hidden) return closeDesc(true), true;
         if (cmpHere()) return askClose(), true;
-        if (!profBack.hidden) return closeProfile(), true;
+        if (!profBack.hidden) return prof && prof.list ? closePeople() : closeProfile(), true;
         return false;
       },
       compose() {
@@ -14541,9 +14957,9 @@
             // something the reader cannot see.
             if (nativePaletteOpen || (palette && palette.isOpen()) || cmpHere() || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !ovBack.hidden || !!ipState || !ipBack.hidden || !addBack.hidden) return;
             if (nativeLbOpen || lb) return closeLightbox();
-            if (!profBack.hidden) return closeProfile();
+            if (!profBack.hidden) return prof && prof.list ? closePeople() : closeProfile();
             const fc = focusCol();
-            return fc && fc.detail ? closeDetail(fc) : undefined;
+            return fc && fc.detail ? goBack(fc) : undefined;
           }
           case 'tip':
             if (!settings.visible) toggle(true);

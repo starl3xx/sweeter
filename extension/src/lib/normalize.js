@@ -68,6 +68,21 @@
     }
   }
 
+  // A list X Pro opens over a column, which Sweeter shows in the same place
+  // (app.js openList): its id, by what X Pro asked for. A search's is by its
+  // words and its tab. null: not one of them.
+  function listFor(op, vars) {
+    const v = vars || {};
+    if (op === 'Favoriters') return v.tweetId ? 'likers:' + v.tweetId : null;
+    if (op === 'Retweeters') return v.tweetId ? 'reposters:' + v.tweetId : null;
+    if (op === 'TweetEditHistory') return v.tweetId ? 'history:' + v.tweetId : null;
+    if (op === 'FollowersYouKnow') return v.userId ? 'known:' + v.userId : null;
+    if (PEOPLE[op]) return v.userId ? PEOPLE[op][0] + v.userId : null;
+    if (op !== 'SearchTimeline' || !v.rawQuery) return null;
+    const quotes = /^quoted_tweet_id:(\d+)$/.exec(String(v.rawQuery).trim());
+    return quotes ? 'quotes:' + quotes[1] : 'search:' + String(v.rawQuery).trim().toLowerCase() + ':' + (v.product || 'Top');
+  }
+
   // ---------- users ----------
 
   const createdMsCache = new Map();
@@ -117,6 +132,10 @@
       // When the account was made, and whether it keeps X's default picture
       // (for the reply shield). core.created_at in timelines, legacy before.
       createdMs: parseCreatedMs(core.created_at || legacy.created_at || ''),
+      // What the card beside a name says (app.js showCard).
+      about: (u.profile_bio && u.profile_bio.description) || '',
+      fans: u.relationship_counts && u.relationship_counts.followers != null ? Number(u.relationship_counts.followers) : null,
+      follows: u.relationship_counts && u.relationship_counts.following != null ? Number(u.relationship_counts.following) : null,
       defaultAvatar: !!legacy.default_profile_image || /\/default_profile_images\//.test((u.avatar && u.avatar.image_url) || legacy.profile_image_url_https || ''),
     };
   }
@@ -1086,6 +1105,6 @@
     };
   }
 
-  Sweeter.normalize = { sourceFor, user, post, notification, timeline, listInfo, profile, profileOf, drafts, scheduled, space, PEOPLE_OPS: Object.keys(PEOPLE) };
+  Sweeter.normalize = { sourceFor, listFor, user, post, notification, timeline, listInfo, profile, profileOf, drafts, scheduled, space, PEOPLE_OPS: Object.keys(PEOPLE) };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.normalize;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

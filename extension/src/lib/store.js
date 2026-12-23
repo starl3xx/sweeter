@@ -43,6 +43,7 @@
     const pinnedDetails = new Map(); // focal post id -> open sheet/reader refcount
     const timelines = new Map(); // user id -> Map(op -> { blocks, sorted })
     const watched = new Set();
+    const lists = new Map(); // the lists open in Sweeter (normalize listFor), and how often
     let timelineSeq = 0; // which of a person's timelines X Pro loaded last
     const spaces = new Map(); // Space id -> what AudioSpaceById said (N.space)
     const expected = new Set(); // lowercase handles whose id is not known yet
@@ -489,10 +490,31 @@
         return 'detail:' + id;
       }
       const src = N.sourceFor(msg.op, msg.vars);
-      if (!src) return null;
+      if (!src && !lists.size) return null;
       // What Sweeter reads for itself never fills a column, not even the
       // reader's own Following column: it would grow, and lose its place.
       if (msg.op === 'Following' && keepFollowing(msg)) return null;
+      // A list open in Sweeter: kept like a conversation, X's highest first.
+      // One no column shows is only that.
+      const listId = N.listFor(msg.op, msg.vars);
+      if (listId && lists.has(listId)) {
+        const d = details.get(listId) || { blocks: [], keys: new Set(), updated: 0 };
+        // Its first page again replaces an earlier visit's.
+        if (!msg.vars.cursor) d.blocks = [];
+        for (const ins of N.timeline(msg.body)) {
+          if (ins.type === 'clear') d.blocks = [];
+          else if (ins.type === 'remove') d.blocks = d.blocks.filter((b) => !ins.keys.includes(b.key));
+          else if (ins.type === 'add') d.blocks = d.blocks.filter((b) => !ins.blocks.some((n) => n.key === b.key)).concat(ins.blocks);
+        }
+        d.blocks.sort((a, b) => compareSort(b.sortIndex, a.sortIndex));
+        d.keys = new Set(d.blocks.map((b) => b.key));
+        d.updated = Date.now();
+        details.delete(listId);
+        details.set(listId, d);
+        emit('detail:' + listId);
+        if (!src || !sources.has(src.key)) return 'detail:' + listId;
+      }
+      if (!src) return null;
       const isNew = !sources.has(src.key);
       const s = ensure(src);
       s.lastError = null;
@@ -776,6 +798,20 @@
           details.set(k, d);
         }
         return d || null;
+      },
+      // A list opens, and closes: what X Pro brings for it is kept meanwhile.
+      // What came stays a while after, for X Pro may not ask X again.
+      openList(id) {
+        lists.set(id, (lists.get(id) || 0) + 1);
+        pinnedDetails.set(id, (pinnedDetails.get(id) || 0) + 1);
+      },
+      closeList(id) {
+        const n = (lists.get(id) || 0) - 1;
+        if (n > 0) lists.set(id, n);
+        else lists.delete(id);
+        const pins = (pinnedDetails.get(id) || 0) - 1;
+        if (pins > 0) pinnedDetails.set(id, pins);
+        else pinnedDetails.delete(id);
       },
       pinDetail(id) {
         if (id == null) return;

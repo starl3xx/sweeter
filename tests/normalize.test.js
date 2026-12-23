@@ -458,3 +458,11 @@ test('a person row: People search and Followers carry Users as timeline items', 
   eq(N.sourceFor('Followers', { userId: '9' }), { key: 'followers:9', kind: 'people', title: 'Followers' });
   eq(N.sourceFor('Following', { userId: '9' }).key, 'following:9');
 });
+
+test('a list X Pro opens is named by what it asked for', () => {
+  const f = globalThis.Sweeter.normalize.listFor;
+  eq(
+    [f('Favoriters', { tweetId: '1' }), f('Retweeters', { tweetId: '1' }), f('TweetEditHistory', { tweetId: '1' }), f('Followers', { userId: '7' }), f('BlueVerifiedFollowers', { userId: '7' }), f('FollowersYouKnow', { userId: '7' }), f('SearchTimeline', { rawQuery: 'quoted_tweet_id:1', product: 'Latest' }), f('SearchTimeline', { rawQuery: ' #Swé', product: 'People' }), f('SearchTimeline', { rawQuery: '$BTC' }), f('HomeTimeline', {}), f('Followers')],
+    ['likers:1', 'reposters:1', 'history:1', 'followers:7', 'verifiedfollowers:7', 'known:7', 'quotes:1', 'search:#swé:People', 'search:$btc:Top', null, null],
+  );
+});

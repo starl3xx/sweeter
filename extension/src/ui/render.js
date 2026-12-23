@@ -591,7 +591,7 @@
       '<div class="meta"><a class="nm" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.author.name) + '">' + h(p.author.name) + '</a>' + badges(p.author, ctx) + labelTag(p.author) + (p.author.protected ? feedIcon('lock', 'lock') : '') +
       '<a class="hd" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="@' + h(p.author.handle) + '">@' + h(p.author.handle) + '</a>' + time(p.createdMs, p.url, ctx) + editMark(p) + '</div>' +
       body(p, ctx, bare, reply, context) +
-      (ctx.focal ? focalMeta(p) + replyLimitLine(p) : '') +
+      (ctx.focal ? focalMeta(p, ctx) + replyLimitLine(p) : '') +
       (ctx.focal || ctx.settings.actions === 'always' ? acts(p, ctx) : '<div class="acts" data-lazy></div>') +
       '</div></article>';
   }
@@ -603,12 +603,19 @@
   }
 
   // The opened post, Tweetbot’s details view: full date, client and counts.
-  function focalMeta(p) {
+  function focalMeta(p, ctx) {
     const when = isFinite(p.createdMs) ? new Date(p.createdMs).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric', year: 'numeric' }) : '';
     const c = p.counts;
-    const stat = (n, one, many) => (n ? '<span><b>' + compactCount(n) + '</b> ' + (n === 1 ? one : many) + '</span>' : '');
-    const counts = stat(c.repost, 'Repost', 'Reposts') + stat(c.quote, 'Quote', 'Quotes') + stat(c.like, 'Like', 'Likes') + stat(c.bookmark, 'Bookmark', 'Bookmarks') + stat(c.views, 'View', 'Views');
-    return '<div class="fmeta">' + h(when) + (p.place ? ' · ' + h(p.place) : '') + (p.source ? ' · via ' + h(p.source) : '') + '</div>' + (counts ? '<div class="fcounts">' + counts + '</div>' : '');
+    // Reposts and quotes open the list of them; likes only the author's own
+    // (X shows nobody else who liked a post).
+    const stat = (n, one, many, list) => {
+      if (!n) return '';
+      const words = '<b>' + compactCount(n) + '</b> ' + (n === 1 ? one : many);
+      return list ? '<button type="button" data-cmd="activity" data-v="' + list + '">' + words + '</button>' : '<span>' + words + '</span>';
+    };
+    const own = !!(ctx && ctx.viewer && ctx.viewer.handle && ctx.viewer.handle.toLowerCase() === p.author.handle.toLowerCase());
+    const counts = stat(c.repost, 'Repost', 'Reposts', 'retweets') + stat(c.quote, 'Quote', 'Quotes', 'quotes') + stat(c.like, 'Like', 'Likes', own ? 'likes' : '') + stat(c.bookmark, 'Bookmark', 'Bookmarks') + stat(c.views, 'View', 'Views');
+    return '<div class="fmeta">' + h(when) + (p.place ? ' · ' + h(p.place) : '') + (p.source ? ' · via ' + h(p.source) : '') + (p.edit ? ' · <button type="button" data-cmd="activity" data-v="history">See edits</button>' : '') + '</div>' + (counts ? '<div class="fcounts">' + counts + '</div>' : '');
   }
 
   const NOTE_ICON = { like: 'likeOn', repost: 'repost', follow: 'follow', list: 'list', bell: 'bell', news: 'news', reply: 'reply', milestone: 'activity', other: 'activity' };

@@ -10,7 +10,6 @@
 import Carbon.HIToolbox
 import Cocoa
 import os
-import SafariServices
 import ServiceManagement
 import TelemetryDeck
 import UserNotifications
@@ -151,7 +150,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let login = item(title: "Open at Login", action: #selector(toggleLogin), hint: nil)
         loginItem = login
         menu.addItem(login)
-        menu.addItem(item(title: "Safari Extension Settings…", action: #selector(safariSettings), hint: nil))
         menu.addItem(.separator())
         menu.addItem(item(title: "Quit Sweeter", action: #selector(NSApplication.terminate(_:)), hint: nil))
         menu.delegate = self
@@ -216,9 +214,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             // With the menu bar bird hidden, these are still here.
             let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
             login.target = self
-            let safari = NSMenuItem(title: "Safari Extension Settings…", action: #selector(safariSettings), keyEquivalent: "")
-            safari.target = self
-            for (i, item) in [NSMenuItem.separator(), settings, login, safari, NSMenuItem.separator(), servicesItem].enumerated() {
+            for (i, item) in [NSMenuItem.separator(), settings, login, NSMenuItem.separator(), servicesItem].enumerated() {
                 menu.insertItem(item, at: at + i)
             }
             NSApp.servicesMenu = services
@@ -584,10 +580,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     @objc func reloadXPro() {
         ViewController.shared?.reloadXPro()
-    }
-
-    @objc func safariSettings() {
-        SFSafariApplication.showPreferencesForExtension(withIdentifier: extensionBundleIdentifier) { _ in }
     }
 
     // MARK: - Open at Login

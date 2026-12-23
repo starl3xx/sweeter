@@ -18,7 +18,5 @@
 	<string>$(SWEETER_TELEMETRY_NAMESPACE)</string>
 	<key>SweeterTelemetryTestMode</key>
 	<string>$(SWEETER_TELEMETRY_TEST_MODE)</string>
-	<key>SFSafariWebExtensionConverterVersion</key>
-	<string>27.0</string>
 </dict>
 </plist>

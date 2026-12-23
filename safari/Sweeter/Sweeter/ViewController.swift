@@ -16,7 +16,6 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
-let extensionBundleIdentifier = "fun.starl3xx.Sweeter.Extension"
 let xProURL = URL(string: "https://pro.x.com/")!
 
 extension Notification.Name {
@@ -301,7 +300,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     private static func loadExtensionScripts() -> (version: String, entries: [(mainWorld: Bool, source: String)])? {
         if let cached = cachedScripts { return cached }
-        guard let resources = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Sweeter Extension.appex/Contents/Resources"),
+        guard let resources = Bundle.main.resourceURL,
               let data = try? Data(contentsOf: resources.appendingPathComponent("manifest.json")),
               let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let scripts = manifest["content_scripts"] as? [[String: Any]]
@@ -509,7 +508,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 replyHandler(cached, nil)
                 return
             }
-            guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Sweeter Extension.appex/Contents/Resources/src/ui/" + name) else {
+            guard let url = Bundle.main.resourceURL?.appendingPathComponent("src/ui/" + name) else {
                 replyHandler(nil, "missing asset")
                 return
             }
@@ -1442,7 +1441,7 @@ struct LaunchCoverView: View {
 
     init(look: LaunchLook) {
         self.look = look
-        if let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Sweeter Extension.appex/Contents/Resources/src/ui/loader.webp"),
+        if let url = Bundle.main.resourceURL?.appendingPathComponent("src/ui/loader.webp"),
            let src = CGImageSourceCreateWithURL(url as CFURL, nil),
            let img = CGImageSourceCreateImageAtIndex(src, 0, nil), img.width == img.height * 8 {
             self.strip = img

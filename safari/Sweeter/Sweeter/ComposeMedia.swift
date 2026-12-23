@@ -27,6 +27,10 @@ final class ComposeMedia {
     /// Made from another photo by Fit or Split (ComposePicture): the
     /// original, which Undo brings back, and which piece this is.
     private(set) var from: ComposeMedia?
+    /// The part of `from` a crop kept (ComposeCropView); nil: not cropped.
+    private(set) var crop: CGRect?
+    /// A video's captions, as an .srt file: its name and its text.
+    var captions: (name: String, data: Data)?
     private(set) var piece: (number: Int, of: Int)?
     /// The color along its top and bottom edges if that is one flat color (a
     /// screenshot's); nil if not, or not known. Computed off-main-thread when
@@ -60,8 +64,16 @@ final class ComposeMedia {
         size = png.count
     }
 
+    /// A trimmed video, which Undo makes the whole one again.
+    convenience init?(trimmed url: URL, from: ComposeMedia) {
+        self.init(url: url)
+        self.from = from
+        captions = from.captions
+    }
+
     /// A photo made from `from`.
-    init(made: ComposePicture.Made, from: ComposeMedia, tag: String, piece: (number: Int, of: Int)? = nil) {
+    init(made: ComposePicture.Made, from: ComposeMedia, tag: String, piece: (number: Int, of: Int)? = nil, crop: CGRect? = nil) {
+        self.crop = crop
         url = nil
         data = made.data
         type = made.png ? "image/png" : "image/jpeg"
@@ -72,6 +84,9 @@ final class ComposeMedia {
     }
 
     var isPhoto: Bool { type.hasPrefix("image/") }
+    var isVideo: Bool { type.hasPrefix("video/") }
+    /// The file of a video, for its trim sheet.
+    var file: URL? { isVideo ? url : nil }
     /// A photo Fit and Split can work with (a GIF would stop moving).
     var isStill: Bool { isPhoto && type != "image/gif" }
     var badge: String? { type == "image/gif" ? "GIF" : type.hasPrefix("video/") ? "VIDEO" : nil }
@@ -154,6 +169,10 @@ final class ComposeMediaTile: NSView {
     /// Fit (true), Split (false), and Undo of either.
     var onChange: ((Bool) -> Void)?
     var onUndo: (() -> Void)?
+    /// Crop a photo, trim a video, and a video's captions.
+    var onCrop: (() -> Void)?
+    var onTrim: (() -> Void)?
+    var onCaptions: ((NSView) -> Void)?
     /// Its width over its height, once the picture has loaded.
     private(set) var aspect: CGFloat?
     var onAspect: (() -> Void)?
@@ -170,6 +189,11 @@ final class ComposeMediaTile: NSView {
     private let split = ComposePill("Split", tone: .chip)
     private let undo = ComposePill("Undo", tone: .chip)
     private let tools = NSStackView()
+    private let cropButton = ComposePill("", tone: .dark, symbol: "crop")
+    private let trimButton = ComposePill("Trim", tone: .dark)
+    private let captionsButton = ComposePill("CC", tone: .dark)
+    /// At the left: the description, the crop, or a video's own.
+    private let own = NSStackView()
 
     convenience init(media: ComposeMedia) {
         self.init(media: media, badge: media.badge, alt: media.isPhoto)
@@ -206,6 +230,19 @@ final class ComposeMediaTile: NSView {
         altButton.target = self
         altButton.action = #selector(altPressed)
         altButton.isHidden = !alt
+        for (pill, action, tip) in [(cropButton, #selector(cropPressed), "Crop"), (trimButton, #selector(trimPressed), "Trim the video"), (captionsButton, #selector(captionsPressed), "Add captions")] {
+            pill.pillHeight = 20
+            pill.pillFont = .systemFont(ofSize: 10, weight: .bold)
+            pill.target = self
+            pill.action = action
+            pill.toolTip = tip
+            pill.setAccessibilityLabel(tip)
+        }
+        cropButton.isHidden = !(media?.isStill == true && media?.piece == nil)
+        trimButton.isHidden = media?.file == nil
+        captionsButton.isHidden = media?.isVideo != true
+        own.spacing = 4
+        own.setViews([altButton, cropButton, trimButton, captionsButton], in: .leading)
 
         for label in [badge, crop] {
             label.font = .boldSystemFont(ofSize: label === crop ? 10 : 9)
@@ -232,15 +269,15 @@ final class ComposeMediaTile: NSView {
         tools.spacing = 4
         tools.setViews([crop, fit, split, undo], in: .trailing)
 
-        for v in [remove, altButton, badge, tools] as [NSView] {
+        for v in [remove, own, badge, tools] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         NSLayoutConstraint.activate([
             remove.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             remove.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            altButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
-            altButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
+            own.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+            own.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
             tools.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
             tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
             badge.topAnchor.constraint(equalTo: topAnchor, constant: 7),
@@ -279,7 +316,7 @@ final class ComposeMediaTile: NSView {
         let still = media?.isStill == true
         fit.isHidden = !(fits && still && media?.piece == nil)
         // Not a screenshot: its lines of text would be cut.
-        split.isHidden = !(pieces > 1 && still && media?.from == nil && aspect != nil && media?.edge == nil)
+        split.isHidden = !(pieces > 1 && still && (media?.from == nil || media?.crop != nil) && aspect != nil && media?.edge == nil)
         split.toolTip = "Cut it into \(pieces) photos to swipe through"
         undo.isHidden = media?.from == nil
     }
@@ -295,7 +332,7 @@ final class ComposeMediaTile: NSView {
     // A press on a label is a press on the picture.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        return hit === crop || hit === badge || hit === tools ? self : hit
+        return hit === crop || hit === badge || hit === tools || hit === own ? self : hit
     }
     override var focusRingMaskBounds: NSRect { bounds }
     // Inside the picture: the row's edge would cut a ring around it.
@@ -320,6 +357,11 @@ final class ComposeMediaTile: NSView {
         altButton.trailingSymbol = set ? "checkmark" : nil
         altButton.toolTip = set ? alt : "Add a description"
         altButton.setAccessibilityLabel(set ? "Edit the description" : "Add a description")
+        captionsButton.trailingSymbol = media?.captions != nil ? "checkmark" : nil
+        captionsButton.toolTip = media?.captions?.name ?? "Add captions"
+        captionsButton.setAccessibilityLabel(media?.captions != nil ? "Captions added" : "Add captions")
+        cropButton.toolTip = media?.crop != nil ? "Crop again" : "Crop"
+        if media?.isVideo == true { undo.isHidden = media?.from == nil }
     }
 
     override func layout() {
@@ -340,6 +382,9 @@ final class ComposeMediaTile: NSView {
 
     @objc private func removePressed() { onRemove?() }
     @objc private func altPressed() { onAlt?(altButton) }
+    @objc private func cropPressed() { onCrop?() }
+    @objc private func trimPressed() { onTrim?() }
+    @objc private func captionsPressed() { onCaptions?(captionsButton) }
 }
 
 /// How X lays several photos out, as the page says it (lib/carousel.js, the
@@ -389,6 +434,15 @@ nonisolated enum ComposePicture {
         guard shape > 0, let img = open(data) else { return nil }
         let w = Double(img.width), h = Double(img.height)
         return draw(img, x: 0, w: w, tall: max(h, (w / shape).rounded(.up)), pad: edge(img) ?? CGColor(gray: dark ? 0 : 1, alpha: 1), png: png)
+    }
+
+    /// The part of it a crop keeps, in parts from its top left corner.
+    static func cropped(_ data: Data, png: Bool, webp: Bool, part: CGRect) -> Made? {
+        guard let img = open(data) else { return nil }
+        let w = Double(img.width), h = Double(img.height)
+        let r = CGRect(x: (part.minX * w).rounded(), y: (part.minY * h).rounded(), width: max(1, (part.width * w).rounded()), height: max(1, (part.height * h).rounded()))
+        guard let cut = img.cropping(to: r) else { return nil }
+        return draw(cut, x: 0, w: Double(cut.width), tall: Double(cut.height), pad: nil, png: png || (webp && seeThrough(cut)))
     }
 
     static func pieces(_ data: Data, png: Bool, webp: Bool, parts: [Part]) -> [Made]? {

@@ -8430,7 +8430,7 @@
     const drafts = new Map(
       Object.entries(opts.drafts || {})
         .filter(([, d]) => d && typeof d.text === 'string' && Date.now() - (d.at || 0) < DRAFT_DAYS * 864e5)
-        .map(([k, d]) => [k, { text: d.text, styles: d.styles || null, reply: d.reply || 'Everyone', gif: d.gif || null, poll: draftPoll(d.poll), more: draftMore(d.more), when: d.when || null, files: [], at: d.at, saved: true, xid: d.xid || null, xtext: typeof d.xtext === 'string' ? d.xtext : null, xsig: typeof d.xsig === 'string' ? d.xsig : null, xmedia: d.xmedia | 0 }]),
+        .map(([k, d]) => [k, { text: d.text, styles: d.styles || null, reply: d.reply || 'Everyone', gif: d.gif || null, poll: draftPoll(d.poll), marks: Sweeter.text.marksOf(d.marks), leaveOut: draftLeft(d.leaveOut), community: draftCommunity(d.community), more: draftMore(d.more), when: d.when || null, files: [], at: d.at, saved: true, xid: d.xid || null, xtext: typeof d.xtext === 'string' ? d.xtext : null, xsig: typeof d.xsig === 'string' ? d.xsig : null, xmedia: d.xmedia | 0 }]),
     );
     // Drafts on X: X Pro tasks one at a time (posting waits for them too),
     // and the ones being deleted, out of the list already.
@@ -8450,13 +8450,20 @@
       const L = Sweeter.text.pollLength(p);
       return { choices, days: L.days, hours: L.hours, minutes: L.minutes };
     }
+    // Who a reply leaves out (handles), and the Community a post goes to.
+    function draftLeft(list) {
+      return Array.from(new Set((Array.isArray(list) ? list : []).filter((h) => /^\w{1,15}$/.test(h)).map((h) => h.toLowerCase()))).slice(0, 50);
+    }
+    function draftCommunity(name) {
+      return typeof name === 'string' ? name.trim().slice(0, 100) : '';
+    }
     // A thread's later posts in a saved draft (its first is the draft
     // itself): up to 24 more, each with text, styles, a GIF, and a poll.
     function draftMore(list) {
       return (Array.isArray(list) ? list : [])
         .filter((p) => p && typeof p.text === 'string')
         .slice(0, THREAD_MAX - 1)
-        .map((p) => ({ text: p.text, styles: p.styles || null, gif: p.gif || null, poll: draftPoll(p.poll), files: [] }));
+        .map((p) => ({ text: p.text, styles: p.styles || null, gif: p.gif || null, poll: draftPoll(p.poll), marks: Sweeter.text.marksOf(p.marks), files: [] }));
     }
     // Written at once: typing reaches here at most every 600 ms (draftSoon),
     // and a close, a post or a hand-off must be on disk before a quit. Only
@@ -8464,8 +8471,8 @@
     function storeDrafts() {
       const out = {};
       const kept = Array.from(drafts.entries()).filter(([, d]) => [d].concat(d.more || []).some((p) => (p.text || '').trim() || p.gif || p.poll));
-      const slim = (p) => ({ text: p.text, styles: p.styles || null, gif: p.gif || null, poll: p.poll || null });
-      for (const [k, d] of kept.sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, DRAFT_MAX)) out[k] = Object.assign(slim(d), { reply: d.reply || 'Everyone', more: (d.more || []).map(slim), when: d.when || null, at: d.at || Date.now() }, d.xid ? { xid: d.xid, xtext: d.xtext || '', xsig: d.xsig || '', xmedia: d.xmedia | 0 } : null);
+      const slim = (p) => Object.assign({ text: p.text, styles: p.styles || null, gif: p.gif || null, poll: p.poll || null }, p.marks ? { marks: p.marks } : null);
+      for (const [k, d] of kept.sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, DRAFT_MAX)) out[k] = Object.assign(slim(d), d.leaveOut && d.leaveOut.length ? { leaveOut: d.leaveOut } : null, d.community ? { community: d.community } : null, { reply: d.reply || 'Everyone', more: (d.more || []).map(slim), when: d.when || null, at: d.at || Date.now() }, d.xid ? { xid: d.xid, xtext: d.xtext || '', xsig: d.xsig || '', xmedia: d.xmedia | 0 } : null);
       save({ drafts: out });
       renderDrafts();
     }
@@ -8479,9 +8486,9 @@
       if (!unchanged && t.some((p) => postFilled(p) || (p.held && p.held.length))) {
         const old = drafts.get(key);
         // Media only the Mac window can show (held) go back with their post.
-        const one = (p) => ({ text: p.text, files: (p.files || []).concat(p.held || []), gif: p.gif, styles: p.styles, poll: p.poll ? draftPoll(p.poll) : null });
-        const d = Object.assign(one(t[0]), { reply: cmpReply.value, more: t.slice(1).map(one), when: c.when || null }, c.xid ? { xid: c.xid, xtext: c.xtext, xsig: old && old.xid === c.xid ? old.xsig : null, xmedia: old && old.xid === c.xid ? old.xmedia | 0 : 0 } : null);
-        const sig = (x) => JSON.stringify([x].concat(x.more || []).map((p) => [p.text, p.gif || null, p.styles || null, p.poll || null]).concat([x.reply, x.when || null]));
+        const one = (p) => ({ text: p.text, files: (p.files || []).concat(p.held || []), gif: p.gif, styles: p.styles, poll: p.poll ? draftPoll(p.poll) : null, marks: p.marks || null });
+        const d = Object.assign(one(t[0]), { reply: cmpReply.value, leaveOut: c.leaveOut || [], community: c.community || '', more: t.slice(1).map(one), when: c.when || null }, c.xid ? { xid: c.xid, xtext: c.xtext, xsig: old && old.xid === c.xid ? old.xsig : null, xmedia: old && old.xid === c.xid ? old.xmedia | 0 : 0 } : null);
+        const sig = (x) => JSON.stringify([x].concat(x.more || []).map((p) => [p.text, p.gif || null, p.styles || null, p.poll || null, p.marks || null]).concat([x.reply, x.when || null, x.leaveOut || [], x.community || '']));
         const same = old && sig(old) === sig(d);
         const files = (x) => [x.files].concat((x.more || []).map((p) => p.files));
         if (same && files(old).length === files(d).length && files(old).every((f, i) => f === files(d)[i])) return;
@@ -8916,7 +8923,7 @@
     // held: the Mac window's media this post keeps while the web window shows it.
     function livePost() {
       const was = compose.thread && compose.thread[compose.at];
-      return { text: cmpText.value, styles: syncedStyles(), files: compose.files, gif: compose.gif, poll: compose.poll, held: (was && was.held) || null };
+      return { text: cmpText.value, styles: syncedStyles(), files: compose.files, gif: compose.gif, poll: compose.poll, held: (was && was.held) || null, marks: (was && was.marks) || null };
     }
     function stashPost() {
       if (compose && compose.thread) compose.thread[compose.at] = livePost();
@@ -9012,7 +9019,7 @@
       stashPost();
       const p = c.thread[c.at];
       const styled = (p.styles && ((p.styles.bold || []).length || (p.styles.italic || []).length)) > 0;
-      const posts = parts.map((text, i) => Object.assign(emptyPost(), { text }, i === 0 ? { files: p.files, gif: p.gif, poll: p.poll, held: p.held || null } : {}));
+      const posts = parts.map((text, i) => Object.assign(emptyPost(), { text }, i === 0 ? { files: p.files, gif: p.gif, poll: p.poll, held: p.held || null, marks: p.marks || null } : {}));
       c.thread.splice(c.at, 1, ...posts);
       loadPost(c.at);
       draftSoon();
@@ -9139,7 +9146,7 @@
       const st = compose && compose.styles ? compose.styles : { bold: [], italic: [] };
       cmpText.syncStyles(st);
       const links = Sweeter.text.draftLinks(cmpText.value);
-      cmpText.underline(links, Sweeter.people.mentionRanges(cmpText.value, links));
+      cmpText.underline(links, Sweeter.people.mentionRanges(cmpText.value, links).concat(Sweeter.people.tagRanges(cmpText.value, links)));
     }
 
     // Where the person put the window (settings.composePos: px from its
@@ -9984,7 +9991,9 @@
       // A thread's later posts, as the draft kept them; this window starts on its first.
       compose.at = 0;
       compose.thread = [null].concat((draft.more || []).map((p) => Object.assign({}, p, { files: (p.files || []).slice() })));
-      compose.thread[0] = livePost();
+      compose.thread[0] = Object.assign(livePost(), { marks: kind === 'edit' ? null : draft.marks || null });
+      compose.leaveOut = kind === 'reply' ? (draft.leaveOut || []).slice() : [];
+      compose.community = kind === 'new' ? draft.community || '' : '';
       cmpReply.value = draft.reply;
       syncWho();
       cmpReply.closest('.cmp-who').hidden = kind === 'reply' || kind === 'edit';
@@ -10211,8 +10220,17 @@
       badtime: 'X Pro’s schedule didn’t take that date and time. Nothing was scheduled.',
       noedit: 'X Pro doesn’t offer Edit for this post now. Nothing changed; your text is still here.',
       expired: 'The time to edit this post is over. Nothing changed.',
+      nolabel: 'X Pro didn’t take the “Made with AI” or “Paid partnership” label. X may not offer it to this account. Nothing was posted; your text is still here.',
+      nowarn: 'X Pro didn’t take the content warning. Nothing was posted; your text is still here.',
+      notag: 'X Pro didn’t tag everyone you chose. Nothing was posted; your text is still here.',
+      norecipients: 'X Pro’s list of who this reply goes to didn’t open or didn’t take your choices. Nothing was posted; your text is still here.',
+      nocommunity: 'X Pro doesn’t show that Community in its composer. Nothing was posted; your text is still here.',
+      nocaptions: 'X Pro didn’t take the captions file. Nothing was posted; your text is still here.',
       lastedit: 'X Pro says this is your last edit: after it, the post can’t be updated again. Press Update again to send it.',
     };
+
+    // What a post carries, as far as X takes it with this media and time.
+    const postMarks = (p, when) => Sweeter.text.marksFor(p.marks, { media: !!(p.files && p.files.length), photo: (p.files || []).some((f) => /^image\//.test(f.type)), when: !!when });
 
     async function submitCompose() {
       if (!compose || posting) return;
@@ -10273,11 +10291,12 @@
       await gifWork;
       await xWork;
       const first = posts[0];
+      const marks = (p) => postMarks(p, c.when);
       c.threadNote = many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : '';
       postingNote(c, many ? c.threadNote : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
       let r = await xpro.openComposer(c.kind, c.id, target(c.key).m, c.id ? hintFor(c.id, c.key) : null);
       if (native && r.ms > 2000) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open');
-      if (r.ok) r = await xpro.fillAndPost(first.text, { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p) })) });
+      if (r.ok) r = await xpro.fillAndPost(first.text, { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, marks: marks(first), leaveOut: c.leaveOut, community: c.community, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p), marks: marks(p) })) });
       if (r.reason === 'alttext') return askAltText(c);
       composeResult(c, r);
     }
@@ -10330,7 +10349,7 @@
       } else xpro.composeEnd();
       if (native) native.log('compose failed: ' + c.kind + ' ' + (r.reason || 'unknown') + (r.step ? ' (' + r.step + ')' : ''));
       // X's own words, when it gave a reason (xerror), or X Pro's message.
-      const failMsg = (COMPOSE_FAIL[r.reason] || 'X Pro didn’t post it. Your text is still here.') + (r.detail ? ' X says: “' + r.detail + '”' : '');
+      const failMsg = (r.reason === 'notag' && r.who ? 'X doesn’t let you tag ' + r.who + ' in photos, or can’t find them. Nothing was posted; your text is still here.' : COMPOSE_FAIL[r.reason] || 'X Pro didn’t post it. Your text is still here.') + (r.detail ? ' X says: “' + r.detail + '”' : '');
       // Shown in the compose window, not a toast: Report a Problem needs it
       // too, with the step that failed.
       lastProblem = { msg: failMsg + ' [' + c.kind + ': ' + (r.reason || 'unknown') + ']', at: Date.now() };
@@ -10564,8 +10583,13 @@
           files: (p.files || []).filter((f) => f.__mac).map((f) => ({ id: f.__mac, alt: f.__alt || '' })),
           gif: p.gif || null,
           poll: p.poll || null,
+          marks: p.marks || null,
         })),
         at: c.at,
+        // Who a reply goes to besides its author, and who of them is left out.
+        others: c.kind === 'reply' && p ? repliedTo(p) : [],
+        leaveOut: c.leaveOut || [],
+        community: c.community || '',
         reply: cmpReply.value,
         replyOptions: REPLY_OPTIONS,
         replyHidden: c.kind === 'reply' || c.kind === 'edit',
@@ -10573,6 +10597,14 @@
         tools: c.kind === 'edit' ? ['emoji', 'bold', 'italic'] : ['photo', 'gif', 'emoji', 'bold', 'italic', 'poll', 'schedule', 'thread', 'xpro'],
         state: ((macCardSent = undefined), macState()),
       };
+    }
+    // The people a reply to this post goes to besides its author: those it
+    // mentions, as X counts them, but never the reader.
+    function repliedTo(p) {
+      const me = String((viewer && viewer.handle) || '').toLowerCase();
+      const author = p.author.handle.toLowerCase();
+      const had = new Set([me, author]);
+      return (p.tagged || []).filter((u) => !had.has(u.handle.toLowerCase()) && had.add(u.handle.toLowerCase())).slice(0, 50).map((u) => ({ handle: u.handle, name: u.name || u.handle }));
     }
     // What the sheet shows now. Progress ends in “…”; any other note but
     // the restored draft's is a problem.
@@ -10633,6 +10665,8 @@
         cmpReply.value = d.reply;
         syncWho();
       }
+      if (c.kind === 'reply' && Array.isArray(d.leaveOut)) c.leaveOut = draftLeft(d.leaveOut);
+      if (c.kind === 'new' && typeof d.community === 'string') c.community = draftCommunity(d.community);
       // A send time, inside X Pro's rules (an edit has none).
       if ('when' in d) {
         const w = d.when && Sweeter.text.whenDate(d.when) ? Sweeter.text.whenOf(Sweeter.text.whenDate(d.when)) : null;
@@ -10645,7 +10679,7 @@
       updateCount();
       // A note of the window's own (“Write this post first.”) stays in the
       // status line until the posts change.
-      const sig = JSON.stringify([c.at, c.thread.map((q) => [q.text, q.files.length, !!q.gif, !!q.poll]), c.when || null, cmpReply.value]);
+      const sig = JSON.stringify([c.at, c.thread.map((q) => [q.text, q.files.length, !!q.gif, !!q.poll, q.marks]), c.when || null, cmpReply.value, c.leaveOut, c.community]);
       if (typeof d.note === 'string' && d.note) {
         cmpStatus.textContent = macNote = d.note.slice(0, 300);
         macNoteSig = sig;
@@ -10671,6 +10705,8 @@
               const f = macFiles.get(m.id) || was.get(m.id) || { name: String(m.name || ''), type: String(m.type || ''), size: m.size | 0 };
               f.__mac = m.id;
               f.__alt = String(m.alt || '').slice(0, 1000);
+              // Its captions come as a file of their own at Post (macFile).
+              f.__srt = m.srt ? macFiles.get(m.id + '.srt') || 'waiting' : null;
               return f;
             })
         : (prev && prev.files) || [];
@@ -10681,6 +10717,7 @@
         files,
         gif: 'gif' in p ? macGifOf(p.gif) : (prev && prev.gif) || null,
         poll: 'poll' in p ? (p.poll && pollOk ? draftPoll(p.poll) : null) : (prev && prev.poll) || null,
+        marks: kind === 'edit' ? null : 'marks' in p ? Sweeter.text.marksOf(p.marks) : (prev && prev.marks) || null,
       };
     }
     // The last edit of a draft the window has just left (another post
@@ -10706,9 +10743,11 @@
         old = { text: '', styles: null, reply: 'Everyone', gif: null, poll: null, more: [], files: [] };
         drafts.set(d.key, old);
       }
-      const one = (p) => ({ text: p.text, styles: p.styles, files: p.files, gif: p.gif, poll: p.poll });
+      const one = (p) => ({ text: p.text, styles: p.styles, files: p.files, gif: p.gif, poll: p.poll, marks: p.marks });
       Object.assign(old, one(posts[0]), { more: posts.slice(1).map(one), at: Date.now() });
       if (REPLY_OPTIONS.includes(d.reply)) old.reply = d.reply;
+      if (kind === 'reply' && Array.isArray(d.leaveOut)) old.leaveOut = draftLeft(d.leaveOut);
+      if (kind === 'new' && typeof d.community === 'string') old.community = draftCommunity(d.community);
       if ('when' in d && kind !== 'edit') old.when = d.when && Sweeter.text.whenDate(d.when) ? Sweeter.text.whenOf(Sweeter.text.whenDate(d.when)) : null;
       storeDrafts();
     }
@@ -10780,6 +10819,8 @@
       // How X will lay the open post's photos out: their shapes in.
       if (op === 'row') return JSON.stringify(Sweeter.photoRow((Array.isArray(arg) ? arg : []).slice(0, 4).map((a) => Number(a) || null), 4));
       if (op === 'people') return macPeople(arg);
+      if (op === 'tagged') return macTagged(String((arg && arg.q) || ''));
+      if (op === 'communities') return macCommunities();
       if (op === 'gifs') return macGifSearch(String((arg && arg.q) || '').trim());
       if (op === 'gifsClose') {
         macGifsClose();
@@ -10803,7 +10844,7 @@
         }
         case 'post':
           // The window sends every file's bytes first.
-          if (!compose.thread.every((p) => p.files.every((f) => f instanceof File))) {
+          if (!compose.thread.every((p) => p.files.every((f) => f instanceof File && f.__srt !== 'waiting'))) {
             cmpStatus.textContent = 'Sweeter didn’t get the media from its window. Nothing was posted.';
             return reply();
           }
@@ -10859,7 +10900,7 @@
 
     // “Open in X Pro”: Sweeter steps aside and shows X Pro’s own composer with
     // the text already in it, then comes back when that composer closes.
-    async function handoff(kind, id, key, text, files, tool, gif, styles, poll, more, reply, when) {
+    async function handoff(kind, id, key, text, files, tool, gif, styles, poll, more, reply, when, extra) {
       closePop();
       passthrough = true;
       closePalette();
@@ -10872,17 +10913,18 @@
         toast(COMPOSE_FAIL[r.reason] || 'X Pro’s composer didn’t open.', 'warn');
         return;
       }
-      const pf = await xpro.prefill(text, files, tool, gif, styles, poll, more, when);
+      const pf = await xpro.prefill(text, files, tool, gif, styles, poll, more, when, extra);
       const say = (msg) => {
         // Sweeter may already be back (⌥X): then now, not after a later hand-off.
         if (passthrough) afterPassthrough = afterPassthrough ? afterPassthrough + ' ' + msg : msg;
         else toast(msg, 'warn');
       };
       if (pf && pf.styled === false) say('X Pro’s composer didn’t take the bold or italic, so that text went to X Pro without it.');
+      if (pf && pf.missed && pf.missed.length) say('X Pro’s composer didn’t take ' + pf.missed.map((x) => ({ nolabel: 'the AI or paid label', nowarn: 'the content warning', notag: 'the tagged people', norecipients: 'who the reply goes to', nocommunity: 'the Community', nocaptions: 'the captions' })[x]).filter(Boolean).join(' or ') + '. Set it there before you post.');
       // Posts of a thread X Pro's composer didn't take stay here, as the draft.
       if (pf && pf.of > pf.posts && more && more.length) {
         const rest = more.slice(pf.posts - 1);
-        const one = (p) => ({ text: p.text, styles: p.styles || null, gif: p.gif || null, poll: p.poll ? draftPoll(p.poll) : null, files: p.files || [] });
+        const one = (p) => ({ text: p.text, styles: p.styles || null, gif: p.gif || null, poll: p.poll ? draftPoll(p.poll) : null, marks: p.marks || null, files: p.files || [] });
         drafts.set(draftKey({ kind, id, draftId: newDraftId() }), Object.assign(one(rest[0]), { reply: reply || 'Everyone', more: rest.slice(1).map(one), when: when || null, at: Date.now() }));
         storeDrafts();
         say('X Pro’s composer took ' + pf.posts + ' of ' + pf.of + ' posts. The rest are your draft in Sweeter.');
@@ -11309,8 +11351,42 @@
         return null;
       }
       const f = arg && typeof arg.text === 'string' ? atFind(arg.text, Number(arg.caret) || 0) : null;
+      if (!f) return arg && typeof arg.text === 'string' ? macTags(arg.text, Number(arg.caret) || 0) : '';
+      return JSON.stringify({ start: f.start, end: f.end, sel: f.sel, people: macRows(f.list) });
+    }
+    // The #hashtags and $cashtags in the posts Sweeter has, for the same
+    // panel; none is chosen until an arrow, so Return stays a new line.
+    let tagsKnown = null;
+    function macTags(text, caret) {
+      const f = Sweeter.people.tagAt(text, caret);
       if (!f) return '';
-      return JSON.stringify({ start: f.start, end: f.end, sel: f.sel, people: f.list.map((u) => ({ handle: u.handle, name: u.name || u.handle, note: atNote(u), badge: (settings.badges && u.badge) || '', square: !!u.square, picture: macPic(u.avatar), waits: macPicWaits(u.avatar) })) });
+      if (!tagsKnown || Date.now() - tagsKnown.at > AT_FRESH) {
+        const texts = [];
+        eachPost((p) => p.unavailable || texts.push(p.plain));
+        tagsKnown = { all: Sweeter.people.countTags(texts), at: Date.now() };
+      }
+      return JSON.stringify({ start: f.start, end: f.end, sel: -1, people: Sweeter.people.suggestTags(tagsKnown.all, f.q).map((t) => ({ handle: '', tag: t.tag, name: t.tag, note: t.n === 1 ? '1 post here' : t.n + ' posts here', badge: '', square: false, picture: '', waits: false })) });
+    }
+    // The people for “Tag People…”: the same search, by name or handle.
+    function macTagged(q) {
+      if (!atKnown || Date.now() - atKnown.at > AT_FRESH) atKnown = knownPeople();
+      return JSON.stringify(macRows(Sweeter.people.suggest(atKnown.all, q.replace(/^@/, '').trim(), { here: atHere(), recent: (settings.atRecent || []).map((u) => u.handle), me: null, seen: atKnown.seen })));
+    }
+    // The person's Communities, as X Pro's composer lists them, once a
+    // session (again when there were none). Not while X Pro is posting.
+    let communities = null;
+    async function macCommunities() {
+      if (communities && communities.length) return JSON.stringify({ names: communities });
+      if (posting) return JSON.stringify({ names: [], failed: true });
+      let r = null;
+      await gifStep(async () => {
+        r = posting ? null : await xpro.readCommunities();
+      });
+      if (r && r.ok) communities = r.names;
+      return JSON.stringify({ names: (r && r.names) || [], failed: !r || !r.ok });
+    }
+    function macRows(list) {
+      return list.map((u) => ({ handle: u.handle, name: u.name || u.handle, note: atNote(u), badge: (settings.badges && u.badge) || '', square: !!u.square, picture: macPic(u.avatar), waits: macPicWaits(u.avatar) }));
     }
 
     // ---------- the emoji picker ----------
@@ -12267,7 +12343,8 @@
           const files = p0.files.slice();
           const gif = p0.gif;
           const poll = usable(p0);
-          const more = posts.slice(1).map((p) => ({ text: p.text, files: p.files.slice(), gif: p.gif, poll: usable(p), styles: styled(p) }));
+          const more = posts.slice(1).map((p) => ({ text: p.text, files: p.files.slice(), gif: p.gif, poll: usable(p), styles: styled(p), marks: postMarks(p, c && c.when) }));
+          const extra = c ? { marks: postMarks(p0, c.when), leaveOut: c.leaveOut, community: c.community } : null;
           closeGifs(false);
           if (c) {
             drafts.delete(draftKey(c));
@@ -12279,7 +12356,7 @@
           releaseComposeWindow();
           const reply = cmpReply.value;
           const when = c ? c.when : null;
-          const go = () => c && handoff(c.kind, c.id, c.key, text, files, tool, gif, styles, poll, more, reply, when);
+          const go = () => c && handoff(c.kind, c.id, c.key, text, files, tool, gif, styles, poll, more, reply, when, extra);
           // An open image description reminder goes back to X Pro's
           // composer first, so the hand-off starts from a clean one.
           if (altAsk) answerAltText('back').then(go);

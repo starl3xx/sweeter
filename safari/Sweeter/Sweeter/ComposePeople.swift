@@ -16,6 +16,8 @@ struct ComposePeople: Decodable, Equatable {
         let picture: String
         /// The page is still loading the picture.
         let waits: Bool
+        /// A #hashtag or $cashtag instead of a person.
+        let tag: String?
     }
 
     /// Where the handle is in the text, in UTF-16 units.
@@ -37,6 +39,7 @@ final class ComposePersonRow: NSView {
         }
     }
     static let height: CGFloat = 42
+    static func height(_ p: ComposePeople.Person) -> CGFloat { p.tag == nil ? height : 30 }
 
     private let avatarView: ComposeMiniAvatar
     private var shownPicture: String
@@ -49,6 +52,7 @@ final class ComposePersonRow: NSView {
         translatesAutoresizingMaskIntoConstraints = false
         avatar.square = p.square
         avatar.show(dataURL: p.picture, handle: p.handle)
+        avatar.isHidden = p.tag != nil
         let name = Self.label(p.name, 13, .semibold, SweeterColor.text)
         let badge = NSImageView()
         let tint: NSColor? = ["blue": .systemBlue, "gold": .systemYellow, "gray": .systemGray][p.badge]
@@ -56,7 +60,9 @@ final class ComposePersonRow: NSView {
         badge.isHidden = tint == nil
         let top = NSStackView(views: [name, badge])
         top.spacing = 3
-        let text = NSStackView(views: [top, Self.label("@" + p.handle, 12, .regular, SweeterColor.secondary)])
+        let handle = Self.label("@" + p.handle, 12, .regular, SweeterColor.secondary)
+        handle.isHidden = p.tag != nil
+        let text = NSStackView(views: [top, handle])
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 1
@@ -72,14 +78,14 @@ final class ComposePersonRow: NSView {
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Self.height),
+            heightAnchor.constraint(equalToConstant: Self.height(p)),
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
             row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel([p.name, "@" + p.handle, p.note].filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityLabel([p.name, p.tag == nil ? "@" + p.handle : "", p.note].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -164,7 +170,7 @@ final class ComposePeoplePanel: NSPanel {
     /// it where the screen ends.
     func show(_ list: ComposePeople, at anchor: NSRect, over parent: NSWindow) {
         // The same person stays chosen while only pictures arrive.
-        let same = shown.map { $0.start == list.start && $0.people.map(\.handle) == list.people.map(\.handle) } ?? false
+        let same = shown.map { $0.start == list.start && $0.people.map { $0.tag ?? $0.handle } == list.people.map { $0.tag ?? $0.handle } } ?? false
         let keep = same ? sel : list.sel
         if shown != list {
             shown = list
@@ -186,7 +192,7 @@ final class ComposePeoplePanel: NSPanel {
         choose(keep)
         appearance = parent.appearance
         back.needsDisplay = true
-        let size = NSSize(width: Self.wide, height: CGFloat(rows.count) * ComposePersonRow.height + Self.edge * 2)
+        let size = NSSize(width: Self.wide, height: list.people.reduce(0) { $0 + ComposePersonRow.height($1) } + Self.edge * 2)
         let screen = (parent.screen ?? NSScreen.main)?.visibleFrame ?? parent.frame
         var y = anchor.minY - 4 - size.height
         if y < screen.minY { y = anchor.maxY + 4 }
@@ -213,7 +219,7 @@ final class ComposePeoplePanel: NSPanel {
         guard !rows.isEmpty else { return }
         choose(sel < 0 ? (by > 0 ? 0 : rows.count - 1) : (sel + by + rows.count) % rows.count)
         if let r = shown?.people[sel] {
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: "\(r.name), @\(r.handle)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: r.tag ?? "\(r.name), @\(r.handle)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
     }
 

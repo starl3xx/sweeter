@@ -24,6 +24,7 @@
 		4A5B8F6A306AC8D80046AF31 /* LinkCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F69306AC8D80046AF31 /* LinkCard.swift */; };
 		4A5B8F7B306AC8D80046AF31 /* ComposeWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F7A306AC8D80046AF31 /* ComposeWindow.swift */; };
 		4A5B8F7D306AC8D80046AF31 /* ComposeMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F7C306AC8D80046AF31 /* ComposeMedia.swift */; };
+		4A5BC3E1306AC8D80046AF31 /* ComposeMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5BC3E0306AC8D80046AF31 /* ComposeMarks.swift */; };
 		4A5B8F7F306AC8D80046AF31 /* ComposeGifs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F7E306AC8D80046AF31 /* ComposeGifs.swift */; };
 		4A5B90A3306AC8D80046AF31 /* ComposePeople.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B90A2306AC8D80046AF31 /* ComposePeople.swift */; };
 		4A5B8F81306AC8D80046AF31 /* ComposePollSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F80306AC8D80046AF31 /* ComposePollSchedule.swift */; };
@@ -62,6 +63,7 @@
 		4A5B8F69306AC8D80046AF31 /* LinkCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkCard.swift; sourceTree = "<group>"; };
 		4A5B8F7A306AC8D80046AF31 /* ComposeWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeWindow.swift; sourceTree = "<group>"; };
 		4A5B8F7C306AC8D80046AF31 /* ComposeMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeMedia.swift; sourceTree = "<group>"; };
+		4A5BC3E0306AC8D80046AF31 /* ComposeMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeMarks.swift; sourceTree = "<group>"; };
 		4A5B8F7E306AC8D80046AF31 /* ComposeGifs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeGifs.swift; sourceTree = "<group>"; };
 		4A5B90A2306AC8D80046AF31 /* ComposePeople.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposePeople.swift; sourceTree = "<group>"; };
 		4A5B8F80306AC8D80046AF31 /* ComposePollSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposePollSchedule.swift; sourceTree = "<group>"; };
@@ -117,6 +119,7 @@
 				4A5B8F69306AC8D80046AF31 /* LinkCard.swift */,
 				4A5B8F7A306AC8D80046AF31 /* ComposeWindow.swift */,
 				4A5B8F7C306AC8D80046AF31 /* ComposeMedia.swift */,
+				4A5BC3E0306AC8D80046AF31 /* ComposeMarks.swift */,
 				4A5B8F7E306AC8D80046AF31 /* ComposeGifs.swift */,
 				4A5B90A2306AC8D80046AF31 /* ComposePeople.swift */,
 				4A5B8F80306AC8D80046AF31 /* ComposePollSchedule.swift */,
@@ -243,6 +246,7 @@
 				4A5B8F6A306AC8D80046AF31 /* LinkCard.swift in Sources */,
 				4A5B8F7B306AC8D80046AF31 /* ComposeWindow.swift in Sources */,
 				4A5B8F7D306AC8D80046AF31 /* ComposeMedia.swift in Sources */,
+				4A5BC3E1306AC8D80046AF31 /* ComposeMarks.swift in Sources */,
 				4A5B8F7F306AC8D80046AF31 /* ComposeGifs.swift in Sources */,
 				4A5B90A3306AC8D80046AF31 /* ComposePeople.swift in Sources */,
 				4A5B8F81306AC8D80046AF31 /* ComposePollSchedule.swift in Sources */,

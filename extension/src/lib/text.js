@@ -621,6 +621,36 @@
     return opt.numbered && posts.length > 1 ? posts.map((p, i) => p + ' ' + (i + 1) + '/' + posts.length) : posts;
   }
 
-  Sweeter.text = { weight, splitThread, richText, plainText, editableText, draftLinks, normRanges, rangesCover, toggleRange, textEdit, shiftRanges, pollLength, pollChoices, pollProblem, POLL_CHOICE_MAX, whenDate, whenOf, whenLabel, scheduleProblem, searchParse, searchBuild, SEARCH_FIELDS };
+  // ---------- what a post carries besides its text and media ----------
+  // { ai, paid, warn, tags }: “Made with AI”, “Paid partnership”, content
+  // warnings for its media (X's own three), and the people tagged in its
+  // photos (up to 10, as X takes). null when it carries none of them.
+  const WARNINGS = [['adult_content', 'Nudity'], ['graphic_violence', 'Violence'], ['other', 'Sensitive']];
+  const TAGS_MAX = 10;
+  function marksOf(m) {
+    if (!m || typeof m !== 'object') return null;
+    const had = new Set();
+    const out = {
+      ai: m.ai === true,
+      paid: m.paid === true,
+      warn: WARNINGS.map((w) => w[0]).filter((w) => Array.isArray(m.warn) && m.warn.includes(w)),
+      tags: (Array.isArray(m.tags) ? m.tags : [])
+        .map((t) => ({ handle: String((t && t.handle) || '').replace(/^@/, ''), name: String((t && t.name) || '').slice(0, 80) }))
+        .filter((t) => /^\w{1,15}$/.test(t.handle) && !had.has(t.handle.toLowerCase()) && had.add(t.handle.toLowerCase()))
+        .slice(0, TAGS_MAX),
+    };
+    return out.ai || out.paid || out.warn.length || out.tags.length ? out : null;
+  }
+  // What goes with the post as it is now: a warning needs a photo or
+  // video (X Pro has none for a GIF from its search), a tag a photo, and X tags nobody in a scheduled post.
+  function marksFor(m, o) {
+    const x = marksOf(m);
+    if (!x) return null;
+    if (!o.media) x.warn = [];
+    if (!o.photo || o.when) x.tags = [];
+    return marksOf(x);
+  }
+
+  Sweeter.text = { marksOf, marksFor, WARNINGS, TAGS_MAX, weight, splitThread, richText, plainText, editableText, draftLinks, normRanges, rangesCover, toggleRange, textEdit, shiftRanges, pollLength, pollChoices, pollProblem, POLL_CHOICE_MAX, whenDate, whenOf, whenLabel, scheduleProblem, searchParse, searchBuild, SEARCH_FIELDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.text;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -90,6 +90,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private(set) var mounted = false
     private var mountedWaiters: [() -> Void] = []
     nonisolated(unsafe) private var licenseObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var scrollerObserver: NSObjectProtocol?
     let quickLook = QuickLookPhotos()
     /// The Share submenus' pickers, alive until the next context menu.
     private var sharePickers: [NSSharingServicePicker] = []
@@ -151,6 +152,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     deinit {
         if let obs = licenseObserver { NotificationCenter.default.removeObserver(obs) }
+        if let obs = scrollerObserver { NotificationCenter.default.removeObserver(obs) }
     }
 
     override func viewDidLoad() {
@@ -230,6 +232,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         if Licensing.entitlement().unlocked { installScripts() } else { lock() }
         licenseObserver = NotificationCenter.default.addObserver(forName: .sweeterLicense, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.licenseChanged() }
+        }
+        scrollerObserver = NotificationCenter.default.addObserver(forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncScrollerPrefs() }
         }
         webView.load(URLRequest(url: xProURL))
     }
@@ -391,6 +396,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             openSettings: (tab) => post({ type: 'openSettings', tab: String(tab || '') }),
             prefsChanged: (json) => post({ type: 'prefsChanged', json: String(json || '') }),
             windowDrag: () => post({ type: 'windowDrag' }),
+            sound: (cue) => post({ type: 'sound', cue: String(cue || '') }),
           };
           globalThis.browser = {
             runtime: { getManifest: () => ({ version: '\(version)' }) },
@@ -438,9 +444,13 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 mounted = true
                 flushMountedWaiters()
                 syncWindowActive()
+                syncScrollerPrefs()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.dismissCover() }
                 if SettingsWindowController.made { SettingsWindowController.shared.pageMounted(self) }
             }
+            replyHandler(nil, nil)
+        case "sound":
+            Sounds.shared.play(body["cue"] as? String ?? "")
             replyHandler(nil, nil)
         case "windowDrag":
             if NSEvent.pressedMouseButtons & 1 != 0,
@@ -519,14 +529,16 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 if (o["columns"] as? [String]) != before, Accounts.front === self { SweeterShortcuts.updateAppShortcutParameters() }
             }
             replyHandler(nil, nil)
-        // ⌘Y: a post's photos in Quick Look (full size, downloaded first).
+        // ⌘Y: a post's photos, videos, or GIFs in Quick Look (downloaded first).
         case "quickLook":
             guard let d = (body["json"] as? String)?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
                 replyHandler(nil, "bad request")
                 return
             }
-            // Only X's photo server (pbs.twimg.com), over https.
-            let urls = (o["urls"] as? [String] ?? []).compactMap(URL.init(string:)).filter { $0.scheme == "https" && $0.host == "pbs.twimg.com" }
+            // Only X's media servers (pbs.twimg.com / video.twimg.com), over https.
+            let urls = (o["urls"] as? [String] ?? []).compactMap(URL.init(string:)).filter {
+                $0.scheme == "https" && ($0.host == "pbs.twimg.com" || $0.host == "video.twimg.com")
+            }
             quickLook.show(urls, at: o["index"] as? Int ?? 0)
             replyHandler(true, nil)
         // A question the page asks (a name, a confirmation, the update): a
@@ -1306,6 +1318,13 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         run("Sweeter.native && Sweeter.native.systemColorsChanged && Sweeter.native.systemColorsChanged()")
     }
 
+    private func syncScrollerPrefs() {
+        guard mounted else { return }
+        let always = NSScroller.preferredScrollerStyle == .legacy
+        let jumpToSpot = UserDefaults.standard.bool(forKey: "AppleScrollerPagingBehavior")
+        run("Sweeter.native && Sweeter.native.scrollerPrefs && Sweeter.native.scrollerPrefs({ always: \(always ? "true" : "false"), jumpToSpot: \(jumpToSpot ? "true" : "false") })")
+    }
+
     private func syncWindowActive() {
         let active = view.window?.isMainWindow ?? true
         sidebarView.setWindowActive(active)
@@ -1317,6 +1336,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     func windowDidBecomeMain(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
         syncWindowActive()
+        syncScrollerPrefs()
     }
 
     func windowDidResignMain(_ notification: Notification) {
@@ -1821,7 +1841,7 @@ final class NativeStorage {
     static let shared = NativeStorage(folder: folder)
     /// Settings for the whole app, not for one account (app.js PREF_ROWS,
     /// `whole`; tests/accounts.test.js keeps the two the same).
-    static let wholeApp = ["menuBar", "linkBrowser", "xLinkBrowser", "updateCheck", "updateInstall", "telemetry"]
+    static let wholeApp = ["menuBar", "soundEffects", "linkBrowser", "xLinkBrowser", "updateCheck", "updateInstall", "telemetry"]
 
     private var data: [String: Any] = [:]
     private let url: URL
@@ -2048,6 +2068,7 @@ final class SweeterWindow: NSWindow {
         guard abs(f.width - frame.width) >= 1 || abs(f.minX - frame.minX) >= 1 else { return }
         // Already the frame wanted: setFrame's double-click handling stays out.
         fittingNow = true
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         defer { fittingNow = false }
         setFrame(f, display: true, animate: true)
     }
@@ -2371,9 +2392,13 @@ final class QuickLookPhotos: NSObject, QLPreviewPanelDataSource {
                         group.addTask {
                             guard let (data, response) = try? await ViewController.fetchSession.data(from: url),
                                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                                  let type = http.value(forHTTPHeaderField: "Content-Type"), type.hasPrefix("image/") else { return nil }
-                            let ext = UTType(mimeType: type.split(separator: ";").first.map(String.init) ?? "")?.preferredFilenameExtension ?? "jpg"
-                            let file = dir.appendingPathComponent("Photo \(i + 1).\(ext)")
+                                  data.count <= 25 * 1024 * 1024,
+                                  let rawType = http.value(forHTTPHeaderField: "Content-Type"),
+                                  rawType.hasPrefix("image/") || rawType.hasPrefix("video/") else { return nil }
+                            let mime = rawType.split(separator: ";").first.map(String.init) ?? ""
+                            let fallbackExt = rawType.hasPrefix("video/") ? "mp4" : "jpg"
+                            let ext = UTType(mimeType: mime)?.preferredFilenameExtension ?? fallbackExt
+                            let file = dir.appendingPathComponent("Media \(i + 1).\(ext)")
                             guard (try? data.write(to: file)) != nil else { return nil }
                             return (i, file)
                         }

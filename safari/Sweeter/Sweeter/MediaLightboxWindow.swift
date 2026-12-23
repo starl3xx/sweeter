@@ -12,6 +12,7 @@
 import AVFoundation
 import AVKit
 import Cocoa
+import UniformTypeIdentifiers
 
 // MARK: - Payload
 
@@ -64,11 +65,33 @@ private final class LightboxClipView: NSClipView {
     }
 }
 
-private final class LightboxPhotoView: NSScrollView {
+private final class LightboxDragSnapshot: NSObject, Sendable {
+    let tiff: Data
+    let filename: String
+    init(tiff: Data, filename: String) {
+        self.tiff = tiff
+        self.filename = filename
+    }
+}
+
+private final class LightboxPhotoView: NSScrollView, NSDraggingSource, NSFilePromiseProviderDelegate {
     private let imageView = NSImageView()
     private var naturalSize: NSSize = .zero
     private var dragOrigin: NSPoint?
     private var dragScrollOrigin: NSPoint = .zero
+    private var exportOrigin: NSPoint?
+    private var swipeAccumX: CGFloat = 0
+    private var swipeTriggered = false
+
+    var suggestedFilename = "Photo.png"
+    var canSwipe = false
+    var onSwipe: ((Int) -> Void)?
+
+    private static let dragQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.qualityOfService = .userInitiated
+        return q
+    }()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -126,6 +149,9 @@ private final class LightboxPhotoView: NSScrollView {
     }
 
     func resetZoom() {
+        if magnification > 1.05 {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
         animator().magnification = 1.0
     }
 
@@ -134,9 +160,36 @@ private final class LightboxPhotoView: NSScrollView {
         if magnification <= 1.001 { fitToBounds() }
     }
 
+    override func scrollWheel(with event: NSEvent) {
+        if canSwipe, magnification <= 1.05, let onSwipe, event.hasPreciseScrollingDeltas {
+            if event.phase == .began {
+                swipeAccumX = 0
+                swipeTriggered = false
+            } else if event.phase == .ended || event.phase == .cancelled {
+                swipeAccumX = 0
+                swipeTriggered = false
+            } else if event.momentumPhase == [], !swipeTriggered,
+                      abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.2 {
+                swipeAccumX += event.scrollingDeltaX
+                if abs(swipeAccumX) >= 55 {
+                    swipeTriggered = true
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                    onSwipe(swipeAccumX < 0 ? 1 : -1)
+                }
+                return
+            }
+        } else {
+            swipeAccumX = 0
+            swipeTriggered = false
+        }
+        super.scrollWheel(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        exportOrigin = nil
         if event.clickCount == 2 {
             let pt = imageView.convert(event.locationInWindow, from: nil)
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             if magnification > 1.05 {
                 animator().magnification = 1.0
             } else {
@@ -151,23 +204,74 @@ private final class LightboxPhotoView: NSScrollView {
             dragOrigin = event.locationInWindow
             dragScrollOrigin = contentView.bounds.origin
             NSCursor.closedHand.set()
+        } else if imageView.image != nil {
+            exportOrigin = event.locationInWindow
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let origin = dragOrigin, magnification > 1.05 else { return }
-        let dx = (event.locationInWindow.x - origin.x) / magnification
-        let dy = (event.locationInWindow.y - origin.y) / magnification
-        let proposed = NSPoint(x: dragScrollOrigin.x - dx, y: dragScrollOrigin.y - dy)
-        let clamped = contentView.constrainBoundsRect(NSRect(origin: proposed, size: contentView.bounds.size))
-        contentView.scroll(to: clamped.origin)
-        reflectScrolledClipView(contentView)
+        if let origin = dragOrigin, magnification > 1.05 {
+            let dx = (event.locationInWindow.x - origin.x) / magnification
+            let dy = (event.locationInWindow.y - origin.y) / magnification
+            let proposed = NSPoint(x: dragScrollOrigin.x - dx, y: dragScrollOrigin.y - dy)
+            let clamped = contentView.constrainBoundsRect(NSRect(origin: proposed, size: contentView.bounds.size))
+            contentView.scroll(to: clamped.origin)
+            reflectScrolledClipView(contentView)
+            return
+        }
+        if let origin = exportOrigin, magnification <= 1.05,
+           hypot(event.locationInWindow.x - origin.x, event.locationInWindow.y - origin.y) >= 6,
+           let img = imageView.image,
+           let tiff = img.tiffRepresentation {
+            exportOrigin = nil
+            let provider = NSFilePromiseProvider(fileType: UTType.png.identifier, delegate: self)
+            provider.userInfo = LightboxDragSnapshot(tiff: tiff, filename: suggestedFilename)
+            let item = NSDraggingItem(pasteboardWriter: provider)
+            let sz = img.size
+            let scale = min(1, 160 / max(1, max(sz.width, sz.height)))
+            let thumbSize = NSSize(width: max(32, floor(sz.width * scale)), height: max(32, floor(sz.height * scale)))
+            let loc = convert(event.locationInWindow, from: nil)
+            let frame = NSRect(x: loc.x - thumbSize.width / 2, y: loc.y - thumbSize.height / 2, width: thumbSize.width, height: thumbSize.height)
+            item.setDraggingFrame(frame, contents: img)
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
+        exportOrigin = nil
         if dragOrigin != nil {
             dragOrigin = nil
             NSCursor.arrow.set()
+        }
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+
+    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+        let base = (filePromiseProvider.userInfo as? LightboxDragSnapshot)?.filename ?? suggestedFilename
+        let stem = (base as NSString).deletingPathExtension
+        return (stem.isEmpty ? "Photo" : stem) + ".png"
+    }
+
+    func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue {
+        Self.dragQueue
+    }
+
+    nonisolated func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
+        let snapshot = filePromiseProvider.userInfo as? LightboxDragSnapshot
+        guard let tiff = snapshot?.tiff,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            completionHandler(CocoaError(.fileWriteUnknown))
+            return
+        }
+        do {
+            try png.write(to: url, options: .atomic)
+            completionHandler(nil)
+        } catch {
+            completionHandler(error)
         }
     }
 }
@@ -373,6 +477,10 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         panel.contentView = root
 
         photoView.translatesAutoresizingMaskIntoConstraints = false
+        photoView.onSwipe = { [weak self] dir in
+            guard let self, let count = self.payload?.items.count, count > 1 else { return }
+            if dir > 0 { self.stepNext() } else { self.stepPrev() }
+        }
         root.addSubview(photoView)
 
         playerView.translatesAutoresizingMaskIntoConstraints = false
@@ -557,7 +665,11 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         let isPhoto = item.type == "photo"
         copyBtnRef.isHidden = !isPhoto
         photoView.isHidden = !isPhoto
+        photoView.canSwipe = many
         playerView.isHidden = isPhoto
+        if isPhoto, let url = Self.allowedMediaURL(item.origUrl) ?? Self.allowedMediaURL(item.url) {
+            photoView.suggestedFilename = ViewController.fileName(for: url)
+        }
 
         // Caption
         let cap = NSMutableAttributedString()

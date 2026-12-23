@@ -1388,6 +1388,9 @@ final class SidebarView: NSVisualEffectView {
             dropIndicator.isHidden = true
             return
         }
+        if dropTargetVid != drop.targetVid {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
         dropTargetVid = drop.targetVid
         dropIndicator.frame = NSRect(x: 16, y: drop.indicatorY, width: 44, height: 2)
         dropIndicator.isHidden = false

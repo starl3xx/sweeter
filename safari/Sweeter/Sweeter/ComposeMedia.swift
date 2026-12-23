@@ -691,7 +691,11 @@ final class ComposeMediaRow: NSView {
                 tile.alphaValue = 0.92
             }
             tile.setFrameOrigin(NSPoint(x: spots[from].minX + dx, y: 0))
-            to = Self.landing(from, by: dx, spots)
+            let nextTo = Self.landing(from, by: dx, spots)
+            if nextTo != to {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+            to = nextTo
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16
                 for (i, t) in mine.enumerated() where i != from {

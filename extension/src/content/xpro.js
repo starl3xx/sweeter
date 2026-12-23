@@ -770,7 +770,17 @@
   // has no timestamp link of its own, so it can never be mistaken for it.
   // Inside `scope` when given; otherwise anywhere outside delegated columns.
   function findArticle(id, scope) {
-    for (const art of (scope || document).querySelectorAll('article[data-testid="tweet"]')) {
+    const root = scope || document;
+    if (id) {
+      try {
+        const direct = root.querySelector('article[data-testid="tweet"] a[href$="/status/' + CSS.escape(id) + '"] time');
+        if (direct) {
+          const art = direct.closest('article[data-testid="tweet"]');
+          if (art && art.querySelector('a[href*="/status/"] time') === direct && (scope || allowed(art))) return art;
+        }
+      } catch (e) {}
+    }
+    for (const art of root.querySelectorAll('article[data-testid="tweet"]')) {
       const time = art.querySelector('a[href*="/status/"] time');
       const a = time && time.closest('a');
       if (a && permalinkId(a) === id && (scope || allowed(art))) return art;
@@ -781,12 +791,12 @@
   // X Pro renders only the posts near each column’s scroll position. If the
   // post is not in the DOM, scroll X Pro’s own column (hidden under Sweeter)
   // until it renders. `hint` is the post’s position in Sweeter’s column (0 to
-  // 1): jump there first, then search outward. Measured on the live page
-  // before this: a plain top-down scan needed 32 steps (5 s) for post 80.
-  async function reveal(id, mapping, hint) {
+  // 1): jump there first, then search outward.
+  async function reveal(id, mapping, hint, still) {
     await listAway();
-    return revealNow(id, mapping, hint);
+    return revealNow(id, mapping, hint, still);
   }
+  const nextFrame = () => new Promise((res) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(res) : setTimeout(res, 16)));
   // `still` (optional): false ends the search, and the column goes back.
   async function revealNow(id, mapping, hint, still) {
     const scope = scopeOf(mapping);
@@ -801,26 +811,51 @@
       const restore = () => {
         sc.scrollTop = start;
       };
-      const step = Math.round(sc.clientHeight * 0.8);
+      const step = Math.max(120, Math.round(sc.clientHeight * 0.8));
       const off = () => !!still && !still();
+      const tried = new Set();
       const at = async (top) => {
         if (off()) return null;
-        sc.scrollTop = Math.max(0, Math.min(top, sc.scrollHeight - sc.clientHeight));
-        await wait(90);
-        return findArticle(id, scope);
+        const maxTop = Math.max(0, sc.scrollHeight - sc.clientHeight);
+        const clamped = Math.max(0, Math.min(top, maxTop));
+        const bucket = Math.round(clamped / 24);
+        if (tried.has(bucket)) return null;
+        tried.add(bucket);
+        sc.scrollTop = clamped;
+        await nextFrame();
+        if (off()) return null;
+        const quick = findArticle(id, scope);
+        if (quick) return quick;
+        await wait(35);
+        return off() ? null : findArticle(id, scope);
       };
       let found = null;
       if (typeof hint === 'number' && isFinite(hint)) {
-        const center = hint * sc.scrollHeight - sc.clientHeight / 2;
-        found = await at(center);
-        for (let i = 1; !found && !off() && i <= 12; i++) {
-          found = (await at(center + i * step)) || (await at(center - i * step));
+        // Recent top-of-feed posts: check scrollTop 0 first for an instant 1-frame hit.
+        if (hint <= 0.08) found = await at(0);
+        if (!found) {
+          const center = hint * sc.scrollHeight - sc.clientHeight / 2;
+          found = await at(center);
+          let hitTop = center <= 0;
+          let hitBot = center >= sc.scrollHeight - sc.clientHeight;
+          for (let i = 1; !found && !off() && i <= 12 && (!hitTop || !hitBot); i++) {
+            const down = center + i * step;
+            const up = center - i * step;
+            if (!hitBot) {
+              found = await at(down);
+              if (down >= sc.scrollHeight - sc.clientHeight) hitBot = true;
+            }
+            if (!found && !hitTop) {
+              found = await at(up);
+              if (up <= 0) hitTop = true;
+            }
+          }
         }
       }
       if (!found) {
         found = await at(0);
-        for (let i = 0; !found && !off() && i < 40 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2; i++) {
-          found = await at(sc.scrollTop + step);
+        for (let pos = step, i = 0; !found && !off() && i < 40 && pos <= Math.max(0, sc.scrollHeight - sc.clientHeight) + step; pos += step, i++) {
+          found = await at(pos);
         }
       }
       if (found) return { art: found, restore, top: start };
@@ -2197,7 +2232,7 @@
   async function openDetail(o) {
     const gone = () => !!o.still && !o.still();
     if (o.parentId) {
-      const r = await reveal(o.parentId, o.mapping, o.hint);
+      const r = await reveal(o.parentId, o.mapping, o.hint, o.still);
       if (!r) return { ok: false, reason: 'notfound' };
       // The quote card is a div[role=link] holding the quoted author’s
       // User-Name. It often has no link to the quoted post (only photos
@@ -2211,7 +2246,7 @@
       card.click();
       return { ok: true };
     }
-    const r = await reveal(o.id, o.mapping, o.hint);
+    const r = await reveal(o.id, o.mapping, o.hint, o.still);
     if (!r) return { ok: false, reason: 'notfound' };
     const time = r.art.querySelector('a[href*="/status/' + o.id + '"] time');
     const link = time && time.closest('a');
@@ -3725,5 +3760,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openSpelling, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
+  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openSpelling, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m, ms) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), ms || 400), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

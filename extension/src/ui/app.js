@@ -87,6 +87,7 @@
     composeWindow: true, // Mac app: the compose window is a window of its own, above Sweeter
     composeNative: true, // Mac app: native AppKit compose window (ComposeWindow.swift)
     composeNativeGraduated: 1, // one-time migration from beta default (false) to default (true)
+    soundEffects: false, // Mac app: optional Tapbots-style tactile sound cues (Sounds.swift)
     atFollows: true, // @ suggestions know everyone the reader follows (followsRead)
     xDrafts: true, // drafts on X show in Drafts, from X Pro's Drafts column, which stays out of sight
     articleReader: true, // an X Article opens in Sweeter’s reader (⌘-click: x.com)
@@ -424,6 +425,7 @@
       { k: 'sep' },
       { k: 'check', key: 'round', label: 'Avatars', text: 'Round avatars' },
       { k: 'check', key: 'menuBar', label: 'Menu bar', text: 'Show Sweeter in the menu bar', lbl: true, app: true, whole: true },
+      { k: 'check', key: 'soundEffects', label: 'Sounds', text: 'Play subtle sound effects', note: 'Soft tactile sounds for posting, likes, bookmarks, and navigation. Follows your Mac’s Sound Effects volume.', app: true, whole: true },
       // The Mac app lists the browsers installed (SettingsWindow.swift); the
       // one option is what '' means.
       { k: 'browser', key: 'linkBrowser', label: 'Open links in', opts: [['', 'Default browser']], app: true, whole: true },
@@ -772,14 +774,21 @@
       '<div class="peekbar" hidden role="status"><span class="peek-t"></span><button type="button" data-cmd="peek-end">Hide Again</button></div>' +
       '<div class="netbar" hidden role="status" aria-live="polite"></div>' +
       '<div class="toast" hidden role="status" aria-live="polite"></div>' +
-      '<div class="urlbar" hidden aria-hidden="true"></div></div>' +
+      '<div class="urlbar" hidden aria-hidden="true"></div>' +
+      '<div class="htip" hidden role="tooltip"></div></div>' +
       '<button class="fab" type="button" hidden title="Show Sweeter (⌥X)"><i></i>Sweeter</button>';
     while (wrap.firstChild) shadow.appendChild(wrap.firstChild);
 
     const app = shadow.querySelector('.app');
     const colsEl = shadow.querySelector('.cols');
     const urlBarEl = shadow.querySelector('.urlbar');
+    const htipEl = shadow.querySelector('.htip');
     const netBarEl = shadow.querySelector('.netbar');
+    function playSound(cue) {
+      if (native && native.sound && settings.soundEffects) native.sound(cue);
+    }
+    let scrollerAlways = false;
+    let scrollerJumpToSpot = false;
     const otherEl = shadow.querySelector('.me.other');
     const nocolsEl = shadow.querySelector('.nocols');
     const tabsEl = shadow.querySelector('.tabs');
@@ -1786,7 +1795,7 @@
         }
         clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
-          if (!drag && !bar.matches(':hover')) {
+          if (!drag && !scrollerAlways && !bar.matches(':hover')) {
             shown = false;
             bar.classList.remove('on');
           }
@@ -1819,11 +1828,20 @@
       };
       thumb.addEventListener('pointerup', end);
       thumb.addEventListener('pointercancel', end);
-      // A click on the track pages toward it.
+      // A click on the track honors macOS’s "Click in the scroll bar to"
+      // preference (Option-click flips it, as macOS does).
       bar.addEventListener('pointerdown', (e) => {
         if (e.target !== bar) return;
+        measure();
         const r = thumb.getBoundingClientRect();
-        scroller.scrollBy({ top: (e.clientY < r.top ? -1 : 1) * (scroller.clientHeight - 60) });
+        if (scrollerJumpToSpot !== e.altKey) {
+          const br = bar.getBoundingClientRect();
+          const th = thumb.offsetHeight || 28;
+          const frac = Math.max(0, Math.min(1, (e.clientY - br.top - th / 2) / Math.max(1, br.height - th)));
+          scroller.scrollTop = frac * Math.max(0, sh - ch);
+        } else {
+          scroller.scrollBy({ top: (e.clientY < r.top ? -1 : 1) * (scroller.clientHeight - 60) });
+        }
       });
       let ro = null;
       if ('ResizeObserver' in window) {
@@ -3143,7 +3161,7 @@
       const sp = selectedPost();
       const p = sp ? findPost(sp.id) : null;
       const qlPost = lb ? lb.post : p;
-      const hasQuickLook = !!(qlPost && !qlPost.unavailable && (qlPost.media || []).some((m) => m.type === 'photo' && safeUrl(m.url) !== '#'));
+      const hasQuickLook = quickLookMedia(qlPost).length > 0;
       const payload = {
         // Who is signed in: with two accounts, the menus and windows say so.
         handle: xpro.viewerHandle() ? (viewer && viewer.handle) || xpro.viewerHandle() : '',
@@ -3228,6 +3246,7 @@
         else if (b.kind === 'post') native.notify(Object.assign({ title: b.post.author.name + ' (@' + b.post.author.handle + ')', body: wordsOf(b.post).plain, url: b.post.url, post: true }, at(b)));
         else if (b.kind === 'thread' && b.posts[0]) native.notify(Object.assign({ title: b.posts[0].author.name + ' (@' + b.posts[0].author.handle + ')', body: wordsOf(b.posts[0]).plain, url: b.posts[0].url, post: true }, at(b)));
       }
+      if (fresh.length) playSound('alert');
     }
 
     function updatePill(c) {
@@ -4294,8 +4313,18 @@
       return x === '#' ? x : x + (x.includes('?') ? '&' : '?') + 'name=' + n;
     };
 
-    // ⌘Y (Mac app): the photos of the post in the viewer, or of the
-    // selected post, in Quick Look, as in Finder.
+    function quickLookMedia(post) {
+      if (!post || post.unavailable) return [];
+      const out = [];
+      for (const m of post.media || []) {
+        if (m.type === 'photo' && safeUrl(m.url) !== '#') out.push({ m, url: sized(m.url, 'orig') });
+        else if ((m.type === 'video' || m.type === 'gif') && m.videoUrl && safeUrl(m.videoUrl) !== '#') out.push({ m, url: safeUrl(m.videoUrl) });
+      }
+      return out;
+    }
+
+    // ⌘Y (Mac app): the photos, videos, or GIFs of the post in the viewer, or
+    // of the selected post, in Quick Look, as in Finder.
     function quickLook() {
       if (!native || !native.quickLook) return;
       let post = null;
@@ -4307,9 +4336,10 @@
         const sp = selectedPost();
         post = sp ? findPost(sp.id) : null;
       }
-      const photos = post && !post.unavailable ? (post.media || []).filter((m) => m.type === 'photo' && safeUrl(m.url) !== '#') : [];
-      if (!photos.length) return toast('Select a post with photos first.', 'info');
-      native.quickLook({ urls: photos.map((m) => sized(m.url, 'orig')), index: Math.max(0, photos.indexOf(first)) });
+      const items = quickLookMedia(post);
+      if (!items.length) return toast('Select a post with media first.', 'info');
+      const idx = first ? items.findIndex((x) => x.m === first) : 0;
+      native.quickLook({ urls: items.map((x) => x.url), index: Math.max(0, idx) });
     }
 
     // index is the position in post.media (photos and videos together).
@@ -4642,13 +4672,15 @@
         await goBack(c);
         if (!c.el.isConnected) return;
       }
-      const hint = note ? note.hint : hintFor(parentId || post.id, c.key);
+      const srcKey = sourceKeyFor(c, parentId || post.id);
+      const colMap = mapOf(c) || (srcKey ? mappingFor(srcKey) : null);
+      const hint = note ? note.hint : hintFor(parentId || post.id, srcKey || c.key);
       const t0 = Date.now();
-      const d = pushDetail(c, { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0 });
+      const d = pushDetail(c, { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0, colMap });
       // Closed before X Pro found the post: X Pro opens nothing (still).
       const still = () => c.detail === d;
       const loaded = () => (store.detail(post.id) || { updated: 0 }).updated > t0;
-      const ask = () => (note ? xpro.openNotified({ id: post.id, who: note.who, line: note.line, text: note.text, mapping: mapOf(c), hint, still, loaded }) : xpro.openDetail({ id: post.id, handle: post.author.handle, parentId: parentId || null, mapping: mapOf(c), hint, still }));
+      const ask = () => (note ? xpro.openNotified({ id: post.id, who: note.who, line: note.line, text: note.text, mapping: colMap, hint, still, loaded }) : xpro.openDetail({ id: post.id, handle: post.author.handle, parentId: parentId || null, mapping: colMap, hint, still }));
       const go = async () => {
         await c.leaving;
         let r = await ask();
@@ -5073,14 +5105,20 @@
       if (!c || !c.detail) return Promise.resolve();
       const d = c.detail;
       dropDetail(c);
-      const at = mapOf(c);
-      if (at) xpro.closeDetail(at);
+      const at = d.colMap || mapOf(c);
+      const closedNow = at ? xpro.closeDetail(at) : false;
       c.leaving = Promise.all([at && d.asked, c.leaving])
         .then(async ([r]) => {
           if (!at) return;
-          await xpro.unstacked(at);
-          // One X Pro was still opening closes once it is there.
-          if (!r || !(r.ok || r.pushed) || Date.now() - (d.openedAt || Infinity) > 1500 || !(await xpro.stackedSoon(at))) return;
+          if (closedNow) {
+            await xpro.unstacked(at);
+            return;
+          }
+          // If the user closed Sweeter's pane before X Pro finished pushing
+          // the stack, wait briefly for it to appear and close it cleanly.
+          if (c.detail || !r || !(r.ok || r.pushed) || (d.openedAt && Date.now() - d.openedAt > 600)) return;
+          if (!(await xpro.stackedSoon(at, 400))) return;
+          if (c.detail) return;
           xpro.closeDetail(at);
           await xpro.unstacked(at);
         })
@@ -5096,6 +5134,7 @@
       if (store.markAllRead(c.key)) {
         c.markerSort = store.get(c.key).readSort;
         renderColumn(c, false);
+        playSound('tick');
         toast('Marked as read');
       }
     }
@@ -5103,9 +5142,11 @@
     // A click on the column header: go to the newest post and stay there.
     function pinTop(c) {
       if (!c) return;
+      const wasDown = c.scroll.scrollTop > 40;
       c.pinned = follows(c);
       c.gridCut = null;
       c.scroll.scrollTop = 0;
+      if (wasDown) playSound('tick');
       store.markAllRead(c.key);
       const s = store.get(c.key);
       c.markerSort = s ? s.readSort : null;
@@ -8716,9 +8757,34 @@
       return mapping.find((m) => m.key === key) || null;
     }
 
-    // Where the post sits in its Sweeter column, from 0 (top) to 1 (bottom):
-    // X Pro’s column holds the same timeline, so it is a good first guess.
+    // For a merged column, find the underlying X Pro source column holding `id`
+    // so openDetail / reveal jumps straight to that column instead of scanning all columns.
+    function sourceKeyFor(c, id) {
+      if (!c) return null;
+      if (!c.merge) return c.key;
+      const cache = mergeCopies.get(c.merge.id);
+      if (cache && id) {
+        for (const entry of cache.values()) {
+          if (entry && entry.copy && blockHas(entry.copy, id)) return entry.src;
+        }
+      }
+      if (id) {
+        for (const k of c.merge.srcs || []) {
+          const s = store.get(k);
+          if (s && s.sorted && s.sorted.some((b) => blockHas(b, id))) return k;
+        }
+      }
+      return (c.merge.srcs && c.merge.srcs[0]) || null;
+    }
+
+    // Where the post sits in X Pro’s unfiltered timeline, from 0 (top) to 1
+    // (bottom): uses the raw store order so filters, Views, and WIN caps stay accurate.
     function hintFor(id, key) {
+      const s = key && store.get(key);
+      if (s && s.sorted && s.sorted.length) {
+        const idx = s.sorted.findIndex((b) => blockHas(b, id));
+        if (idx >= 0) return idx / s.sorted.length;
+      }
       const c = (key && cols.get(key)) || colOfSrc(key);
       if (!c) return null;
       const cells = cellsOf(c);
@@ -8771,6 +8837,7 @@
         q.counts.like = Math.max(0, q.counts.like + (on ? 1 : -1));
       };
       flipPost(id, 'like', flip(want), want);
+      if (want) playSound('like');
       const r = await xpro.setLiked(id, target(key).m, want, hintFor(id, key));
       if (!r.ok) {
         updatePost(id, flip(!want));
@@ -8791,6 +8858,7 @@
         q.counts.bookmark = Math.max(0, q.counts.bookmark + (on ? 1 : -1));
       };
       flipPost(id, 'bookmark', flip(want), want);
+      if (want) playSound('bookmark');
       holds.add('bookmark');
       let r;
       try {
@@ -10739,6 +10807,7 @@
         const thread = r.ids && r.ids.length > 1;
         atKeep(Sweeter.people.handlesIn((c.thread || []).map((p) => p.text).join('\n')).slice(0, 20));
         closeCompose(false);
+        playSound('postSent');
         if (c.when) return toast('Scheduled for ' + Sweeter.text.whenLabel(c.when, Date.now()), 'schedule');
         if (c.kind === 'edit') return toast('Post updated', 'pencil');
         toast(c.kind === 'reply' ? (thread ? 'Replies sent' : 'Reply sent') : thread ? 'Thread posted' : 'Posted', 'sent', viewAct(r));
@@ -14177,9 +14246,12 @@
       d.body.appendChild(root);
       w.addEventListener('blur', () => root.classList.add('inactive'));
       w.addEventListener('focus', () => root.classList.remove('inactive'));
-      root.innerHTML = '<section class="col focus"><header class="ch"><span class="cic" hidden></span><span class="ct"></span><span class="cs"></span></header><div class="scroll"><div class="list"></div><div class="foot"></div></div></section><div class="urlbar" hidden aria-hidden="true"></div>';
+      root.innerHTML = '<section class="col focus"><header class="ch"><span class="cic" hidden></span><span class="ct"></span><span class="cs"></span></header><div class="scroll"><div class="list"></div><div class="foot"></div></div></section><div class="urlbar" hidden aria-hidden="true"></div><div class="htip" hidden role="tooltip"></div>';
       const rec = { w, c, root, list: root.querySelector('.list'), scroll: root.querySelector('.scroll'), title: root.querySelector('.ct'), sub: root.querySelector('.cs'), cic: root.querySelector('.cic'), col: root.querySelector('.col') };
+      if (scrollerAlways) root.classList.add('always-sbar');
       wireUrlBar(root, root.querySelector('.urlbar'), w);
+      wireTooltips(root, root.querySelector('.htip'), w);
+      wireMediaDrag(root);
       popouts.set(c.vid, rec);
       root.addEventListener('scroll', onRowScroll, { capture: true, passive: true });
       root.addEventListener('click', (e) => popClick(rec, e));
@@ -14669,6 +14741,7 @@
 
     // from: what changed it, for the log (text size only).
     function setOne(key, val, from, deferPersist) {
+      if (key === 'soundEffects' && val && !settings.soundEffects && native && native.sound) native.sound('postSent');
       if (key === 'fontSize' && val !== settings.fontSize && native && native.log) native.log('text size ' + settings.fontSize + ' to ' + val + ' (' + (from || 'Settings') + ')');
       if (key === 'skin' || key === 'theme' || key === 'accent' || key === 'contrast' || key === 'pureBlack') {
         app.classList.add('switching');
@@ -15610,6 +15683,205 @@
     }
     wireUrlBar(shadow, urlBarEl, window);
 
+    // Instant delegated tooltips with keycap badges (replaces slow browser title="").
+    function wireTooltips(scope, tip, winObj) {
+      if (!scope || !tip) return;
+      let timer = 0;
+      let target = null;
+      let lastHiddenAt = 0;
+      const KEY_RE = /^(.+?)\s+\(([⌘⌥⌃⇧←→↑↓↩⎋]?[A-Za-z0-9,./?←→↑↓↩⎋⌘⌥⌃⇧+-]{1,6}|Esc|Space|Tab|Enter)\)$/;
+      const tipOf = (node) => {
+        const el = node && node.nodeType === 3 ? node.parentElement : node;
+        if (!el || !el.closest) return null;
+        const found = el.closest('[title], [data-tip]');
+        if (!found || found.tagName === 'INPUT' || found.tagName === 'TEXTAREA') return null;
+        return found;
+      };
+      const hide = () => {
+        clearTimeout(timer);
+        timer = 0;
+        if (!tip.hidden) lastHiddenAt = Date.now();
+        target = null;
+        tip.hidden = true;
+      };
+      const renderAndPlace = (el, text) => {
+        if (target !== el || !el.isConnected) return hide();
+        const m = KEY_RE.exec(text);
+        if (m) tip.innerHTML = '<span>' + h(m[1]) + '</span><kbd>' + h(m[2]) + '</kbd>';
+        else tip.textContent = text;
+        tip.style.left = '-9999px';
+        tip.style.top = '-9999px';
+        tip.hidden = false;
+        const r = el.getBoundingClientRect();
+        const tr = tip.getBoundingClientRect();
+        const vw = (winObj || window).innerWidth || 800;
+        const vh = (winObj || window).innerHeight || 600;
+        const pad = 8;
+        let x = Math.round(r.left + r.width / 2 - tr.width / 2);
+        x = Math.max(pad, Math.min(vw - tr.width - pad, x));
+        let y = Math.round(r.bottom + 7);
+        if (y + tr.height > vh - pad) y = Math.max(pad, Math.round(r.top - tr.height - 7));
+        tip.style.left = x + 'px';
+        tip.style.top = y + 'px';
+      };
+      const showFor = (el) => {
+        if (el.hasAttribute('title')) {
+          const raw = el.getAttribute('title');
+          if (raw) el.dataset.tip = raw;
+          el.removeAttribute('title');
+        }
+        const text = (el.dataset.tip || '').trim();
+        if (!text) return hide();
+        if (el === target) return;
+        clearTimeout(timer);
+        timer = 0;
+        target = el;
+        const warm = !tip.hidden || Date.now() - lastHiddenAt < 600;
+        if (warm) renderAndPlace(el, text);
+        else {
+          timer = setTimeout(() => {
+            timer = 0;
+            renderAndPlace(el, text);
+          }, 350);
+        }
+      };
+      scope.addEventListener(
+        'pointerover',
+        (e) => {
+          const el = tipOf(e.target);
+          if (el) showFor(el);
+          else if (target) hide();
+        },
+        { passive: true },
+      );
+      scope.addEventListener(
+        'pointerout',
+        (e) => {
+          if (!target) return;
+          const next = tipOf(e.relatedTarget);
+          if (next === target) return;
+          if (next && scope.contains(next)) showFor(next);
+          else hide();
+        },
+        { passive: true },
+      );
+      scope.addEventListener('pointerdown', hide, { passive: true });
+      scope.addEventListener('scroll', () => { if (target || timer) hide(); }, { capture: true, passive: true });
+      if (winObj) {
+        winObj.addEventListener('keydown', hide, { capture: true, passive: true });
+        winObj.addEventListener('blur', hide);
+        winObj.addEventListener('pagehide', hide);
+      }
+    }
+    wireTooltips(shadow, htipEl, window);
+
+    // Outbound image drag from feed columns / reader: hand over the clean full-res URL.
+    function wireMediaDrag(scope) {
+      if (!scope) return;
+      scope.addEventListener('dragstart', (e) => {
+        const img = e.target && e.target.closest && e.target.closest('.media img, .rd-m img');
+        if (!img || !e.dataTransfer) return;
+        const tile = img.closest('[data-photo]');
+        const raw = (tile && tile.dataset.photo) || img.currentSrc || img.src || '';
+        const url = safeUrl(raw);
+        if (url === '#') return;
+        const full = url.includes('pbs.twimg.com') ? sized(url.replace(/[?&]name=[^&]+/, ''), 'orig') : url;
+        e.dataTransfer.setData('text/uri-list', full);
+        e.dataTransfer.setData('text/plain', full);
+      });
+    }
+    wireMediaDrag(shadow);
+
+    // Two-finger trackpad swipe-right to pop conversation detail, profile sheet, or article reader.
+    let swipeState = null;
+    let swipeCooldownUntil = 0;
+    function hasHorizontalScrollLeft(node, stopAt) {
+      let cur = node && node.nodeType === 3 ? node.parentElement : node;
+      while (cur && cur !== stopAt && cur !== shadow) {
+        if (cur.scrollWidth > cur.clientWidth + 2 && cur.scrollLeft > 1) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    function resetSwipeVisual(el, animate) {
+      if (!el) return;
+      el.classList.remove('swiping');
+      if (animate && !reduceMotion.matches) {
+        el.classList.add('swipe-snap');
+        el.style.transform = '';
+        setTimeout(() => el.classList.remove('swipe-snap'), 200);
+      } else {
+        el.classList.remove('swipe-snap');
+        el.style.transform = '';
+      }
+    }
+    shadow.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey || e.metaKey || Date.now() < swipeCooldownUntil) return;
+        const ax = Math.abs(e.deltaX);
+        const ay = Math.abs(e.deltaY);
+        if (ax < 1 || ax <= ay * 1.4) return;
+        // Identify dismissible surface under the pointer.
+        let kind = null;
+        let surface = null;
+        let col = null;
+        if (!rdBack.hidden) {
+          kind = 'reader';
+          surface = rdBack.querySelector('.rd');
+        } else if (!profBack.hidden) {
+          kind = 'profile';
+          surface = profBox;
+        } else if (!overlayOpen()) {
+          const t = e.target && e.target.nodeType === 3 ? e.target.parentElement : e.target;
+          const dp = t && t.closest && t.closest('.dpane');
+          const colEl = dp && dp.closest('.col');
+          col = colEl && cols.get(colEl.dataset.vid);
+          if (dp && col && col.detail) {
+            kind = 'detail';
+            surface = dp;
+          }
+        }
+        if (!kind || !surface) return;
+        if (hasHorizontalScrollLeft(e.target, surface)) return;
+        // On macOS natural scrolling, two-finger swipe right produces negative deltaX.
+        if (!swipeState || swipeState.surface !== surface) {
+          if (e.deltaX >= 0) return;
+          if (swipeState) {
+            clearTimeout(swipeState.endTimer);
+            resetSwipeVisual(swipeState.surface, false);
+          }
+          swipeState = { kind, surface, col, dx: 0, endTimer: 0 };
+        }
+        swipeState.dx = Math.max(0, swipeState.dx - e.deltaX);
+        if (swipeState.dx > 0) e.preventDefault();
+        if (!reduceMotion.matches) {
+          surface.classList.add('swiping');
+          const shift = Math.min(115, swipeState.dx * 0.55);
+          surface.style.transform = shift > 1 ? 'translateX(' + shift.toFixed(1) + 'px)' : '';
+        }
+        clearTimeout(swipeState.endTimer);
+        if (swipeState.dx >= 90) {
+          const st = swipeState;
+          swipeState = null;
+          swipeCooldownUntil = Date.now() + 450;
+          resetSwipeVisual(st.surface, false);
+          if (st.kind === 'reader') closeReader();
+          else if (st.kind === 'profile') prof && prof.list ? closePeople() : closeProfile();
+          else if (st.kind === 'detail' && st.col) goBack(st.col);
+          return;
+        }
+        const active = swipeState;
+        active.endTimer = setTimeout(() => {
+          if (swipeState === active) {
+            swipeState = null;
+            resetSwipeVisual(active.surface, true);
+          }
+        }, 140);
+      },
+      { passive: false },
+    );
+
     // Instant online/offline network status pill (event-driven, zero polling).
     let wasOffline = false;
     function syncOnline(fromEvent) {
@@ -15969,6 +16241,13 @@
       systemColorsChanged() {
         if (onLook) onLook();
         for (const rec of popouts.values()) if (!rec.w.closed) popLook(rec);
+      },
+      scrollerPrefs(o) {
+        if (!o) return;
+        scrollerAlways = !!o.always;
+        scrollerJumpToSpot = !!o.jumpToSpot;
+        app.classList.toggle('always-sbar', scrollerAlways);
+        for (const rec of popouts.values()) if (!rec.w.closed) rec.root.classList.toggle('always-sbar', scrollerAlways);
       },
       // For the local harness only.
       debug: {

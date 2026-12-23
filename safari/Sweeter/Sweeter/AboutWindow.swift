@@ -254,13 +254,6 @@ struct AboutView: View {
     let hero: HeroIcon
     @Environment(\.colorScheme) private var scheme
 
-    // The icon's sky and the bird's pink (design/sweeter-icon-art.png).
-    private let sky = Color(red: 0x7E / 255, green: 0xC0 / 255, blue: 0xFA / 255)
-    private let pink = Color(red: 0xEE / 255, green: 0x5A / 255, blue: 0x8E / 255)
-    // The same pink as text: darker on light (4.8:1), lighter on dark (7.8:1).
-    private let pinkOnLight = Color(red: 0xB8 / 255, green: 0x33 / 255, blue: 0x6A / 255)
-    private let pinkOnDark = Color(red: 0xFF / 255, green: 0x8F / 255, blue: 0xB5 / 255)
-
     var body: some View {
         VStack(spacing: 0) {
             HeroIconView(hero: hero, shadowOpacity: scheme == .dark ? 0.35 : 0.22)
@@ -304,13 +297,13 @@ struct AboutView: View {
                 }
                 .buttonStyle(.plain)
                 .fontWeight(.semibold)
-                .foregroundStyle(scheme == .dark ? pinkOnDark : pinkOnLight)
+                .foregroundStyle(IconColors.text(scheme))
                 .onHover { inside in (inside ? NSCursor.pointingHand : NSCursor.arrow).set() }
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
             .padding(.top, 26)
-            Button("Acknowledgments") { NoticesWindowController.shared.show() }
+            Button("Acknowledgments") { AcknowledgmentsWindowController.shared.show() }
                 .buttonStyle(.link)
                 .font(.footnote)
                 .padding(.top, 6)
@@ -319,47 +312,30 @@ struct AboutView: View {
         .padding(.top, 40)
         .padding(.bottom, 22)
         .frame(width: 340)
-        .background(alignment: .top) {
-            // A soft glow of the icon's colors behind it, fading into the
-            // window's own background.
-            ZStack {
-                RadialGradient(colors: [sky.opacity(scheme == .dark ? 0.22 : 0.30), .clear], center: UnitPoint(x: 0.35, y: 0.12), startRadius: 0, endRadius: 210)
-                RadialGradient(colors: [pink.opacity(scheme == .dark ? 0.18 : 0.20), .clear], center: UnitPoint(x: 0.68, y: 0.18), startRadius: 0, endRadius: 190)
-            }
-            .ignoresSafeArea()
-        }
+        .background(alignment: .top) { IconGlow().ignoresSafeArea() }
     }
 }
 
-/// About ▸ Acknowledgments: the licenses of the work Sweeter includes
-/// (THIRD-PARTY-NOTICES.txt), which they ask to go with every copy.
-final class NoticesWindowController: NSWindowController {
-    static let shared = NoticesWindowController()
+/// The icon's sky and the bird's pink (design/sweeter-icon-art.png).
+enum IconColors {
+    static let sky = Color(red: 0x7E / 255, green: 0xC0 / 255, blue: 0xFA / 255)
+    static let pink = Color(red: 0xEE / 255, green: 0x5A / 255, blue: 0x8E / 255)
 
-    private init() {
-        let scroll = NSTextView.scrollableTextView()
-        if let text = scroll.documentView as? NSTextView {
-            text.isEditable = false
-            text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-            text.textContainerInset = NSSize(width: 14, height: 14)
-            text.string = Bundle.main.url(forResource: "THIRD-PARTY-NOTICES", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "The licenses are at https://github.com/starl3xx/sweeter/blob/main/THIRD-PARTY-NOTICES.txt"
-            text.textColor = .textColor
-            text.setAccessibilityLabel("Acknowledgments")
-        }
-        // Wide enough that only Sparkle’s few longest lines wrap.
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 520), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.contentView = scroll
-        window.title = "Acknowledgments"
-        window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 420, height: 260)
-        window.center()
-        super.init(window: window)
+    /// The same pink as text: darker on light (4.8:1), lighter on dark (7.8:1).
+    static func text(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0xFF / 255, green: 0x8F / 255, blue: 0xB5 / 255) : Color(red: 0xB8 / 255, green: 0x33 / 255, blue: 0x6A / 255)
     }
+}
 
-    required init?(coder: NSCoder) { nil }
+/// A soft glow of the icon's colors, fading into the window's own
+/// background: behind the About window's icon and the Acknowledgments.
+struct IconGlow: View {
+    @Environment(\.colorScheme) private var scheme
 
-    func show() {
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
+    var body: some View {
+        ZStack {
+            RadialGradient(colors: [IconColors.sky.opacity(scheme == .dark ? 0.22 : 0.30), .clear], center: UnitPoint(x: 0.35, y: 0.12), startRadius: 0, endRadius: 210)
+            RadialGradient(colors: [IconColors.pink.opacity(scheme == .dark ? 0.18 : 0.20), .clear], center: UnitPoint(x: 0.68, y: 0.18), startRadius: 0, endRadius: 190)
+        }
     }
 }

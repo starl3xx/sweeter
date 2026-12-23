@@ -36,10 +36,7 @@ final class ReleaseNotesWindowController: NSWindowController, NSTextViewDelegate
             // From the newest version, in the middle of the screen the About
             // window is on.
             scroll.documentView?.scroll(.zero)
-            if let area = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame {
-                let size = window.frame.size
-                window.setFrameOrigin(NSPoint(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded()))
-            }
+            window.centerWithKeyWindow()
         }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)

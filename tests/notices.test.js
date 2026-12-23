@@ -19,3 +19,15 @@ test('notices: borrowed code and data in the extension is listed', () => {
   ok(text.includes('github.com/gtmcknight/post-preview-for-x'));
   ok(text.includes('UNICODE LICENSE V3'));
 });
+
+// Acknowledgments.swift draws a card from the three lines between the rules;
+// an entry it cannot read would go missing from the window.
+test('notices: every entry has a name, an address, a use, a credit, and a license', () => {
+  const parts = read('THIRD-PARTY-NOTICES.txt').split('\n' + '='.repeat(72) + '\n');
+  ok(parts.length > 2 && parts.length % 2 === 1, 'a rule is missing');
+  for (let i = 1; i < parts.length; i += 2) {
+    const head = parts[i].split('\n');
+    ok(head.length === 3 && /^\S.* \(https:\/\/[^\s()]+\)$/.test(head[0]) && head[1] && /^By .+License/.test(head[2]), 'cannot read: ' + head[0]);
+    ok(parts[i + 1].trim().length > 500, 'no license: ' + head[0]);
+  }
+});

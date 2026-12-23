@@ -9779,7 +9779,7 @@
       if (r.reason !== 'unsent' && !r.keep) {
         xpro.clearEditor();
         xpro.closePanel(true);
-      }
+      } else xpro.composeEnd();
       if (native) native.log('compose failed: ' + c.kind + ' ' + (r.reason || 'unknown') + (r.step ? ' (' + r.step + ')' : ''));
       // X's own words, when it gave a reason (xerror), or X Pro's message.
       const failMsg = (COMPOSE_FAIL[r.reason] || 'X Pro didn’t post it. Your text is still here.') + (r.detail ? ' X says: “' + r.detail + '”' : '');
@@ -11312,6 +11312,7 @@
     let afterPassthrough = null;
     function endPassthrough() {
       passthrough = false;
+      xpro.composeEnd();
       applySettings();
       if (settings.visible) app.focus({ preventScroll: true });
       if (afterPassthrough) {

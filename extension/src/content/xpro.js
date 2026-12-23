@@ -510,23 +510,29 @@
   // posts) by its Done, a dialog (replies, quotes, edits) by what it holds.
   // Columns and other dialogs have a Done too. The path alone doesn't make a
   // dialog the composer's: it can stay at /compose/ after one closes.
-  const panelDone = () => Array.from(document.querySelectorAll('[aria-label="Done"]')).find((b) => !b.closest('[role="dialog"], [data-rfd-draggable-id]')) || null;
+  const onScreen = (b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+  };
+  const panelDone = () => Array.from(document.querySelectorAll('[aria-label="Done"]')).find((b) => !b.closest('[role="dialog"], [data-rfd-draggable-id]') && onScreen(b)) || null;
   function composerDialog() {
     const loading = /^\/compose\//.test(location.pathname) ? ', [role="progressbar"]' : '';
     return dialogs().find((d) => dialogClose(d) && d.querySelector('[data-testid="toolBar"], [data-testid^="tweetTextarea_"]' + loading)) || null;
   }
-  // X Pro's compose panel stayed open while a reply, a quote, or an edit is
-  // made: what it holds is the person's. editor() then takes only a dialog's
-  // text box, so nothing is typed into the panel, cleared, or closed there.
-  let aside = false;
+  // Set while a reply, a quote, or an edit is made with X Pro's compose panel
+  // still open: what the panel holds is the person's. editor() then takes only
+  // a dialog's text box, so nothing is typed into the panel, cleared, or
+  // closed there. It lasts for that one post (closePanel, composeEnd).
+  let aside = null;
+  function composeEnd() {
+    aside = null;
+  }
   // Before a composer opens: one left open would catch the text meant for a
-  // reply, a quote, or an edit, and a dialog whose text box is still loading
-  // would catch any post. false: a dialog stayed open; nothing may be typed.
+  // reply, a quote, or an edit, and a dialog would catch any post, now or when
+  // its text box loads. false: a dialog stayed open; nothing may be typed.
   async function composerAway(kind) {
-    aside = false;
-    // The panel is the right place for a new post, open or still loading.
-    if (kind === 'new' && (composerOpen() || (panelDone() && (await waitFor(composerOpen, 3000))))) return true;
-    if (composerOpen()) {
+    aside = null;
+    if (composerOpen() && (kind !== 'new' || editor().closest('[role="dialog"]'))) {
       await closePanel();
       await waitFor(() => !composerOpen(), 1500);
     }
@@ -536,10 +542,12 @@
       await waitFor(() => !composerDialog(), 800);
     }
     if (composerDialog()) return false;
+    // The panel is the right place for a new post, open or still loading.
+    if (kind === 'new' && (composerOpen() || (panelDone() && (await waitFor(composerOpen, COMPOSER_MS))))) return true;
     if (panelDone()) {
       panelDone().click();
       await waitFor(() => !panelDone(), 800);
-      aside = kind !== 'new' && !!panelDone();
+      if (kind !== 'new' && panelDone()) aside = {};
     }
     return true;
   }
@@ -1436,6 +1444,15 @@
   // Sweeter's copy. Anything else (a panel the person left open) is never
   // discarded here.
   async function closePanel(discard) {
+    const was = aside;
+    try {
+      await shutPanel(discard);
+    } finally {
+      // Not when the next post has begun meanwhile.
+      if (aside === was) aside = null;
+    }
+  }
+  async function shutPanel(discard) {
     if (!editor()) return;
     const done = !aside && document.querySelector('[aria-label="Done"]');
     if (done) {
@@ -2004,7 +2021,9 @@
   async function panelHolds() {
     const b = document.querySelector('[role="button"][aria-label="Compose post"], [data-testid="SideNav_NewTweet_Button"]');
     if (!b) return null;
-    b.click();
+    // The button toggles the panel: one still loading is waited for.
+    if (panelDone()) await waitFor(editor, COMPOSER_MS);
+    if (!editor()) b.click();
     const ed = await waitFor(editor, COMPOSER_MS);
     if (!ed) return null;
     const root = composerRoot();
@@ -2016,7 +2035,6 @@
   }
   // o: { text, styles, files, gif }. Returns the new draft's id.
   async function saveXDraft(o) {
-    aside = false;
     if (composerOpen() || dialogOpen()) return { ok: false, reason: 'busy' };
     const held = await panelHolds();
     if (held === null) return { ok: false, reason: 'noopen' };
@@ -2056,7 +2074,6 @@
 
   // The draft in X Pro's composer, for the person to finish there.
   async function openXDraft(colId, ref) {
-    aside = false;
     if (composerOpen() || dialogOpen()) return { ok: false, reason: 'busy' };
     if (draftButton(colId, 'Select all') || draftButton(colId, 'Deselect all')) draftButton(colId, 'Done').click();
     const c = await waitFor(() => draftCell(colId, ref), 3000);
@@ -2963,5 +2980,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
+  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

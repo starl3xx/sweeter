@@ -1544,7 +1544,7 @@ struct LaunchCoverView: View {
         self.look = look
         if let url = Bundle.main.resourceURL?.appendingPathComponent("src/ui/loader.webp"),
            let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-           let img = CGImageSourceCreateImageAtIndex(src, 0, nil), img.width == img.height * 8 {
+           let img = CGImageSourceCreateImageAtIndex(src, 0, nil), img.height > 0, img.width % img.height == 0 {
             self.strip = img
         } else {
             self.strip = nil
@@ -1607,10 +1607,10 @@ struct LaunchCoverView: View {
     }
 }
 
-/// The bird's eight poses, 130 ms each and looped, as the page's
-/// .boot-bird steps(8) over 1040 ms. Core Animation steps the strip's
-/// contentsRect in the render server, so a busy main thread at launch
-/// can't hold a pose too long.
+/// The bird through one flap, 1040 ms and looped, as the page's .boot-bird:
+/// the strip's square frames (24 of them) shown one after another. Core
+/// Animation steps the strip's contentsRect in the render server, so a busy
+/// main thread at launch can't hold a frame too long.
 struct FlapView: NSViewRepresentable {
     let strip: CGImage
     let still: Bool
@@ -1618,16 +1618,18 @@ struct FlapView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         let layer = CALayer()
+        let count = max(1, strip.width / max(strip.height, 1))
+        let cell = 1 / CGFloat(count)
         layer.contents = strip
         layer.contentsGravity = .resize
-        layer.contentsRect = CGRect(x: 0, y: 0, width: 1.0 / 8, height: 1)
+        layer.contentsRect = CGRect(x: 0, y: 0, width: cell, height: 1)
         view.layer = layer
         view.wantsLayer = true
-        guard !still else { return view }
+        guard !still, count > 1 else { return view }
         let flap = CAKeyframeAnimation(keyPath: "contentsRect")
-        flap.values = (0..<8).map { NSValue(rect: NSRect(x: CGFloat($0) / 8, y: 0, width: 1.0 / 8, height: 1)) }
+        flap.values = (0..<count).map { NSValue(rect: NSRect(x: CGFloat($0) * cell, y: 0, width: cell, height: 1)) }
         // Discrete: one more key time than values, from 0 to 1.
-        flap.keyTimes = (0...8).map { NSNumber(value: Double($0) / 8) }
+        flap.keyTimes = (0...count).map { NSNumber(value: Double($0) / Double(count)) }
         flap.calculationMode = .discrete
         flap.duration = 1.04
         flap.repeatCount = .infinity

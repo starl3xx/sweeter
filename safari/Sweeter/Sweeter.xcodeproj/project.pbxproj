@@ -14,6 +14,7 @@
 		4A5B8F3C306AC8D60046AF31 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F3B306AC8D60046AF31 /* ViewController.swift */; };
 		4A5B8F3F306AC8D60046AF31 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F3D306AC8D60046AF31 /* Main.storyboard */; };
 		4A5B8F41306AC8D70046AF31 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F40306AC8D70046AF31 /* Assets.xcassets */; };
+		4A5B8FD0306AC8D80046AF31 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8FD1306AC8D80046AF31 /* AppIcon.icon */; };
 		4A5B8F5D306AC8D80046AF31 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F5A306AC8D80046AF31 /* manifest.json */; };
 		4A5B8F5E306AC8D80046AF31 /* src in Resources */ = {isa = PBXBuildFile; fileRef = 4A5B8F5B306AC8D80046AF31 /* src */; };
 		4A5B8F60306AC8D80046AF31 /* TelemetryDeck in Frameworks */ = {isa = PBXBuildFile; productRef = 4A5B8F61306AC8D80046AF31 /* TelemetryDeck */; };
@@ -49,6 +50,7 @@
 		4A5B8F3B306AC8D60046AF31 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		4A5B8F3E306AC8D60046AF31 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		4A5B8F40306AC8D70046AF31 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4A5B8FD1306AC8D80046AF31 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		4A5B8F42306AC8D70046AF31 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4A5B8F5A306AC8D80046AF31 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../extension/manifest.json; sourceTree = SOURCE_ROOT; };
 		4A5B8F5B306AC8D80046AF31 /* src */ = {isa = PBXFileReference; lastKnownFileType = folder; name = src; path = ../../extension/src; sourceTree = SOURCE_ROOT; };
@@ -132,6 +134,7 @@
 				4A5B8FB6306AC8D80046AF31 /* IconPickerPopover.swift */,
 				4A5B8F3D306AC8D60046AF31 /* Main.storyboard */,
 				4A5B8F40306AC8D70046AF31 /* Assets.xcassets */,
+				4A5B8FD1306AC8D80046AF31 /* AppIcon.icon */,
 				4A5B8F42306AC8D70046AF31 /* Info.plist */,
 				4A5B8F31306AC8D60046AF31 /* Resources */,
 			);
@@ -221,6 +224,7 @@
 				4A5B8FC0306AC8D80046AF31 /* RELEASE-NOTES.md in Resources */,
 				4A5B8F3F306AC8D60046AF31 /* Main.storyboard in Resources */,
 				4A5B8F41306AC8D70046AF31 /* Assets.xcassets in Resources */,
+				4A5B8FD0306AC8D80046AF31 /* AppIcon.icon in Resources */,
 				4A5B8F5E306AC8D80046AF31 /* src in Resources */,
 				4A5B8F5D306AC8D80046AF31 /* manifest.json in Resources */,
 			);

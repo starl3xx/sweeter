@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""starl3xx's Sweeter bird, flapping: the loading screen's eight poses,
-built from the app icon's own painting (design/sweeter-icon-art.png).
+"""starl3xx's Sweeter bird, flapping: the loading screen's bird, built from
+the app icon's own painting (design/sweeter-icon-art.png).
 
-The bird is cut off the icon's sky, then split into a body that never moves
-and the swirl wing, which lifts from the shoulder in one arc. Four flight
-feathers, cut from the icon's own tail and painted with the swirl's next
-rings, fan out from under the wing as it rises. The resting pose is the
-icon itself. Eight poses, 130 ms each, looped (styles.js .boot-bird).
+The bird is cut off the icon's sky, then split into a body and the swirl
+wing, which lifts from the shoulder in one arc. Four flight feathers, cut
+from the icon's own tail and painted with the swirl's next rings, fan out
+from under the wing as it rises. The body sinks as the wing rises and is
+pushed up by the downstroke, stretching a little as it goes, and its tail,
+head and crest follow, each a little late. With the wing folded the bird is
+the icon's. One flap is 1040 ms, drawn in 24 frames, looped (styles.js
+.boot-bird).
 
   scripts/bird.sh            design/loader/sweeter-loader-sprite.png, then loader.sh
   scripts/bird.sh exports    every size and format, in build/bird/exports
@@ -31,15 +34,29 @@ ART = os.path.join(ROOT, 'design', 'sweeter-icon-art.png')
 SPRITE = os.path.join(ROOT, 'design', 'loader', 'sweeter-loader-sprite.png')
 EXPORTS = os.path.join(ROOT, 'build', 'bird', 'exports')
 
-# The motion. theta: the wing's lift per pose (degrees, 0 = folded as in the
-# icon); it rises over three poses, hangs a beat, comes down, overshoots a
-# little and settles. The feather tips trail the shoulder by `lag` of the
-# wing's speed; the shoulder rises by `lift` at the top; the body rises on
-# the downstroke (`bob`, px in a 256 px cell, up is positive).
+# The motion: one flap is eight keys, 130 ms apart, eased through and looped.
+# theta: the wing's lift (degrees, 0 = folded as in the icon); it rises slowly,
+# comes down fast, goes a little past folded and settles. The feather tips
+# trail the shoulder by `lag` of the wing's speed; the shoulder rises by `lift`
+# at the top. bob: the body's height (px in a 256 px cell, up is positive); it
+# sinks as the wing rises and is pushed up by the downstroke. The body
+# stretches by `stretch` at its fastest, and the tail, head and crest turn
+# about their roots after it, each a little late (`late`, in keys).
 POSE = dict(
     pivot=(715, 705), r0=120, r1=380,
-    theta=[0, 24, 58, 82, 72, 44, 12, -2], tmax=82, lag=0.22, lift=(-10, -70),
-    bob=[0.2, -0.6, -1.2, -1.2, -0.4, 0.8, 1.6, 1.0], shadow=0.22,
+    theta=[0, 12, 42, 74, 84, 50, 8, -6], tmax=84, lag=0.22, lift=(-10, -70),
+    bob=[2.6, 0.6, -1.8, -3.6, -4.0, -1.4, 2.6, 4.0], shadow=0.22,
+    middle=(665, 690), stretch=0.03,
+    # What turns (degrees at the body's top speed, clockwise on screen), about
+    # which point, and the part of the painting that turns: all of it from
+    # `soft` px inside the outline, less toward the edge that joins the body.
+    tail=dict(deg=-7.0, late=0.7, pivot=(410, 690), soft=55,
+              region=[(462, 532), (420, 590), (385, 650), (360, 705), (350, 760), (352, 812),
+                      (300, 870), (150, 820), (150, 380), (420, 370), (480, 470)]),
+    head=dict(deg=1.8, late=0.3, pivot=(800, 640), soft=230,
+              region=[(350, 600), (1000, 640), (1250, 640), (1250, 60), (350, 60)]),
+    crest=dict(deg=-7.0, late=1.1, pivot=(828, 292), soft=40,
+               region=[(740, 292), (905, 300), (920, 180), (740, 180)]),
     # Flight feathers: direction from the shoulder (degrees) and length, folded
     # under the wing (rest) and fanned out (open), back feather first.
     fan=dict(base=40, width=(55, 85), occl=0.16, stack_shadow=0.1,
@@ -47,7 +64,8 @@ POSE = dict(
              feathers=[((150, 230), (146, 360)), ((146, 215), (132, 340)),
                        ((142, 200), (118, 310)), ((138, 185), (104, 270))]),
 )
-MS = 130  # per pose
+MS = 130      # between keys
+FRAMES = 24   # drawn per flap for the loading screen (43 ms each)
 
 # Same size and place in the cell as the first sprite's resting pose: the
 # bird 221 px wide at (20, 32) in a 256 px cell.
@@ -110,11 +128,12 @@ def save_png(rgba, path):
 
 # ---------------------------------------------------------------- the bird off the sky
 
-def matte():
+def matte(rim=True):
     """The bird with a clean alpha. The sky is estimated around the bird; a rim
     pixel's alpha is its projection onto the line from that sky color to the
     nearest solid bird color, so the painted sky rim light (bluish) drops out
-    and white feathers keep their edge."""
+    and white feathers keep their edge. `rim`: also dim the painted
+    rim light (see dim_rim), for the bird anywhere but on the icon's sky."""
     art = np.asarray(Image.open(ART).convert('RGB')).astype(np.float32) / 255
     k = art[..., 0] - art[..., 2]  # pink vs sky
     rough = ndi.binary_fill_holes(largest(ndi.binary_opening(k > 0.12, iterations=2)))
@@ -147,7 +166,32 @@ def matte():
     t = np.clip((alpha - 0.3) / 0.5, 0, 1)[..., None]
     fg = t * unmixed + (1 - t) * near
     fg[solid] = art[solid]
+    if rim:
+        fg = dim_rim(fg, core)
     return np.dstack([fg, alpha]).astype(np.float32)
+
+
+# The beak keeps its painted highlight (its top edge is one).
+BEAK = (950, 460, 1130, 610)
+
+
+def dim_rim(fg, core, depth=12):
+    """The painting lights the bird's outline with the sky: right on the icon,
+    a pale fringe anywhere else. Within `depth` px of the outline, a pixel
+    lighter than the plumage just inside it is pulled most of the way to that
+    color. The cream wing and the beak are left alone."""
+    deep = ndi.binary_erosion(core, iterations=depth + 2)
+    _, (iy, ix) = ndi.distance_transform_edt(~deep, return_indices=True)
+    inner = cv2.GaussianBlur(fg[iy, ix], (0, 0), 3)
+    band = 1 - np.clip(ndi.distance_transform_edt(core) / depth, 0, 1)
+    band[ndi.binary_dilation(poly_mask(WING, core.shape) > 0.5, iterations=8)] = 0
+    x0, y0, x1, y1 = BEAK
+    band[y0:y1, x0:] = 0
+    band = cv2.GaussianBlur(band.astype(np.float32), (0, 0), 1.5)
+    lum = lambda c: c @ np.array([0.299, 0.587, 0.114], np.float32)
+    over = np.clip((lum(fg) - lum(inner) * 1.02) / 0.12, 0, 1)
+    w = (0.85 * band * over)[..., None]
+    return fg * (1 - w) + inner * w
 
 
 # ---------------------------------------------------------------- wing and body
@@ -246,6 +290,45 @@ def split(master):
     rim = ndi.binary_dilation(wing_hard, iterations=12)
     return dict(body=seamed(hole | rim), body_rest=seamed(hole_rest | (rim & ~closed)),
                 body_a=body_a, wing=rgb, wing_a=wing_a)
+
+
+# ---------------------------------------------------------------- the eye, closing
+
+# The eye on the icon art: its center and radius. The lids meet on a line
+# below its middle that dips in the center (a content, closed eye).
+EYE = dict(at=(863, 468), r=46, meet=0.3, dip=0.3, lash=(0.30, 0.07, 0.17))
+
+
+class Eyelid:
+    """Plumage painted where the eye is (the fur's shading filled in from
+    around it; a lid is smooth), let in from above and below by `shut`
+    (0 open, 1 closed), with a dark lash line on the upper lid."""
+
+    def __init__(self, rgb):
+        H, W = rgb.shape[:2]
+        (cx, cy), r = EYE['at'], EYE['r']
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        self.dx, self.dy = xx - cx, yy - cy
+        d = np.hypot(self.dx, self.dy)
+        hole = d < r + 9
+        self.rgb = membrane(fill(rgb, ~hole, 6), ~hole).astype(np.float32)
+        self.disk = np.clip((r + 5 - d) / 3, 0, 1)
+        u = np.clip(self.dx / r, -1, 1)
+        self.meet = r * (EYE['meet'] + EYE['dip'] * (1 - u * u))   # where the lids meet, below the eye's middle
+        self.ends = np.clip((1 - np.abs(self.dx) / r) * 4, 0, 1)   # the lash line thins out at its ends
+
+    def paint(self, rgb, shut):
+        if shut <= 0.001:
+            return rgb
+        r = EYE['r']
+        upper = (-r - 4) * (1 - shut) + self.meet * shut
+        lower = (r + 4) * (1 - shut) + self.meet * shut
+        seen = np.clip((self.dy - upper) / 2 + 0.5, 0, 1) * np.clip((lower - self.dy) / 2 + 0.5, 0, 1)
+        a = (self.disk * (1 - seen))[..., None]
+        out = rgb * (1 - a) + self.rgb * a
+        w = 2.0 + 2.5 * shut
+        line = np.clip(1 - np.abs(self.dy - upper) / w, 0, 1) * self.disk * self.ends * min(1.0, shut * 3) * 0.9
+        return out * (1 - line[..., None]) + np.array(EYE['lash'], np.float32) * line[..., None]
 
 
 # ---------------------------------------------------------------- flight feathers
@@ -393,15 +476,74 @@ class Feathers:
 
 # ---------------------------------------------------------------- posing
 
+def spline(vals, p, loop=True):
+    """Catmull-Rom through evenly spaced keys at position p (in keys): the
+    value and its slope per key. A loop wraps; otherwise the ends hold."""
+    n = len(vals)
+    i = int(np.floor(p))
+    t = p - i
+    g = (lambda k: vals[k % n]) if loop else (lambda k: vals[min(max(k, 0), n - 1)])
+    p0, p1, p2, p3 = g(i - 1), g(i), g(i + 1), g(i + 2)
+    a, b, c = -p0 + p2, 2 * p0 - 5 * p1 + 4 * p2 - p3, -p0 + 3 * p1 - 3 * p2 + p3
+    return 0.5 * (2 * p1 + a * t + b * t * t + c * t ** 3), 0.5 * (a + 2 * b * t + 3 * c * t * t)
+
+
+# The body's fastest rise or fall in the loop (px per key), the unit for
+# everything that follows the body.
+VREF = max(abs(spline(POSE['bob'], k / 8)[1]) for k in range(8 * len(POSE['bob'])))
+
+
+def state(theta, bob, p, loop=True):
+    """The whole pose at position p (in keys) of the theta and bob keys. What
+    follows the body is its speed (-1 to 1, up is positive), each a little late."""
+    th, dth = spline(theta, p, loop)
+    y, _ = spline(bob, p, loop)
+    speed = lambda late: float(np.clip(spline(bob, p - late, loop)[1] / VREF, -1.5, 1.5))
+    return dict(th=th, dth=dth, bob=y, stretch=speed(0),
+                tail=speed(POSE['tail']['late']), head=speed(POSE['head']['late']), crest=speed(POSE['crest']['late']))
+
+
+def loop_state(p):
+    """The loader's pose at phase p of the flap (0 to 1)."""
+    return state(POSE['theta'], POSE['bob'], p * len(POSE['theta']))
+
+
 class Rig:
-    def __init__(self, pose=POSE):
+    def __init__(self, pose=POSE, rim=True):
         self.P = pose
-        master = matte()
+        master = matte(rim)
         self.L = split(master)
         H, W = self.L['body_a'].shape
         self.yy, self.xx = np.mgrid[0:H, 0:W].astype(np.float32)
         self.wing_pm = np.dstack([self.L['wing'] * self.L['wing_a'][..., None], self.L['wing_a']]).astype(np.float32)
         self.feathers = Feathers(master, pose['pivot'], pose['fan'])
+        self.bones = [(k, pose[k]['pivot'], self.weight(pose[k]['region'], pose[k]['soft'])) for k in ('tail', 'head', 'crest')]
+        self.lid = Eyelid(master[..., :3])
+
+    def weight(self, region, soft):
+        """How much of a bone's turn each pixel takes: 0 at the region's edge,
+        1 from `soft` px inside it, so the part bends where it joins the body."""
+        inside = poly_mask(region, self.xx.shape) > 0.5
+        t = np.clip(ndi.distance_transform_edt(inside) / soft, 0, 1).astype(np.float32)
+        return t * t * (3 - 2 * t)
+
+    def bend(self, pm, st):
+        """The body with its tail, head and crest turned a little about their
+        roots (degrees, clockwise on screen)."""
+        mx, my = self.xx.copy(), self.yy.copy()
+        moved = False
+        for key, (cx, cy), w in self.bones:
+            a = np.deg2rad(self.P[key]['deg'] * st[key])
+            if abs(a) < 1e-5:
+                continue
+            moved = True
+            c, s = np.cos(-a), np.sin(-a)
+            dx, dy = self.xx - cx, self.yy - cy
+            mx += w * (cx + c * dx - s * dy - self.xx)
+            my += w * (cy + s * dx + c * dy - self.yy)
+        if not moved:
+            return pm
+        return cv2.remap(pm, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
     def wing(self, f):
         """The wing with its feathers fanned by f, in the icon's frame."""
@@ -426,34 +568,46 @@ class Rig:
                         cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         return out[..., :3], out[..., 3]
 
-    def frame(self, i, cell=256, ss=4):
-        """Pose i as straight RGBA floats in a cell px square."""
+    def compose(self, st):
+        """The bird in pose `st`, premultiplied RGBA on the icon art's pixels
+        (before the body's rise and stretch: see `affine`)."""
         P, L = self.P, self.L
-        th = P['theta'][i]
-        n = len(P['theta'])
-        bend = -P['lag'] * (P['theta'][(i + 1) % n] - P['theta'][i - 1]) / 2
+        th = st['th']
         u = np.clip(th / P['tmax'], 0, 1)
         u = u * u * (3 - 2 * u)
-        wp, wa = self.lift(self.wing(u), th, bend, (P['lift'][0] * u, P['lift'][1] * u))
+        wp, wa = self.lift(self.wing(u), th, -P['lag'] * st['dth'], (P['lift'][0] * u, P['lift'][1] * u))
         # The wing's shadow on the body, only while it is off its resting spot.
         k = P['shadow'] * np.clip(abs(th) / 40, 0, 1)
         sh = np.roll(np.roll(cv2.GaussianBlur(wa, (0, 0), 14), 14, 0), 6, 1)
         # The crease the folded wing paints on the body fades as the wing lifts.
         w = np.clip(abs(th) / 25, 0, 1)
-        plate = L['body_rest'] * (1 - w) + L['body'] * w
-        bp = plate * (1 - k * sh)[..., None] * L['body_a'][..., None]
-        pm = np.dstack([wp + bp * (1 - wa[..., None]), wa + L['body_a'] * (1 - wa)]).astype(np.float32)
-        q = cell / 256
-        s = S256 * q * ss
-        M = np.float32([[s, 0, OX256 * q * ss], [0, s, (OY256 - P['bob'][i]) * q * ss]])
-        big = cv2.warpAffine(pm, M, (cell * ss, cell * ss), flags=cv2.INTER_LINEAR, borderValue=0)
+        plate = self.lid.paint(L['body_rest'] * (1 - w) + L['body'] * w, st.get('shut', 0))
+        body = self.bend(np.dstack([plate * (1 - k * sh)[..., None] * L['body_a'][..., None], L['body_a']]).astype(np.float32), st)
+        return np.dstack([wp, wa]) + body * (1 - wa[..., None])
+
+    def affine(self, st, s, ox, oy):
+        """Art px to output px at scale s and offset (ox, oy), with the body's
+        rise (bob, in px of a 256 px cell) and its stretch as it speeds up or
+        down: taller and a little narrower, about its middle."""
+        ax, ay = self.P['middle']
+        sy = 1 + self.P['stretch'] * st['stretch']
+        sx = 1 / np.sqrt(sy)
+        return np.float32([[s * sx, 0, s * ax * (1 - sx) + ox],
+                           [0, s * sy, s * (ay * (1 - sy) - st['bob'] / S256) + oy]])
+
+    def frame(self, st, cell=256, ss=4):
+        """Pose `st` as straight RGBA floats in a cell px square."""
+        q = cell / 256 * ss
+        M = self.affine(st, S256 * q, OX256 * q, OY256 * q)
+        big = cv2.warpAffine(self.compose(st), M, (cell * ss, cell * ss), flags=cv2.INTER_LINEAR, borderValue=0)
         small = cv2.resize(big, (cell, cell), interpolation=cv2.INTER_AREA)
         a = small[..., 3:4]
         rgb = np.where(a > 1e-4, small[..., :3] / np.maximum(a, 1e-4), 0)
         return np.dstack([np.clip(rgb, 0, 1), np.clip(a, 0, 1)])
 
-    def frames(self, cell=256, ss=4):
-        return [self.frame(i, cell, ss) for i in range(len(self.P['theta']))]
+    def frames(self, cell=256, ss=4, n=None):
+        n = n or FRAMES
+        return [self.frame(loop_state(i / n), cell, ss) for i in range(n)]
 
 
 # ---------------------------------------------------------------- exports
@@ -500,7 +654,7 @@ def run(cmd):
 
 
 def write_seq(frames, folder, cycles=1):
-    """PNGs f001.png... for ffmpeg: the poses repeated `cycles` times."""
+    """PNGs f001.png... for ffmpeg: the frames repeated `cycles` times."""
     os.makedirs(folder, exist_ok=True)
     n = 0
     paths = []
@@ -515,16 +669,16 @@ def write_seq(frames, folder, cycles=1):
     return paths
 
 
-FPS_POSE = f'1000/{MS}'      # one frame per pose
-FPS_VIDEO = f'4000/{MS}'     # 30.77 fps: each pose held exactly four frames
-CYCLES = 6                   # 6.24 s, so a video plays well where it can't loop
+CYCLE_MS = MS * len(POSE['theta'])       # one flap: 1040 ms
+FPS = f'{FRAMES * 1000}/{CYCLE_MS}'       # 23.08 fps: one drawn frame per video frame
+CYCLES = 6                                # 6.24 s, so a video plays well where it can't loop
 
 
 def video(seq, out, alpha):
-    src = ['ffmpeg', '-y', '-framerate', FPS_POSE, '-i', os.path.join(seq, 'f%03d.png'), '-vf', f'fps={FPS_VIDEO}']
+    src = ['ffmpeg', '-y', '-framerate', FPS, '-i', os.path.join(seq, 'f%03d.png')]
     ext = os.path.splitext(out)[1]
     if ext == '.mp4':
-        run(src[:-2] + ['-vf', f'fps={FPS_VIDEO},format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '16',
+        run(src + ['-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '16',
                         '-tune', 'animation', '-movflags', '+faststart', out])
     elif ext == '.webm':
         run(src + ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p' if alpha else 'yuv420p', '-crf', '24', '-b:v', '0',
@@ -539,35 +693,38 @@ def video(seq, out, alpha):
 def gif(seq, out, alpha):
     pal = 'palettegen=reserve_transparent=1:stats_mode=full' if alpha else 'palettegen=stats_mode=full'
     use = 'paletteuse=alpha_threshold=128:dither=sierra2_4a' if alpha else 'paletteuse=dither=sierra2_4a'
-    run(['ffmpeg', '-y', '-framerate', FPS_POSE, '-i', os.path.join(seq, 'f%03d.png'),
+    run(['ffmpeg', '-y', '-framerate', FPS, '-i', os.path.join(seq, 'f%03d.png'),
          '-filter_complex', f'[0:v]split[a][b];[a]{pal}[p];[b][p]{use}', '-loop', '0', out])
 
 
 def apng(seq, out):
-    run(['ffmpeg', '-y', '-framerate', FPS_POSE, '-i', os.path.join(seq, 'f%03d.png'), '-plays', '0', '-f', 'apng', out])
+    run(['ffmpeg', '-y', '-framerate', FPS, '-i', os.path.join(seq, 'f%03d.png'), '-plays', '0', '-f', 'apng', out])
 
 
 def webp(paths, out):
+    # Whole milliseconds a frame, which add up to the flap exactly.
     cmd = ['img2webp', '-loop', '0', '-min_size']
-    for p in paths:
-        cmd += ['-d', str(MS), '-lossy', '-q', '90', '-m', '6', p]
+    for i, p in enumerate(paths):
+        ms = (i + 1) * CYCLE_MS // len(paths) - i * CYCLE_MS // len(paths)
+        cmd += ['-d', str(ms), '-lossy', '-q', '90', '-m', '6', p]
     run(cmd + ['-o', out])
 
 
 README = """Sweeter bird, flapping
 ======================
 
-starl3xx's Sweeter bird from the loading screen: eight poses, {ms} ms each,
-looped ({cycle} ms a flap). Built from the app icon's painting by
+starl3xx's Sweeter bird from the loading screen: one flap in {frames} frames,
+{cycle} ms, looped. Built from the app icon's painting by
 design/loader/bird.py (scripts/bird.sh exports).
 
 transparent/   the bird alone, with soft alpha
-  sprite/      every pose in a row (8 cells), PNG, at each size
-  frames/      one PNG per pose
+  sprite/      every frame in a row ({frames} cells), PNG, at each size
+  frames/      one PNG per frame
   *.apng       animated PNG, full alpha (browsers; rename to .png if a tool wants it)
   *.webp       animated WebP, full alpha (browsers, Android)
   *.gif        GIF: its transparency is on or off per pixel, so the soft edge
-               is cut at half; prefer APNG or WebP where alpha matters
+               is cut at half, and it times frames in 10 ms steps, so it
+               plays a little fast; prefer APNG or WebP
   *.webm       VP9 video with alpha (Chrome, Firefox, Edge)
   *-hevc.mov   HEVC video with alpha (Safari, iOS, macOS apps)
   *-prores.mov ProRes 4444 with alpha, one flap, for editing (Final Cut,
@@ -579,8 +736,8 @@ light/, dark/  the bird on the loading screen's glow (classic theme)
 
 Sizes are the square cell in px; the bird fills about 86% of its width.
 120, 240 and 360 are the loading screen's 120 pt at 1x, 2x and 3x.
-Videos hold each pose exactly four frames at 30.77 fps and play the flap
-{cycles} times ({secs} s), except ProRes (once); set them to loop.
+Videos run at {fps} fps, one drawn frame each, and play the flap {cycles} times
+({secs} s), except ProRes (once); set them to loop.
 """
 
 
@@ -647,14 +804,15 @@ def exports():
                 print(look_name, shape, w, h)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    cycle = MS * len(POSE['theta'])
     with open(os.path.join(EXPORTS, 'README.txt'), 'w') as fh:
-        fh.write(README.format(ms=MS, cycle=cycle, cycles=CYCLES, secs=f'{CYCLES * cycle / 1000:.2f}'))
+        fh.write(README.format(frames=FRAMES, cycle=CYCLE_MS, cycles=CYCLES, fps=f'{FRAMES * 1000 / CYCLE_MS:.2f}',
+                               secs=f'{CYCLES * CYCLE_MS / 1000:.2f}'))
     print('exports in', EXPORTS)
 
 
 def sprite():
-    frames = Rig().frames(256, 4)
+    # At the size the app shows them (120 pt at 2x), so nothing resamples them.
+    frames = Rig().frames(240, 4)
     save_png(np.concatenate(frames, 1), SPRITE)
     print('wrote', os.path.relpath(SPRITE, ROOT))
 

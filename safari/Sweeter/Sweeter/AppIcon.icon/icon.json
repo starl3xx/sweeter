@@ -1,0 +1,74 @@
+{
+  "fill": {
+    "automatic-gradient": "srgb:0.49412,0.75294,0.98039,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name-specializations": [
+            {
+              "value": "bird.png"
+            },
+            {
+              "appearance": "dark",
+              "value": "bird-dark.png"
+            },
+            {
+              "appearance": "tinted",
+              "value": "bird-tinted.png"
+            }
+          ],
+          "name": "bird",
+          "glass": false
+        }
+      ],
+      "name": "bird",
+      "specular": false,
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name-specializations": [
+            {
+              "value": "sky.png"
+            },
+            {
+              "appearance": "dark",
+              "value": "sky-dark.png"
+            },
+            {
+              "appearance": "tinted",
+              "value": "sky-dark.png"
+            }
+          ],
+          "name": "sky",
+          "glass": false
+        }
+      ],
+      "name": "sky",
+      "specular": false,
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

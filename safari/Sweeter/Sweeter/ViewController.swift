@@ -231,11 +231,15 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         webView.load(URLRequest(url: xProURL))
     }
 
-    override func viewDidAppear() {
-        super.viewDidAppear()
-        guard let window = view.window else { return }
+    private var windowConfigured = false
+
+    func configureDeckWindow(_ window: NSWindow, restored: Bool) {
+        guard !windowConfigured else { return }
+        windowConfigured = true
         window.delegate = self
-        // The template window is titled and closable only.
+        window.isRestorable = true
+        window.identifier = account.isFirst ? Accounts.firstWindowID : Accounts.secondWindowID
+        window.restorationClass = DeckWindowRestoration.self
         window.styleMask.insert([.resizable, .miniaturizable, .fullSizeContentView])
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.title = Accounts.title(self)
@@ -247,11 +251,17 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // of about 280 points). X Pro keeps its layout at this width
         // (checked 2026-10-06 down to 360), so Sweeter's actions still work.
         window.minSize = NSSize(width: 360, height: 420)
-        if !window.setFrameUsingName(account.frameName("SweeterMain")) {
+        if !restored, account.isFirst, !window.setFrameUsingName(account.frameName("SweeterMain")) {
             window.setContentSize(NSSize(width: 1440, height: 900))
             window.center()
         }
         window.setFrameAutosaveName(account.frameName("SweeterMain"))
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        guard let window = view.window else { return }
+        configureDeckWindow(window, restored: false)
         // Once the window is up: a sheet needs it on screen.
         if let problem = storage.takeProblem() {
             DispatchQueue.main.async { [weak self] in self?.tellUnreadableSettings(problem.file, saves: problem.saves) }
@@ -1337,6 +1347,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             popup.navigationDelegate = popoutNav
             let window = QuietWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
+            window.isRestorable = false
             window.contentView = popup
             window.title = Accounts.title(self)
             window.setFrameAutosaveName("")
@@ -1372,6 +1383,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // out of Mission Control even when asked in (Jake, 2026-10-14).
         let panel = QuietWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
         panel.tabbingMode = .disallowed
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.title = Accounts.title(self, "New post")
@@ -1844,6 +1856,13 @@ final class QuietWindow: NSWindow {
 }
 
 final class SweeterWindow: NSWindow {
+    override func awakeFromNib() {
+        super.awakeFromNib()
+        isRestorable = true
+        identifier = Accounts.firstWindowID
+        restorationClass = DeckWindowRestoration.self
+    }
+
     /// The sidebar and the columns at their own widths, in points (0: not
     /// reported yet).
     var fitContentWidth: CGFloat = 0
@@ -2098,6 +2117,7 @@ final class LiveVideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, W
         web.uiDelegate = self
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         window.title = "Live Video"
         window.tabbingMode = .disallowed
         // Beside Sweeter in full screen too, as the compose window is.

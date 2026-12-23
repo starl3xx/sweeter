@@ -46,6 +46,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Purchase.shared.resume()
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Keep deck window Spaces across ⌘Q and updates even when macOS's
+        // global "Close windows when quitting an application" is on.
+        UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": true])
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Permission is asked for when alerts are turned on (the page calls
         // notifyRequest), not here: a prompt at launch has no context.

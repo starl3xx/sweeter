@@ -59,10 +59,26 @@ final class Account {
     }
 }
 
+@objc(SweeterDeckWindowRestoration)
+@MainActor
+final class DeckWindowRestoration: NSObject, NSWindowRestoration {
+    static func restoreWindow(
+        withIdentifier identifier: NSUserInterfaceItemIdentifier,
+        state: NSCoder,
+        completionHandler: @escaping (NSWindow?, Error?) -> Void
+    ) {
+        completionHandler(Accounts.restoreDeckWindow(identifier: identifier), nil)
+    }
+}
+
 @MainActor
 enum Accounts {
     private static let idKey = "SweeterSecondAccount"
     private static let removedKey = "SweeterRemovedAccounts"
+
+    static let firstWindowID = NSUserInterfaceItemIdentifier("SweeterDeckFirst")
+    static let secondWindowID = NSUserInterfaceItemIdentifier("SweeterDeckSecond")
+    private static var restoredIDs: Set<NSUserInterfaceItemIdentifier> = []
 
     /// The first account's window, from the storyboard.
     private(set) static weak var first: ViewController?
@@ -93,9 +109,35 @@ enum Accounts {
         }
         for id in UserDefaults.standard.stringArray(forKey: removedKey) ?? [] { if let id = UUID(uuidString: id) { erase(id) } }
         guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
-        open(id)
-        // The first account's window starts in front, as without a second.
-        first?.view.window?.makeKeyAndOrderFront(nil)
+        if second == nil {
+            _ = open(id, restored: false)
+            // Keep the first account in front on a fresh open, without pulling
+            // a restored first window off its saved Space.
+            if !restoredIDs.contains(firstWindowID) {
+                first?.view.window?.makeKeyAndOrderFront(nil)
+            }
+        } else {
+            retitle()
+        }
+    }
+
+    /// Hands AppKit an account deck window so macOS places it back into its
+    /// previous Mission Control Space and fullscreen state on relaunch.
+    static func restoreDeckWindow(identifier: NSUserInterfaceItemIdentifier) -> NSWindow? {
+        if identifier == firstWindowID {
+            let win = first?.view.window ?? NSApp.windows.first { $0.identifier == firstWindowID }
+            guard let win else { return nil }
+            let vc = first ?? (win.contentViewController as? ViewController)
+            restoredIDs.insert(firstWindowID)
+            vc?.configureDeckWindow(win, restored: true)
+            return win
+        }
+        if identifier == secondWindowID {
+            guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return nil }
+            restoredIDs.insert(secondWindowID)
+            return open(id, restored: true)
+        }
+        return nil
     }
 
     /// Whose window it is: nil for About, an update's window, a panel.
@@ -106,20 +148,35 @@ enum Accounts {
 
     // MARK: Adding and removing
 
-    private static func open(_ id: UUID) {
+    @discardableResult
+    private static func open(_ id: UUID, restored: Bool = false) -> NSWindow {
+        if let existing = secondWindow { return existing }
         let vc = ViewController(account: Account(second: id))
         let window = SweeterWindow(contentViewController: vc)
         window.isReleasedWhenClosed = false
-        window.isRestorable = false
+        window.isRestorable = true
+        window.identifier = secondWindowID
+        window.restorationClass = DeckWindowRestoration.self
         second = vc
         secondWindow = window
-        // Its first time: beside the first account's window, not over it.
-        if !window.setFrameUsingName(vc.account.frameName("SweeterMain")), let home = first?.view.window {
-            window.setFrame(home.frame.offsetBy(dx: 32, dy: -32), display: false)
-            window.saveFrame(usingName: vc.account.frameName("SweeterMain"))
+        if !restored {
+            // Its first time: beside the first account's window, not over it.
+            if !window.setFrameUsingName(vc.account.frameName("SweeterMain")) {
+                if let home = first?.view.window {
+                    window.setFrame(home.frame.offsetBy(dx: 32, dy: -32), display: false)
+                } else {
+                    window.setContentSize(NSSize(width: 1440, height: 900))
+                    window.center()
+                }
+                window.saveFrame(usingName: vc.account.frameName("SweeterMain"))
+            }
         }
-        window.makeKeyAndOrderFront(nil)
+        vc.configureDeckWindow(window, restored: restored)
+        if !restored {
+            window.makeKeyAndOrderFront(nil)
+        }
         retitle()
+        return window
     }
 
     static func add() {
@@ -185,6 +242,7 @@ enum Accounts {
         if SettingsWindowController.made { SettingsWindowController.shared.forget(vc) }
         LiveVideoWindow.shared.close(for: vc.account)
         vc.shutDown()
+        secondWindow?.isRestorable = false
         secondWindow?.setFrameAutosaveName("")
         secondWindow?.delegate = nil
         secondWindow?.close()

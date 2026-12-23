@@ -236,6 +236,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         panel.titlebarAppearsTransparent = true
         panel.titlebarSeparatorStyle = .none
         panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
         panel.minSize = NSSize(width: 480, height: 360)
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.delegate = self

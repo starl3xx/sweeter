@@ -472,7 +472,7 @@ final class ComposePill: NSButton {
     }
 }
 
-/// “Add Another Post” under the post: a dashed row where the thread
+/// “Add another post” under the post: a dashed row where the thread
 /// grows, in the theme's quiet text color, and its accent while pointed at.
 final class ComposeAddRow: NSButton {
     private var hovering = false {

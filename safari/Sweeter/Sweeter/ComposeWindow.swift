@@ -484,7 +484,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private let countLabel = NSTextField(labelWithString: "")
     private let postButton = ComposeAccentButton(title: "Post", target: nil, action: nil)
     /// Where a thread grows: right under the post being written.
-    private let addRow = ComposeAddRow("Add Another Post")
+    private let addRow = ComposeAddRow("Add another post")
     /// Who is posting: the picture, the name and the handle.
     private let avatarView = ComposeAvatar()
     private let nameLabel = NSTextField(labelWithString: "")
@@ -739,7 +739,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         nameRow.alignment = .centerY
 
         // The body: the thread's rows, the text, media, a poll, a card and
-        // Add Another Post, scrolling as one when it outgrows the window.
+        // Add another post, scrolling as one when it outgrows the window.
         let body = NSStackView(views: [prevRows, textView, mediaScroll, pollView, cardBox, cardBig, addRow, nextRows])
         body.orientation = .vertical
         body.alignment = .leading
@@ -827,7 +827,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         divider.translatesAutoresizingMaskIntoConstraints = false
         divider.heightAnchor.constraint(equalToConstant: 24).isActive = true
         divider.widthAnchor.constraint(equalToConstant: 1).isActive = true
-        // The bar spans the column, its edges under Add Another Post's: the
+        // The bar spans the column, its edges under Add another post's: the
         // tools at the left, the count and Post at the right, room between.
         let room = NSView()
         room.translatesAutoresizingMaskIntoConstraints = false

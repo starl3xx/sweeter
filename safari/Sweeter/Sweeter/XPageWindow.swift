@@ -106,6 +106,7 @@ final class XPageWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         watches = []
         web.pauseAllMediaPlayback()
         web.stopLoading()
+        web.setMicrophoneCaptureState(.none)
         web.navigationDelegate = nil
         web.uiDelegate = nil
         window.contentView = nil
@@ -141,6 +142,14 @@ final class XPageWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = false
         panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+    }
+
+    /// The microphone, for a voice note in a chat, a Space, or Grok: X's own
+    /// page only, and WebKit asks each time the page starts to use it. Never
+    /// the camera.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        let x = origin.protocol == "https" && ViewController.isX(origin.host.lowercased())
+        decisionHandler(x && frame.isMainFrame && type == .microphone ? .prompt : .deny)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }

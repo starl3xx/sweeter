@@ -16,6 +16,11 @@ import Cocoa
 // MARK: - Payload
 
 struct LightboxPayload: Decodable {
+    struct Person: Decodable {
+        let name: String
+        let handle: String
+    }
+
     struct Item: Decodable {
         let type: String // "photo" | "video" | "gif"
         let url: String
@@ -26,6 +31,9 @@ struct LightboxPayload: Decodable {
         let hls: String?
         let w: Double?
         let h: Double?
+        /// The people tagged in it, and whose video it is.
+        let tags: [Person]?
+        let from: Person?
     }
 
     let token: Int
@@ -164,6 +172,51 @@ private final class LightboxPhotoView: NSScrollView {
     }
 }
 
+// MARK: - A person's name
+
+/// A name to click in the caption. It takes no keys: the arrows and Space
+/// stay the viewer's.
+private final class PersonButton: NSButton {
+    private let run: (NSButton) -> Void
+
+    init(_ title: String, tip: String, run: @escaping (NSButton) -> Void) {
+        self.run = run
+        super.init(frame: .zero)
+        isBordered = false
+        refusesFirstResponder = true
+        toolTip = tip
+        setButtonType(.momentaryChange)
+        lineBreakMode = .byTruncatingTail
+        self.title = title
+        paint(under: false)
+        // Long names share the row: each gives way, and none disappears.
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        widthAnchor.constraint(lessThanOrEqualToConstant: 200).isActive = true
+        widthAnchor.constraint(greaterThanOrEqualToConstant: min(70, ceil(intrinsicContentSize.width))).isActive = true
+        target = self
+        action = #selector(pressed)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func paint(under: Bool) {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: NSColor(white: 1, alpha: 0.92),
+            .underlineStyle: under ? NSUnderlineStyle.single.rawValue : 0,
+            .paragraphStyle: style,
+        ])
+    }
+
+    @objc private func pressed() { run(self) }
+    override func mouseEntered(with event: NSEvent) { paint(under: true) }
+    override func mouseExited(with event: NSEvent) { paint(under: false) }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+}
+
 // MARK: - Lightbox Window
 
 private final class LightboxNSWindow: NSWindow {
@@ -200,6 +253,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private let countLabel = NSTextField(labelWithString: "")
     private let captionBar = NSVisualEffectView()
     private let captionLabel = NSTextField(wrappingLabelWithString: "")
+    private let peopleRow = NSStackView()
     private let dotsStack = NSStackView()
 
     private var prevBtnRef: NSButton!
@@ -225,6 +279,8 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private var sharePicker: NSSharingServicePicker?
 
     var onClose: ((Int) -> Void)?
+    /// A name was clicked: whose profile to open.
+    var onPerson: ((String) -> Void)?
     var window: NSWindow { panel }
     var isVisible: Bool { panel.isVisible }
 
@@ -355,7 +411,12 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         dotsStack.spacing = 6
         dotsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let capStack = NSStackView(views: [captionLabel, dotsStack])
+        peopleRow.orientation = .horizontal
+        peopleRow.alignment = .firstBaseline
+        peopleRow.spacing = 0
+        peopleRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let capStack = NSStackView(views: [captionLabel, peopleRow, dotsStack])
         capStack.orientation = .vertical
         capStack.alignment = .centerX
         capStack.spacing = 6
@@ -489,7 +550,8 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             cap.append(NSAttributedString(string: "\nALT  \(alt)", attributes: [.font: NSFont.systemFont(ofSize: 11.5), .foregroundColor: NSColor(white: 1, alpha: 0.68)]))
         }
         captionLabel.attributedStringValue = cap
-        captionBar.isHidden = cap.length == 0 && !many
+        showPeople(item)
+        captionBar.isHidden = cap.length == 0 && !many && peopleRow.isHidden
 
         // Dots
         for v in dotsStack.arrangedSubviews {
@@ -520,6 +582,68 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         }
         // Only the video it was opened for.
         startAt = 0
+    }
+
+    /// “With Amy, Bob and 5 others” under the words, as a post says it in its
+    /// column (render.js mediaNotes): up to three by name, else two.
+    private func showPeople(_ item: LightboxPayload.Item) {
+        for v in peopleRow.arrangedSubviews {
+            peopleRow.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
+        let tags = item.tags ?? []
+        peopleRow.isHidden = tags.isEmpty && item.from == nil
+        if let from = item.from {
+            peopleRow.addArrangedSubview(quiet("From "))
+            peopleRow.addArrangedSubview(PersonButton(from.name, tip: "@\(from.handle)") { [weak self] _ in self?.open(from) })
+            if !tags.isEmpty { peopleRow.addArrangedSubview(quiet("  ·  ")) }
+        }
+        guard !tags.isEmpty else { return }
+        let some = tags.count <= 3 ? tags : Array(tags.prefix(2))
+        let rest = Array(tags.dropFirst(some.count))
+        peopleRow.addArrangedSubview(quiet("With "))
+        for (i, person) in some.enumerated() {
+            if i > 0 {
+                let last = rest.isEmpty && i == some.count - 1
+                // The comma sits against the name: both have a margin.
+                if !last, let name = peopleRow.arrangedSubviews.last { peopleRow.setCustomSpacing(-4, after: name) }
+                peopleRow.addArrangedSubview(quiet(last ? "and " : ", "))
+            }
+            peopleRow.addArrangedSubview(PersonButton(person.name, tip: "@\(person.handle)") { [weak self] _ in self?.open(person) })
+        }
+        guard !rest.isEmpty else { return }
+        peopleRow.addArrangedSubview(quiet("and "))
+        let others = PersonButton("\(rest.count) others", tip: "Everyone tagged in this photo") { [weak self] button in
+            let menu = NSMenu()
+            for person in rest {
+                let item = NSMenuItem(title: "\(person.name)  @\(person.handle)", action: #selector(MediaLightboxController.pickPerson(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = person.handle
+                menu.addItem(item)
+            }
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+        }
+        others.setContentCompressionResistancePriority(.required, for: .horizontal)
+        peopleRow.addArrangedSubview(others)
+    }
+
+    private func quiet(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = NSColor(white: 1, alpha: 0.6)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return label
+    }
+
+    @objc private func pickPerson(_ sender: NSMenuItem) {
+        guard let handle = sender.representedObject as? String else { return }
+        open(LightboxPayload.Person(name: "", handle: handle))
+    }
+
+    /// Their profile is in Sweeter's window, so the viewer makes way.
+    private func open(_ person: LightboxPayload.Person) {
+        close()
+        onPerson?(person.handle)
     }
 
     private func loadPhoto(_ item: LightboxPayload.Item, token: Int) {

@@ -2312,10 +2312,13 @@
   // The person’s name block in an open profile stack, and the stack itself
   // (the nearest ancestor holding a Close stack button).
   // Exact handle match (a name can contain “@other”; one handle can be the
-  // start of another), and never inside a delegated column.
+  // start of another), and never inside a delegated column. The handle is a
+  // text of its own, the last one that looks like one: “Follows you” comes
+  // right after it, with no space (seen 2026-12-23).
   function profileName(h) {
-    const re = new RegExp('@' + String(h).replace(/[^A-Za-z0-9_]/g, '') + '(?![A-Za-z0-9_])', 'i');
-    return Array.from(document.querySelectorAll('[data-testid="UserName"]')).find((n) => re.test(n.textContent || '') && allowed(n)) || null;
+    const at = '@' + String(h).toLowerCase();
+    const said = (n) => (leaves(n, (t) => /^@\w{1,15}$/.test(t)).pop() || { textContent: '' }).textContent.trim().toLowerCase();
+    return Array.from(document.querySelectorAll('[data-testid="UserName"]')).find((n) => said(n) === at && allowed(n)) || null;
   }
 
   function profileStack(h) {
@@ -2333,7 +2336,7 @@
   function knownFollowers(handle) {
     const h = String(handle).toLowerCase();
     const stack = profileStack(h);
-    const link = stack && Array.from(stack.querySelectorAll('a[href$="/followers_you_follow"]')).find((a) => (a.getAttribute('href') || '').toLowerCase() === '/' + h + '/followers_you_follow');
+    const link = stack && Array.from(stack.querySelectorAll('a[href$="/followers_you_follow"]')).find((a) => ((hrefPath(a) || {}).pathname || '').toLowerCase() === '/' + h + '/followers_you_follow');
     const text = link ? (link.textContent || '').replace(/\s+/g, ' ').trim() : '';
     if (!text) return null;
     return { text, pics: Array.from(link.querySelectorAll('img')).map((i) => i.src).filter((s) => /^https:\/\/pbs\.twimg\.com\//.test(s)).slice(0, 3) };

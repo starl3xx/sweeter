@@ -5288,10 +5288,13 @@
         if (r.col) p.col = r.col;
         if (r.pushed) {
           p.pushed = true;
-          if (profStack) profStack.levels++;
+          // A tag in the profile kept its levels (tagFromProfile): this is one
+          // more of them, until closePeople goes back.
+          if (p.stack) p.stack.levels++;
+          else if (profStack) profStack.levels++;
           else profStack = { handle: p.handle, key: p.key, col: r.col || null, levels: 1 };
           // The sheet closed while X Pro was still opening the list.
-          if (!prof) {
+          if (!prof && !p.stack) {
             holds.add('profile');
             closeProfileStack();
             settleAfterProfile();

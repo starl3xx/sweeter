@@ -12896,10 +12896,15 @@
         { passive: true },
       );
       root.addEventListener('contextmenu', (e) => {
-        if (!native || !native.menu) return;
         const raw = e.target;
         const t = raw && raw.nodeType === 3 ? raw.parentElement : raw;
         if (!t || !t.closest) return;
+        const head = t.closest('.col > .ch');
+        if (head && !t.closest('input')) {
+          e.preventDefault();
+          return showColumnMenu(cols.get(c.vid) || c, head);
+        }
+        if (!native || !native.menu) return;
         if (t.closest('textarea, input, select')) return;
         if (clickOnSelection(e, d, root, t)) return;
         e.preventDefault();

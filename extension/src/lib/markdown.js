@@ -164,10 +164,11 @@
         while (s[i + n] === c) n++;
         const prev = s[i - 1] || ' ';
         const next = s[i + n] || ' ';
-        // An underscore inside a word is part of it (snake_case).
-        const inWord = c === '_' && WORD.test(prev) && WORD.test(next);
+        // An underscore opens only before a word and closes only after one:
+        // snake_case and name_(x) keep theirs.
+        const under = c === '_';
         flush();
-        parts.push({ c, n, open: !inWord && !/\s/.test(next), close: !inWord && !/\s/.test(prev) });
+        parts.push({ c, n, open: !/\s/.test(next) && !(under && WORD.test(prev)), close: !/\s/.test(prev) && !(under && WORD.test(next)) });
         i += n;
         continue;
       }
@@ -256,7 +257,7 @@
       if (!rule && /^ *(?:[-*+]|\d{1,9}[.)])[ \t]/.test(line)) {
         if (item >= 0 && pad >= item + 2) return null; // a list in a list
         item = pad;
-      } else if (rule || /^ {0,3}(#{1,6}[ \t]|>)/.test(line) || (!open && pad < 2)) item = -1; // the list ended
+      } else if (pad < Math.max(0, item) + 2 && (rule || !open || /^ {0,3}(#{1,6}[ \t]|>)/.test(line))) item = -1; // not in the item: the list ended
       if (rule) {
         out.push({ t: 'hr' });
         open = null;

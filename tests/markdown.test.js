@@ -29,7 +29,7 @@ test('markdown: plain blocks are read; what it doesn’t know stays as written',
   ]);
   eq(M.blocks(' - a\n - b\n\ntext\n\n  - c').map((b) => b.t), ['ul', 'ul', 'p', 'ul']);
   eq(M.blocks('- a\n\n# H\n\n  - c\n\n---\n   - d').map((b) => b.t), ['ul', 'h1', 'ul', 'hr', 'ul']);
-  for (const src of ['- a\n\n  more of a\n\n  - nested', '- a\n    - nested', '- a\n  - nested', '- a\n\n  - nested', '1. a\n   - nested\n2. b', '<div>hi</div>', '![pic](https://example.com/p.png)', '| a | b |\n|---|']) eq(M.blocks(src), [{ t: 'code', text: src, lang: '' }]);
+  for (const src of ['- a\n\n  # H\n\n  - nested', '- a\n  > q\n  - nested', '- a\n\n  more of a\n\n  - nested', '- a\n    - nested', '- a\n  - nested', '- a\n\n  - nested', '1. a\n   - nested\n2. b', '<div>hi</div>', '![pic](https://example.com/p.png)', '| a | b |\n|---|']) eq(M.blocks(src), [{ t: 'code', text: src, lang: '' }]);
   eq(M.blocks(''), []);
   eq(M.blocks(null), []);
   eq(M.blocks('\n \n'), []);
@@ -40,6 +40,8 @@ test('markdown: text styles, and no markup from the author', () => {
   eq(M.inline('**a** __b__ *c* _d_ ~~e~~ ***f*** **g *h***'), '<strong>a</strong> <strong>b</strong> <em>c</em> <em>d</em> <s>e</s> <em><strong>f</strong></em> <strong>g <em>h</em></strong>');
   eq(M.inline('**a ***b*** c** *d **e** f* **g*h**'), '<strong>a <em><strong>b</strong></em> c</strong> <em>d <strong>e</strong> f</em> <strong>g*h</strong>');
   eq(M.inline('**a** ** b ** *c\\*d* **e'), '<strong>a</strong> ** b ** <em>c*d</em> **e');
+  for (const id of ['name_(x)_y', 'a_.b_', 'on_*.js_', 'f_(a_b)']) eq(M.inline(id), id);
+  eq(M.inline('_(z)_ _q_!'), '<em>(z)</em> <em>q</em>!');
   eq(M.inline('**a *b c** d'), '<strong>a *b c</strong> d'); // a stray star inside
   eq(M.inline('**a中*文***'), '<strong>a中<em>文</em></strong>');
   eq(M.inline('*a**b* **a**b** ~a~ ~~~~ __init__ _a_b ~~*x*~~'), '<em>a**b</em> <strong>a</strong>b** ~a~ ~~~~ <strong>init</strong> _a_b <s><em>x</em></s>');

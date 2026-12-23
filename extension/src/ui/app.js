@@ -4711,8 +4711,7 @@
     function returnToReader(back) {
       if (!back) return;
       if (!rd) {
-        // A new token: a load still queued for it would start too soon.
-        setReader(Object.assign(back.rd, { token: ++rdToken }));
+        setReader(back.rd);
         // The body may have come while the profile was in front.
         const full = rd.state === 'ready' ? null : articleOf(rd.id);
         if (full) Object.assign(rd, { post: full, state: 'ready' });
@@ -4758,10 +4757,14 @@
       // and a level opened and closed over it would close the pane’s too.
       if (full && Array.from(cols.values()).some((c) => c.detail && c.detail.id === post.id)) return;
       if (full && rdTried.has(post.id)) return;
+      // Only the last load asked for counts: one queued before a profile
+      // came in front would start too soon after it.
+      const load = (rd.load = (rd.load || 0) + 1);
+      const current = () => !!rd && rd.token === token && rd.load === load;
       rdLoads = rdLoads.then(async () => {
-        while (settle && rd && rd.token === token && (profOpening || holds.has('profile'))) await new Promise((done) => setTimeout(done, 100));
+        while (settle && current() && (profOpening || holds.has('profile'))) await new Promise((done) => setTimeout(done, 100));
         // Closed, or another article, while it waited; or all there now.
-        if (!rd || rd.token !== token) return;
+        if (!current()) return;
         const now = articleOf(post.id);
         if (now && (embedsLoaded(now) || rdTried.has(post.id))) return rd.state === 'ready' ? renderReader(false) : readerDetail(post.id);
         const hold = 'article:' + token;
@@ -4769,13 +4772,24 @@
         try {
           const r = await xpro.loadArticle({ id: post.id, handle: post.author.handle, mapping: target(key).m, hint: hintFor(post.id, key), ready: () => !!articleOf(post.id), settled: () => embedsLoaded(articleOf(post.id)) });
           if (r.ok) rdTried.add(post.id);
-          else readerFailed(token, r.reason);
+          else if (current()) readerFailed(token, r.reason);
         } catch (e) {
-          readerFailed(token, 'error');
+          if (current()) readerFailed(token, 'error');
         } finally {
           setTimeout(() => holds.delete(hold), 900);
         }
       });
+    }
+
+    // Once nothing loads for this reader and no profile opened from it is in
+    // front, opening or closing: an action of its bar can act in X Pro.
+    async function readerIdle(token) {
+      const away = () => (rd ? rd.token === token && !prof && (profOpening || holds.has('profile')) : prof && prof.back && prof.back.rd.token === token);
+      for (let seen = null; seen !== rdLoads; ) {
+        seen = rdLoads;
+        await seen;
+        while (away()) await new Promise((done) => setTimeout(done, 100));
+      }
     }
 
     // ---------- a thread as an article ----------
@@ -12095,13 +12109,14 @@
         };
         const name = act.dataset.act;
         if (inReader && name !== 'copy' && name !== 'open') {
-          // Once that load is done, and only while this reader is open; a
-          // redrawn bar acts through its current button.
+          // Once that load is done, and only while this reader is open (or
+          // comes back from a profile); a redrawn bar acts through its
+          // current button.
           const tok = rd && rd.token;
           const slot = tok + ':' + name; // per reader: a closed one blocks nothing
           if (rdQueued.has(slot)) return;
           rdQueued.add(slot);
-          rdLoads.then(() => {
+          readerIdle(tok).then(() => {
             rdQueued.delete(slot);
             if (!rd || rd.token !== tok) return;
             if (act.isConnected) return runAct();

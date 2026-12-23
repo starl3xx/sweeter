@@ -71,6 +71,240 @@ final class DeckWindowRestoration: NSObject, NSWindowRestoration {
     }
 }
 
+/// Saves and restores each account deck window's Mission Control Space UUID
+/// across quits and updates. macOS 15+ AppKit state restoration no longer
+/// persists per-window Space assignments across manual quits/relaunches, so
+/// Sweeter queries and moves its own deck windows through SkyLight's
+/// per-connection Space APIs (which work inside the App Sandbox for an app's
+/// own windows). All symbols load dynamically and fail silently if unavailable.
+@MainActor
+enum DeckSpaces {
+    private typealias MainConnectionFn = @convention(c) () -> Int32
+    private typealias CopyManagedDisplaySpacesFn = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    private typealias CopySpacesForWindowsFn = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+    private typealias MoveWindowsToManagedSpaceFn = @convention(c) (Int32, CFArray, UInt64) -> Void
+
+    private struct API {
+        let mainConnection: MainConnectionFn
+        let copyManagedDisplaySpaces: CopyManagedDisplaySpacesFn
+        let copySpacesForWindows: CopySpacesForWindowsFn
+        let moveWindowsToManagedSpace: MoveWindowsToManagedSpaceFn
+    }
+
+    private struct Snapshot {
+        let userSpaces: [(id: UInt64, uuid: String)]
+        let activeSpaceIDs: Set<UInt64>
+    }
+
+    private static let api: API? = {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+              let sMain = dlsym(handle, "SLSMainConnectionID"),
+              let sDisplays = dlsym(handle, "SLSCopyManagedDisplaySpaces"),
+              let sWinSpaces = dlsym(handle, "SLSCopySpacesForWindows"),
+              let sMove = dlsym(handle, "SLSMoveWindowsToManagedSpace") else { return nil }
+        return API(
+            mainConnection: unsafeBitCast(sMain, to: MainConnectionFn.self),
+            copyManagedDisplaySpaces: unsafeBitCast(sDisplays, to: CopyManagedDisplaySpacesFn.self),
+            copySpacesForWindows: unsafeBitCast(sWinSpaces, to: CopySpacesForWindowsFn.self),
+            moveWindowsToManagedSpace: unsafeBitCast(sMove, to: MoveWindowsToManagedSpaceFn.self)
+        )
+    }()
+
+    /// Mask for SLSCopySpacesForWindows covering current, other, and all user Spaces.
+    private static let allSpacesMask: Int32 = 0x7
+
+    private static var observing = false
+    /// Accounts whose launch Space restore has finished; prevents launch-time
+    /// window events from overwriting saved Spaces before restore runs.
+    private static var ready: Set<String> = []
+    private static var recordWork: DispatchWorkItem?
+
+    private static func spaceKey(for account: Account) -> String {
+        account.frameName("SweeterDeckSpace")
+    }
+
+    private static func snapshot() -> Snapshot? {
+        guard let api else { return nil }
+        let cid = api.mainConnection()
+        guard cid != 0,
+              let displays = api.copyManagedDisplaySpaces(cid)?.takeRetainedValue() as? [[String: Any]] else { return nil }
+        var userSpaces: [(id: UInt64, uuid: String)] = []
+        var activeSpaceIDs: Set<UInt64> = []
+        for display in displays {
+            if let current = display["Current Space"] as? [String: Any],
+               let curID = (current["ManagedSpaceID"] as? NSNumber)?.uint64Value {
+                activeSpaceIDs.insert(curID)
+            }
+            guard let spaces = display["Spaces"] as? [[String: Any]] else { continue }
+            for space in spaces {
+                // Only normal desktop Spaces (type 0); skip fullscreen/system Spaces.
+                guard (space["type"] as? NSNumber)?.intValue == 0,
+                      let sid = (space["ManagedSpaceID"] as? NSNumber)?.uint64Value,
+                      let uuid = space["uuid"] as? String, !uuid.isEmpty else { continue }
+                userSpaces.append((sid, uuid))
+            }
+        }
+        return Snapshot(userSpaces: userSpaces, activeSpaceIDs: activeSpaceIDs)
+    }
+
+    private static func userSpaceIDs(of window: NSWindow, validIDs: Set<UInt64>) -> [UInt64] {
+        guard let api, window.windowNumber > 0 else { return [] }
+        let cid = api.mainConnection()
+        guard cid != 0 else { return [] }
+        let wids = [NSNumber(value: window.windowNumber)] as CFArray
+        guard let raw = api.copySpacesForWindows(cid, allSpacesMask, wids)?.takeRetainedValue() as? [NSNumber] else { return [] }
+        return raw.map(\.uint64Value).filter { validIDs.contains($0) }
+    }
+
+    static func startObserving() {
+        guard !observing else { return }
+        observing = true
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { scheduleRecord() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { recordAll() }
+        }
+    }
+
+    static func markReady(_ account: Account) {
+        ready.insert(account.id)
+    }
+
+    static func clear(for account: Account) {
+        recordWork?.cancel()
+        recordWork = nil
+        ready.remove(account.id)
+        UserDefaults.standard.removeObject(forKey: spaceKey(for: account))
+    }
+
+    static func scheduleRecord() {
+        guard !ready.isEmpty else { return }
+        recordWork?.cancel()
+        let work = DispatchWorkItem {
+            MainActor.assumeIsolated { recordAll() }
+        }
+        recordWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    static func record(_ vc: ViewController) {
+        guard ready.contains(vc.account.id),
+              let win = vc.view.window,
+              win.isVisible,
+              !win.isMiniaturized,
+              !win.styleMask.contains(.fullScreen),
+              !win.collectionBehavior.contains(.canJoinAllSpaces),
+              win.windowNumber > 0,
+              let snap = snapshot() else { return }
+        let validIDs = Set(snap.userSpaces.map(\.id))
+        let ids = userSpaceIDs(of: win, validIDs: validIDs)
+        let key = spaceKey(for: vc.account)
+        if ids.count > 1 {
+            // Pinned to All Desktops: clear any prior single-Space assignment.
+            UserDefaults.standard.removeObject(forKey: key)
+            return
+        }
+        guard ids.count == 1, let match = snap.userSpaces.first(where: { $0.id == ids[0] }) else { return }
+        if UserDefaults.standard.string(forKey: key) != match.uuid {
+            UserDefaults.standard.set(match.uuid, forKey: key)
+        }
+    }
+
+    static func recordAll() {
+        recordWork?.cancel()
+        recordWork = nil
+        guard !ready.isEmpty, let snap = snapshot() else { return }
+        let validIDs = Set(snap.userSpaces.map(\.id))
+        for vc in Accounts.all {
+            guard ready.contains(vc.account.id),
+                  let win = vc.view.window,
+                  win.isVisible,
+                  !win.isMiniaturized,
+                  !win.styleMask.contains(.fullScreen),
+                  !win.collectionBehavior.contains(.canJoinAllSpaces),
+                  win.windowNumber > 0 else { continue }
+            let ids = userSpaceIDs(of: win, validIDs: validIDs)
+            let key = spaceKey(for: vc.account)
+            if ids.count > 1 {
+                UserDefaults.standard.removeObject(forKey: key)
+                continue
+            }
+            guard ids.count == 1, let match = snap.userSpaces.first(where: { $0.id == ids[0] }) else { continue }
+            if UserDefaults.standard.string(forKey: key) != match.uuid {
+                UserDefaults.standard.set(match.uuid, forKey: key)
+            }
+        }
+    }
+
+    /// Moves each visible deck window back to its saved desktop Space. Returns
+    /// each deck's effective Space ID after applying saved assignments.
+    @discardableResult
+    private static func applySavedSpaces() -> (snap: Snapshot, placed: [(vc: ViewController, win: NSWindow, spaceID: UInt64?)])? {
+        guard let api, let snap = snapshot() else { return nil }
+        let cid = api.mainConnection()
+        guard cid != 0 else { return nil }
+        let validIDs = Set(snap.userSpaces.map(\.id))
+        var placed: [(vc: ViewController, win: NSWindow, spaceID: UInt64?)] = []
+        for vc in Accounts.all {
+            guard let win = vc.view.window,
+                  win.isVisible,
+                  !win.isMiniaturized,
+                  !win.styleMask.contains(.fullScreen),
+                  !win.collectionBehavior.contains(.canJoinAllSpaces),
+                  win.windowNumber > 0 else { continue }
+            let currentIDs = userSpaceIDs(of: win, validIDs: validIDs)
+            // Skip windows not yet assigned to a Space or pinned to All Desktops.
+            guard currentIDs.count == 1 else { continue }
+            var effectiveID: UInt64? = currentIDs[0]
+            if let savedUUID = UserDefaults.standard.string(forKey: spaceKey(for: vc.account)),
+               let target = snap.userSpaces.first(where: { $0.uuid == savedUUID }) {
+                if currentIDs[0] != target.id {
+                    let wids = [NSNumber(value: win.windowNumber)] as CFArray
+                    api.moveWindowsToManagedSpace(cid, wids, target.id)
+                }
+                effectiveID = target.id
+            }
+            placed.append((vc, win, effectiveID))
+        }
+        return (snap, placed)
+    }
+
+    static func restoreOnLaunch() {
+        _ = applySavedSpaces()
+        // Follow up once WindowServer has registered freshly ordered windows
+        // and AppKit launch activation finishes, then enable Space recording.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            MainActor.assumeIsolated {
+                if let result = applySavedSpaces(), NSApp.isActive {
+                    let onActive = result.placed.filter { entry in
+                        guard let sid = entry.spaceID else { return false }
+                        return result.snap.activeSpaceIDs.contains(sid)
+                    }
+                    // If moving the other deck off this Space left one deck on
+                    // the active Space, focus it so keyboard input matches what's
+                    // on screen without stealing focus from a modal or tool window.
+                    let keyWin = NSApp.keyWindow
+                    let keyIsDeckOrNone = keyWin == nil || Accounts.all.contains { $0.view.window === keyWin }
+                    if onActive.count == 1, NSApp.modalWindow == nil, keyIsDeckOrNone, !onActive[0].win.isKeyWindow {
+                        onActive[0].win.makeKeyAndOrderFront(nil)
+                    }
+                }
+                for vc in Accounts.all { ready.insert(vc.account.id) }
+                recordAll()
+            }
+        }
+    }
+}
+
 @MainActor
 enum Accounts {
     private static let idKey = "SweeterSecondAccount"
@@ -113,26 +347,29 @@ enum Accounts {
             }
         }
         for id in UserDefaults.standard.stringArray(forKey: removedKey) ?? [] { if let id = UUID(uuidString: id) { erase(id) } }
+        DeckSpaces.startObserving()
         // Ensure the first deck is visible on launch if it wasn't minimized.
         if let firstWin = first?.view.window, !firstWin.isVisible, !firstWin.isMiniaturized {
             firstWin.makeKeyAndOrderFront(nil)
         }
-        guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
-        if second == nil {
-            let placement: LaunchOrder
-            if let firstWin = first?.view.window, firstWin.isVisible {
-                if firstWin.windowNumber > 0, firstWin.isOnActiveSpace, !firstWin.styleMask.contains(.fullScreen) {
-                    placement = .below(firstWin)
+        if let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) {
+            if second == nil {
+                let placement: LaunchOrder
+                if let firstWin = first?.view.window, firstWin.isVisible {
+                    if firstWin.windowNumber > 0, firstWin.isOnActiveSpace, !firstWin.styleMask.contains(.fullScreen) {
+                        placement = .below(firstWin)
+                    } else {
+                        placement = .frontPassive
+                    }
                 } else {
-                    placement = .frontPassive
+                    placement = .frontKey
                 }
+                _ = open(id, restored: false, placement: placement)
             } else {
-                placement = .frontKey
+                retitle()
             }
-            _ = open(id, restored: false, placement: placement)
-        } else {
-            retitle()
         }
+        DeckSpaces.restoreOnLaunch()
     }
 
     /// Hands AppKit an account deck window so macOS places it back into its
@@ -216,6 +453,10 @@ enum Accounts {
         UserDefaults.standard.set(id.uuidString, forKey: idKey)
         open(id)
         second?.showWindow()
+        if let second {
+            DeckSpaces.markReady(second.account)
+            DeckSpaces.scheduleRecord()
+        }
     }
 
     /// The second account starts with the first one's look and reading
@@ -262,6 +503,7 @@ enum Accounts {
         LiveVideoWindow.shared.close(for: vc.account)
         XPageWindow.close(for: vc.account)
         vc.shutDown()
+        DeckSpaces.clear(for: vc.account)
         secondWindow?.isRestorable = false
         secondWindow?.identifier = nil
         secondWindow?.invalidateRestorableState()
@@ -360,6 +602,7 @@ enum Accounts {
     static func toggle() {
         let shown = all.filter { $0.view.window?.isVisible == true }
         if NSApp.isActive, !shown.isEmpty {
+            DeckSpaces.recordAll()
             NSApp.hide(nil)
             return
         }

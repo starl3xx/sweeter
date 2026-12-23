@@ -85,7 +85,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        DeckSpaces.recordAll()
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        DeckSpaces.recordAll()
         NativeStorage.flushAll()
         Log.flush()
     }

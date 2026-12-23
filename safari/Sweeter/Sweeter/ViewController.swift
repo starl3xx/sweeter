@@ -1251,6 +1251,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             return false
         }
         if sender === view.window {
+            DeckSpaces.record(self)
             // Don't persist a hidden (⌘W-closed) deck window into macOS's saved
             // state; SweeterWindow.order re-enables restoration when shown again.
             sender.isRestorable = false
@@ -1264,9 +1265,21 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     /// Pause purely visual JS ticks and video loops while the window is occluded
     /// (behind another full-screen app or hidden), keeping unread counts alive.
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        guard mounted, let win = notification.object as? NSWindow, win === view.window else { return }
+        guard let win = notification.object as? NSWindow, win === view.window else { return }
+        if win.isVisible, !win.isMiniaturized { DeckSpaces.scheduleRecord() }
+        guard mounted else { return }
         let occluded = !win.occlusionState.contains(.visible)
         run("Sweeter.native && Sweeter.native.occluded && Sweeter.native.occluded(\(occluded ? "true" : "false"))")
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === view.window else { return }
+        DeckSpaces.scheduleRecord()
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === view.window else { return }
+        DeckSpaces.scheduleRecord()
     }
 
     // MARK: - Notifications

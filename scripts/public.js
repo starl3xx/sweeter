@@ -257,6 +257,16 @@ async function get(url, json) {
   }
 }
 
+// The website reads its version from GitHub as it answers, and names none when
+// GitHub is slow. The next answer has it.
+async function websiteText(read = () => get(SITE + '.md'), wait = 5000) {
+  for (let tries = 1; ; tries++) {
+    const md = await read();
+    if (tries === 4 || /Latest version: /.test(md)) return md;
+    await new Promise((done) => setTimeout(done, wait));
+  }
+}
+
 async function main() {
   const flag = process.argv[2] || '';
   if (!['', '--release', '--reviewed', '--pictures'].includes(flag)) {
@@ -286,7 +296,7 @@ async function main() {
   const [release, repo, md, html] = await Promise.all([
     get('https://api.github.com/repos/' + REPO + '/releases/latest', true),
     get('https://api.github.com/repos/' + REPO, true),
-    get(SITE + '.md'),
+    websiteText(),
     get(SITE),
   ]);
   const latest = release.tag_name.replace(/^v/, '');
@@ -313,4 +323,4 @@ if (require.main === module) {
     process.exit(2);
   });
 }
-module.exports = { facts, lines, keySet, wording, sameFacts, readme, website, github, pictures, words, stills, disk };
+module.exports = { websiteText, facts, lines, keySet, wording, sameFacts, readme, website, github, pictures, words, stills, disk };

@@ -54,6 +54,10 @@ test('links, mentions, tags, and escapes in a translation; indices count code po
 test('an entity in the wrong place is left out, so it covers no other words', () => {
   const p = post({ text: '原文', tr: { translation: 'See the #train today', entities: { hashtags: [{ text: 'train', indices: [0, 6] }], urls: [{ url: 'https://t.co/a' }, null] } } });
   eq(p.tr.html, 'See the #train today');
+  // One that starts too early, or misses its #, is in the wrong place too.
+  const near = (indices) => post({ text: '原文', tr: { translation: 'See the #train today', entities: { hashtags: [{ text: 'train', indices }] } } }).tr.html;
+  eq([near([4, 14]), near([9, 14])], ['See the #train today', 'See the #train today']);
+  ok(near([8, 14]).includes('>#train</a> today'));
 });
 
 test('the quoted post’s link and media links are dropped, as in the original', () => {
@@ -61,7 +65,11 @@ test('the quoted post’s link and media links are dropped, as in the original',
     translation: 'Look https://t.co/pic https://t.co/quote123',
     entities: { urls: [{ url: 'https://t.co/quote123', expanded_url: 'https://x.com/q/status/1', display_url: 'x.com/q/status/1', indices: [22, 43] }] },
   } });
-  eq(p.tr.html, 'Look');
+  eq([p.tr.html, p.tr.plain], ['Look', 'Look']);
+  // Nothing but hidden links: the author's own words, with no line.
+  const only = post({ text: '看 https://t.co/quote123', quote: F.tweet({ text: 'q' }), tr: { translation: 'https://t.co/quote123' } });
+  eq(only.tr, null);
+  ok(R.text(only, ctx()).includes('看'));
 });
 
 test('a long post: the whole translation, folded like any long post', () => {
@@ -106,6 +114,7 @@ test('a notification shows the translated words of its post', () => {
   const s = S.createStore({});
   s.ingest({ op: 'NotificationsTimeline', vars: {}, body: F.notifications([F.notificationEntry('heart_icon', 'Sam liked your post', [nadia], '1790000000000', F.tweet(TRAIN))], '0') });
   const n = s.all()[0].sorted[0].n;
+  ok(R.notification(n, ctx()).includes('data-w="' + n.target.id + '"'), 'the switch finds it');
   ok(R.notification(n, ctx()).includes('>The new night train opens next week</div>'));
   ok(R.notification(n, ctx({ translations: false })).includes('>' + TRAIN.text + '</div>'));
 });

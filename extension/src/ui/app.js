@@ -856,6 +856,7 @@
     // Translated posts the reader switched back to the author’s own words.
     const originals = new Set();
     const wordsOf = (p) => R.words(p, { settings, originals });
+    const gridTitle = (p) => p.author.name + ': ' + (wordsOf(p).plain || '').slice(0, 140);
     // True while X Pro’s own composer is on screen: keys and clicks go to X Pro.
     let passthrough = false;
     // True while Sweeter has a conversation open in X Pro for a moment (to
@@ -2923,7 +2924,7 @@
           for (const [host, m, i] of own) {
             const vid = m.type !== 'photo';
             const attr = vid ? ' data-video="' + h(safeUrl(m.videoUrl || '')) + '" data-i="' + i + '"' : ' data-photo="' + h(sized(m.url, 'orig')) + '" data-i="' + i + '"';
-            html += '<div class="cell gt" data-id="' + h(host.id) + '" data-sort="' + h(b.sortIndex) + '" data-url="' + h(safeUrl(host.url)) + '" title="' + h(host.author.name + ': ' + (wordsOf(host).plain || '').slice(0, 140)) + '">' +
+            html += '<div class="cell gt" data-id="' + h(host.id) + '" data-sort="' + h(b.sortIndex) + '" data-url="' + h(safeUrl(host.url)) + '" title="' + h(gridTitle(host)) + '">' +
               '<div class="gph' + (vid ? ' gv' : '') + '"' + attr + '><img src="' + h(sized(m.url, 'small')) + '" alt="' + h(m.alt || '') + '" loading="lazy" decoding="async">' + (vid ? icon('play') : '') + '</div></div>';
             n++;
           }
@@ -3720,19 +3721,32 @@
           el.replaceWith(fresh);
           if (had) fresh.querySelector('[data-act="tr"]').focus({ preventScroll: true });
         }
+        // The post in a notification, and a photo grid's titles: words alone.
+        for (const el of root.querySelectorAll('.snip[data-w], .cell.gt[data-id]')) {
+          const pid = el.dataset.w || el.dataset.id;
+          if (!wanted.has(pid)) continue;
+          const row = el.closest('[data-key]');
+          const target = row && row.__b && row.__b.n && row.__b.n.target;
+          const p = target && target.id === pid ? target : findPost(pid);
+          if (!p || !p.tr) continue;
+          if (el.dataset.w) el.textContent = wordsOf(p).plain;
+          else el.title = gridTitle(p);
+        }
       }
+      // Also when the switch was in a column's own window.
+      if (rd && rd.chain && rd.chain.some((p) => wanted.has(p.id))) refreshReader();
       if (whole) {
-        remakeThread();
         const again = rdPage.querySelector('[data-tr="thread"]');
         if (focused && again) again.focus({ preventScroll: true });
       }
       places();
       highlightFinds();
     }
-    // The open thread's page again, in the words that show now.
-    function remakeThread() {
-      if (!rd || !rd.chain) return;
-      rd.post = threadArticle(rd.chain).post;
+    // The open reader again, in the words that show now: a thread's page is
+    // made of its posts' words, an article embeds posts.
+    function refreshReader() {
+      if (!rd) return;
+      if (rd.chain) rd.post = threadArticle(rd.chain).post;
       renderReader(false);
     }
 
@@ -4982,7 +4996,7 @@
         if (full) Object.assign(rd, { post: full, state: 'ready' });
         rdBack.hidden = false;
         applyReaderStyle();
-        renderReader(false);
+        refreshReader();
         rdScroll.scrollTop = back.top;
         rdScroll.focus({ preventScroll: true });
         if (rd.state !== 'failed' && !rd.find) loadReader(rd, true);
@@ -12144,6 +12158,9 @@
         closeReader();
         return;
       }
+      // Before the rules below: a post an article embeds opens x.com.
+      const swap = t.closest('[data-act="tr"]');
+      if (swap) return switchWords(swap);
       // A photo in an article: the lightbox, through the article’s media.
       const rdm = t.closest('.rd-page [data-rd-m]');
       if (rdm && rd) return openLightbox({ ...rd.post, media: R.articleMediaList(rd.post.article) }, Number(rdm.dataset.rdM) || 0);
@@ -12243,7 +12260,6 @@
       const prof = t.closest('[data-profile]');
       if (prof) return openUrl('https://x.com/' + encodeURIComponent(prof.dataset.profile));
       const act = t.closest('[data-act]');
-      if (act && act.dataset.act === 'tr') return switchWords(act);
       if (act) {
         const cell = act.closest('.cell[data-id]');
         if (!cell) return;
@@ -13478,7 +13494,7 @@
       if (deferPersist) persistSoon();
       else persist();
       if (REBUILD.has(key) || R.avatarSmall(settings) !== avBefore) rebuildAll();
-      if (key === 'translations') remakeThread();
+      if (key === 'translations') refreshReader();
       if (key === 'fit' || key === 'snap' || key === 'alertsMuted') reportState();
       if (key === 'tips' && !val) signal('tipsOff');
       if (key === 'telemetry' && native && native.telemetry) native.telemetry(!!val);

@@ -451,7 +451,7 @@
   // Posts longer than 280 characters fold to a few lines, with “Show more”.
   function text(p, ctx) {
     const w = words(p, ctx);
-    if (!w.html) return '';
+    if (!w.html && !w.line) return '';
     const long = !ctx.focal && ctx.settings.longPosts !== 'expanded' && Array.from(w.plain).length > 280;
     if (!long) return swappable(p.id, w.line, '<div class="tx"' + langAttr(w.lang) + '>' + w.html + '</div>');
     const open = ctx.expanded && ctx.expanded.has(p.id);
@@ -568,7 +568,7 @@
     const minis = n.users.length
       ? '<div class="minis">' + n.users.slice(0, 8).map((u) => '<a href="' + profile(u.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(u.name) + '" aria-label="' + h(u.name) + ' on X"><img' + (u.square ? ' class="sq"' : '') + ' src="' + h(avatar(u.avatar, true)) + '" alt="" loading="lazy" decoding="async"></a>').join('') + '</div>'
       : '';
-    const target = n.target && !n.target.unavailable ? '<div class="snip" data-url="' + h(safeUrl(n.target.url)) + '">' + h(words(n.target, ctx).plain) + '</div>' : '';
+    const target = n.target && !n.target.unavailable ? '<div class="snip"' + (n.target.tr ? ' data-w="' + h(n.target.id) + '"' : '') + ' data-url="' + h(safeUrl(n.target.url)) + '">' + h(words(n.target, ctx).plain) + '</div>' : '';
     return '<article class="cell act" data-note="' + h(n.id) + '" data-url="' + h(safeUrl(n.target && n.target.url ? n.target.url : n.url)) + '">' +
       '<div class="act-ic ' + h(n.icon) + '">' + icon(NOTE_ICON[n.icon] || 'activity') + '</div>' +
       '<div class="main">' + minis + '<div class="meta"><span class="atx">' + noteText(n, ctx) + '</span>' + time(n.timeMs, n.target ? n.target.url : n.url, ctx) + '</div>' + target + '</div></article>';

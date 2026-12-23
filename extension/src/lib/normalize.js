@@ -300,19 +300,31 @@
     if (typeof text !== 'string' || !text.trim()) return { odd: Object.keys(g || {}).concat(Object.keys(d || {})).join(',').slice(0, 200) };
     if (text.trim() === String(original || '').trim()) return null;
     const cps = Array.from(text);
-    const holds = (e, words) => !!(e && e.indices && words) && cps.slice(e.indices[0], e.indices[1]).join('').toLowerCase().endsWith(String(words).toLowerCase());
+    // sigil: what stands before the words in the text (full width in some).
+    const holds = (e, words, sigil) => {
+      if (!e || !e.indices || !words) return false;
+      const there = cps.slice(e.indices[0], e.indices[1]).join('').toLowerCase();
+      const bare = String(words).toLowerCase();
+      return sigil ? sigil.includes(there.charAt(0)) && there.slice(1) === bare : there === bare;
+    };
     const es = d.entities || {};
     const entities = {
-      hashtags: (es.hashtags || []).filter((e) => holds(e, e && e.text)),
-      symbols: (es.symbols || []).filter((e) => holds(e, e && e.text)),
+      hashtags: (es.hashtags || []).filter((e) => holds(e, e && e.text, '#＃')),
+      symbols: (es.symbols || []).filter((e) => holds(e, e && e.text, '$＄')),
       urls: (es.urls || []).filter((e) => holds(e, e && e.url)),
-      user_mentions: (es.user_mentions || []).filter((e) => holds(e, e && e.screen_name)),
+      user_mentions: (es.user_mentions || []).filter((e) => holds(e, e && e.screen_name, '@＠')),
       media: noteMedia(text, hide.map((url) => ({ url }))),
       smarttags: noteMedia(text, (tags || []).map((t) => Object.assign({}, t, { url: t.text }))),
     };
+    // The links html hides leave the plain text too (Copy Text, banners).
+    let bare = plainText(text, null, entities);
+    for (const u of hide) if (u) bare = bare.split(' ' + u).join('').split(u).join('');
+    const html = richText(text, entities, null, { hideUrls: hide });
+    // Nothing but hidden links: the author's own words show, with no line.
+    if (!html || !bare.trim()) return null;
     return {
-      html: richText(text, entities, null, { hideUrls: hide }),
-      plain: plainText(text, null, entities),
+      html,
+      plain: bare.trim(),
       from: String(d.localized_source_language || langName(d.source_language || (r.legacy || {}).lang) || ''),
       lang: String(d.destination_language || ''),
     };

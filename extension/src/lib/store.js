@@ -397,10 +397,14 @@
         }
         t.sorted = Array.from(t.blocks.values()).sort((a, b) => compareSort(b.sortIndex, a.sortIndex));
         if (t.sorted.length > MAX_BLOCKS) {
-          for (const b of t.sorted.slice(MAX_BLOCKS)) t.blocks.delete(b.key);
+          const pinKey = t.pinned ? t.pinned.key : null;
+          for (const b of t.sorted.slice(MAX_BLOCKS)) if (b.key !== pinKey) t.blocks.delete(b.key);
           t.sorted.length = MAX_BLOCKS;
         }
-        if (t.pinned) t.sorted = [t.pinned].concat(t.sorted.filter((b) => b.key !== t.pinned.key));
+        if (t.pinned) {
+          t.blocks.set(t.pinned.key, t.pinned);
+          t.sorted = [t.pinned].concat(t.sorted.filter((b) => b.key !== t.pinned.key));
+        }
         emit('timeline:' + uid);
         // Their profile column (if the deck has one) keeps getting posts
         // while the sheet is open: only the ones it lacks, so a sheet’s own
@@ -762,7 +766,15 @@
       xSaved: () => xSaved,
       xScheduled: () => xScheduled,
       post: (id) => posts.get(String(id)) || null,
-      space: (id) => spaces.get(String(id)) || null,
+      space(id) {
+        const k = String(id);
+        const sp = spaces.get(k);
+        if (sp) {
+          spaces.delete(k);
+          spaces.set(k, sp);
+        }
+        return sp || null;
+      },
       profile(handle) {
         const hl = String(handle).toLowerCase();
         const pr = profiles.get(hl);

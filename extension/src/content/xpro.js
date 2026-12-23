@@ -2376,11 +2376,17 @@
       const sw = w() && w().querySelector('input[role="switch"][aria-label="Rename column"]');
       if (!sw) return { ok: false, reason: 'norename' };
       const colId = String(paired.get(id) || id);
-      const forCol = (d) => colId.startsWith('local-') || !d.vars || d.vars.columnId == null || String(d.vars.columnId) === colId;
+      const hasServerId = !colId.startsWith('local-');
+      const forCol = (d) => !!(d.vars && d.vars.columnId != null && String(d.vars.columnId) === colId);
       const want = String(title || fallback || '').trim().slice(0, 25);
       if (!want) {
         if (!sw.checked) return { ok: true };
-        const saved = watchOp('UpdateColumn', forCol);
+        if (!hasServerId) {
+          sw.click();
+          await wait(1500);
+          return { ok: true };
+        }
+        const saved = watchOp('UpdateColumn', (d) => forCol(d) && !(d.vars.title && String(d.vars.title).trim()));
         try {
           sw.click();
           await saved.wait(1500);
@@ -2396,11 +2402,9 @@
         if (!wasOn && sw.checked) sw.click(); // put the switch back
         return { ok: false, reason: 'nofield' };
       }
-      const saved = watchOp('UpdateColumn', (d) => {
-        if (!forCol(d)) return false;
-        const v = d.vars;
-        return !!(v && String(v.title || '').trim() === want);
-      });
+      const saved = hasServerId
+        ? watchOp('UpdateColumn', (d) => forCol(d) && String(d.vars.title || '').trim() === want)
+        : null;
       try {
         const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
         box.focus();
@@ -2410,10 +2414,13 @@
           const tw = w() && w().querySelector('[data-testid="column-title-wrapper"]');
           return tw && tw.textContent.trim() === want;
         }, 3000);
-        if (t) await saved.wait(2500);
+        if (t) {
+          if (saved) await saved.wait(2500);
+          else await wait(2500);
+        }
         return t ? { ok: true } : { ok: false, reason: 'nochange' };
       } finally {
-        saved.cancel();
+        if (saved) saved.cancel();
       }
     } finally {
       if (opened === 'opened') closeDrawer(id);

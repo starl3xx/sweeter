@@ -1066,16 +1066,17 @@
     const dexPending = new Map(); // address -> Promise
     async function dexLookupMany(list) {
       const uniq = [...new Set(list)];
-      const waiting = [];
+      const joined = [];
       const toFetch = [];
       for (const a of uniq) {
         if (dexFresh(a)) continue;
         const inFlight = dexPending.get(a);
-        if (inFlight) waiting.push(inFlight);
+        if (inFlight) joined.push(inFlight);
         else if (toFetch.length < 30) toFetch.push(a);
       }
+      let ownReq = null;
       if (toFetch.length) {
-        const req = (async () => {
+        ownReq = (async () => {
           let body;
           if (native && native.dex) body = await native.dex(toFetch.join(','));
           else if (opts.dex) body = await opts.dex(toFetch.join(','));
@@ -1103,12 +1104,16 @@
             dexCacheSet(a, { at, body: { pairs: byAddr.get(k) || [] } });
           }
         })().finally(() => {
-          for (const a of toFetch) if (dexPending.get(a) === req) dexPending.delete(a);
+          for (const a of toFetch) if (dexPending.get(a) === ownReq) dexPending.delete(a);
         });
-        for (const a of toFetch) dexPending.set(a, req);
-        waiting.push(req);
+        for (const a of toFetch) dexPending.set(a, ownReq);
       }
-      if (waiting.length) await Promise.all(waiting);
+      const [ownRes, joinedRes] = await Promise.all([
+        ownReq ? ownReq.then(() => ({ ok: true }), (err) => ({ ok: false, err })) : Promise.resolve(null),
+        joined.length ? Promise.allSettled(joined) : Promise.resolve([]),
+      ]);
+      if (ownRes && !ownRes.ok) throw ownRes.err;
+      if (!ownReq && joinedRes.length && joinedRes.every((r) => r.status === 'rejected')) throw joinedRes[0].reason;
       return list.map((a) => dexFresh(a) || (dexCache.get(a) || {}).body || { pairs: [] });
     }
     async function dexLookup(a) {
@@ -1538,12 +1543,14 @@
       const failed = [];
       // Each batch paints as soon as it returns, so a slow later batch
       // never holds back prices already in hand.
-      const paint = (part, ok) => {
+      const paint = (part) => {
         for (const root of tickerRoots()) {
           for (const el of root.querySelectorAll('.tkc:not([data-filled])')) {
             if (!part.includes(el.dataset.ca)) continue;
-            if (ok) paintTicker(el);
-            else delete el.dataset.obs;
+            if (!paintTicker(el)) {
+              delete el.dataset.obs;
+              failed.push(el.dataset.ca);
+            }
           }
         }
       };
@@ -1551,11 +1558,8 @@
         const part = list.slice(i, i + 30);
         try {
           await dexLookupMany(part);
-          paint(part, true);
-        } catch (e) {
-          failed.push(...part);
-          paint(part, false);
-        }
+        } catch (e) {}
+        paint(part);
       }
       if (failed.length && !tkRetry) {
         tkRetry = setTimeout(() => {

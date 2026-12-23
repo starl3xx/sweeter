@@ -405,6 +405,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
     /// Post was pressed while a photo is still being fitted or split.
     private var held = false
+    /// Which press waits: one let go never posts, even if Post waits again.
+    private var heldRun = 0
     private let countDivider = NSBox()
     /// Bytes are on their way to the page: nothing else may start, whatever
     /// a late state says.
@@ -1737,15 +1739,17 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func letGo() {
         guard held else { return }
         held = false
+        heldRun += 1
         sending = false
     }
 
     @objc private func post() {
         guard isOpen, !busy else { return }
         guard !held else { return }
+        let run = heldRun
         if waits(sends: true, { [weak self] in
             // Let go meanwhile (another draft, or a move to X Pro): not sent.
-            guard let self, self.held else { return }
+            guard let self, self.held, self.heldRun == run else { return }
             self.held = false
             self.post()
         }) {
@@ -1812,10 +1816,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     private func endUpload(sameDraft: Bool = false) {
         // What waits belongs to the draft that was open. The same draft again
-        // (split into a thread) keeps what waits for a photo's change; a Save
-        // whose bytes stop here ends with them. A held post never goes on.
-        if !sameDraft || uploading {
-            afterBytes = []
+        // (split into a thread) keeps only what waits for a photo's change
+        // still under way; what waited for bytes ends with them. A held post
+        // never goes on.
+        afterBytes = []
+        if !(sameDraft && changing) {
             afterChange = []
             savingToClose = false
         }

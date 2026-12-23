@@ -10,7 +10,8 @@
 //
 //  No accounts. A license is a key signed by Sweeter's license server
 //  (Ed25519); the Mac checks it offline with the public key below, and the
-//  key names no person: a random id, the edition, and the day it was made.
+//  key names no person: an id made from the checkout (only Stripe's account
+//  can link the two), the edition, and the day of the checkout.
 //  The trial's clock lives in the Keychain, which outlasts a reinstall.
 //
 

@@ -4,8 +4,8 @@
 // It sells Sweeter through Stripe Checkout, with Stripe as the seller
 // (Managed Payments: Stripe collects and files the sales tax), and hands the buyer's Mac a
 // signed license key. No accounts, and nothing personal kept here: Stripe
-// holds the buyer's email for the receipt; this keeps a random license key
-// per paid checkout.
+// holds the buyer's email for the receipt; this keeps one license key per
+// paid checkout, its id made from the checkout's.
 //
 // The Mac makes a secret (the nonce) and sends only its SHA-256 (the
 // claim), which rides through Checkout as client_reference_id. When Stripe

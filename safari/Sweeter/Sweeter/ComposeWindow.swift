@@ -961,8 +961,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         avatarHandle = handle
         avatarView.show(dataURL: nil, handle: handle)
         refreshTools()
+        // Another draft's link card goes: apply() skips a card it has shown,
+        // and "no card" is what it starts with.
         lastCard = nil
         cardToken += 1
+        hideCard()
         apply(snap.state)
         isOpen = true
         closingFromPage = false
@@ -1255,6 +1258,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var lastCard: ComposeState.Card?
     private var cardToken = 0
 
+    private func hideCard() {
+        cardBox.isHidden = true
+        cardBig.isHidden = true
+        cardImage.image = nil
+        cardBigImage.image = nil
+    }
+
     private func showCard(_ card: ComposeState.Card?) {
         let normalized = (card != nil && !(card!.title.isEmpty && card!.image.isEmpty)) ? card : nil
         if normalized == lastCard { return }
@@ -1262,10 +1272,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         cardToken += 1
         let mine = cardToken
         guard let card = normalized else {
-            cardBox.isHidden = true
-            cardBig.isHidden = true
-            cardImage.image = nil
-            cardBigImage.image = nil
+            hideCard()
             return
         }
         let host = card.host.hasPrefix("www.") ? String(card.host.dropFirst(4)) : card.host

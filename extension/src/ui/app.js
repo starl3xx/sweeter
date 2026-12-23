@@ -6253,15 +6253,13 @@
 
     function setProfileTab(tab) {
       if (!prof || prof.tab === tab) return;
-      prof.tab = tab;
       const p = prof;
+      // X Pro's new design has no tab for the reader's own likes: x.com's,
+      // in a window, and the tab here stays as it was.
+      if (tab === 'likes' && !((p.offers && p.offers.tabs) || []).includes('likes')) return xPage('https://x.com/' + p.handle + '/likes');
+      p.tab = tab;
       p.tabFailed = '';
       const t = PTABS.find((x) => x[0] === tab);
-      // X Pro's new design has no tab for the reader's own likes.
-      if (tab === 'likes' && !((p.offers && p.offers.tabs) || []).includes('likes')) {
-        p.tab = 'posts';
-        return xPage('https://x.com/' + p.handle + '/likes');
-      }
       if (t && p.xpro) {
         Promise.resolve(xpro.profileTab(p.handle, t[3] || t[1])).then(async (ok) => {
           if (ok !== false) await new Promise((r) => setTimeout(r, 9000));
@@ -12179,8 +12177,12 @@
       placePop(anchor);
     }
 
+    // `pop.__undo`: what a menu left open in X Pro, if nothing is chosen.
     function closePop() {
       pop.hidden = true;
+      const undo = pop.__undo;
+      pop.__undo = null;
+      if (undo) undo();
     }
 
     // ---------- media ----------
@@ -12773,6 +12775,7 @@
         case 'prof-menu':
         case 'pop-run': {
           const fn = pop.__run;
+          pop.__undo = null;
           closePop();
           if (fn) fn(el.dataset.v);
           break;
@@ -13627,6 +13630,7 @@
       pop.dataset.kind = 'xpost';
       pop.__run = run;
       placePop(app);
+      pop.__undo = r.close;
     }
 
     // u and x: X Pro's own keys, mute and block the post's author on X.

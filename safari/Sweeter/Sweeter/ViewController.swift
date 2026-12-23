@@ -1176,9 +1176,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         view.window?.makeKeyAndOrderFront(nil)
     }
 
-    /// This account's own windows: its deck, its composer, its media viewer, and its pop-outs.
+    /// This account's own windows: its deck, its composer, its media viewer, its x.com page, and its pop-outs.
     func owns(_ window: NSWindow) -> Bool {
-        window === view.window || window === composer?.window || window === commandPalette?.window || window === mediaLightbox?.window || popoutWindows.contains { $0 === window }
+        window === view.window || window === composer?.window || window === commandPalette?.window || window === mediaLightbox?.window || XPageWindow.isPage(window, of: account) || popoutWindows.contains { $0 === window }
     }
 
     /// Every window of the account, named by it while there are two.

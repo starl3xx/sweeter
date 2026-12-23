@@ -28,6 +28,8 @@ final class XPageWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         page.window.makeKeyAndOrderFront(nil)
     }
 
+    static func isPage(_ window: NSWindow, of account: Account) -> Bool { open[account.id]?.window === window }
+
     static func close(for account: Account) { open[account.id]?.window.close() }
 
     init(_ account: Account) {

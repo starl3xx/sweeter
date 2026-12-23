@@ -212,6 +212,8 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
 
     private var payload: LightboxPayload?
     private var startAt: Double = 0
+    /// Where the video is going, until it is there.
+    private var seeking: CMTime?
     private var activeToken = 0
     private var currentIndex = 0
     private var loadToken = 0
@@ -604,7 +606,13 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             player = av
             playerView.controlsStyle = .floating
             playerView.player = av
-            if startAt > 0 { av.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) }
+            seeking = startAt > 0 ? CMTime(seconds: startAt, preferredTimescale: 600) : nil
+            if let to = seeking {
+                av.seek(to: to) { [weak self] done in
+                    // Cut short by another: the captions' stream has its place.
+                    DispatchQueue.main.async { if done, let self, self.player === av { self.seeking = nil } }
+                }
+            }
             av.play()
             findCaptions(item, token: loadToken)
         }
@@ -643,7 +651,8 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         guard let player, let url = captioned else { return }
         // The stream takes the file's place, at the same second.
         if on, (player.currentItem?.asset as? AVURLAsset)?.url != url {
-            let at = player.currentTime()
+            let at = seeking ?? player.currentTime()
+            seeking = nil
             player.appliesMediaSelectionCriteriaAutomatically = false
             player.replaceCurrentItem(with: AVPlayerItem(url: url))
             player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)

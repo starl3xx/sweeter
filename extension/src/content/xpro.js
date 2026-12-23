@@ -552,18 +552,19 @@
     const quoted = (e) => !!e.closest('div[role="link"]');
     return translated(art, () => (art() ? Array.from(art().querySelectorAll('[data-testid="tweetText"]')).filter((e) => !quoted(e)) : []));
   }
+  // The bio and its own translate button, never a post's below it.
+  function bioBox(stack) {
+    const text = stack && stack.querySelector('[data-testid="UserDescription"]');
+    let b = text;
+    for (let i = 0; i < 4 && b && !b.querySelector('[data-testid="tweet"]'); i++) {
+      if (Array.from(b.querySelectorAll('[role="button"], button')).some((x) => TR_ASK.test((x.textContent || '').trim()) || TR_DONE.test((x.textContent || '').trim()))) return b;
+      b = b.parentElement;
+    }
+    return text || null;
+  }
   function translateBio(handle) {
     const stack = () => profileStack(String(handle).toLowerCase());
-    const text = () => (stack() ? Array.from(stack().querySelectorAll('[data-testid="UserDescription"]')) : []);
-    const box = () => {
-      let b = text()[0];
-      for (let i = 0; i < 4 && b && b.parentElement; i++) {
-        if (Array.from(b.querySelectorAll('[role="button"], button')).some((x) => TR_ASK.test((x.textContent || '').trim()) || TR_DONE.test((x.textContent || '').trim()))) return b;
-        b = b.parentElement;
-      }
-      return b || null;
-    };
-    return translated(box, text);
+    return translated(() => bioBox(stack()), () => (stack() ? Array.from(stack().querySelectorAll('[data-testid="UserDescription"]')) : []));
   }
 
   // The downvote X Pro has under others' replies, for Premium accounts:
@@ -624,13 +625,14 @@
     const tabs = stack ? Array.from(stack.querySelectorAll('[role="tab"]')) : [];
     if (!tabs.length) return null;
     const ends = tabs.map((t) => ((hrefPath(t) || {}).pathname || '').toLowerCase()).filter((p) => p === '/' + h || p.startsWith('/' + h + '/')).map((p) => p.slice(h.length + 2));
-    const labeled = (re) => !!Array.from(stack.querySelectorAll('button, [role="button"]')).find((b) => re.test(b.getAttribute('aria-label') || '') || re.test((b.textContent || '').trim()));
+    const labeled = (re, within) => !!Array.from(((within || stack).querySelectorAll('button, [role="button"]'))).find((b) => re.test(b.getAttribute('aria-label') || '') || re.test((b.textContent || '').trim()));
+    const bio = bioBox(stack);
     return {
       tabs: ends,
       bell: labeled(/^Turn off post notifications$/) ? 'on' : labeled(/^Turn on post notifications$/) ? 'off' : '',
       message: !!stack.querySelector('[data-testid="sendDMFromProfile"]'),
       about: !!Array.from(stack.querySelectorAll('a[href]')).find((a) => ((hrefPath(a) || {}).pathname || '').toLowerCase() === '/' + h + '/about'),
-      bio: labeled(TR_ASK) ? 'ask' : labeled(TR_DONE) ? 'done' : '',
+      bio: !bio ? '' : labeled(TR_ASK, bio) ? 'ask' : labeled(TR_DONE, bio) ? 'done' : '',
     };
   }
   async function setBell(handle, want) {
@@ -654,7 +656,9 @@
     if (!link || !id) return { ok: false, reason: 'nobutton' };
     link.click();
     const ok = !!(await waitFor(got, 8000));
-    if (await waitFor(() => !profileName(h), 1500)) await popStack({ id }, 1);
+    // X Pro may keep the profile drawn under it: its own title says it is open.
+    const over = () => !profileName(h) || Array.from((scopeOf({ id }) || document.createElement('i')).querySelectorAll('h1, h2, [role="heading"]')).some((x) => (x.textContent || '').trim() === 'About this account');
+    if (await waitFor(over, 1500)) await popStack({ id }, 1);
     return { ok, reason: ok ? '' : 'silent' };
   }
 

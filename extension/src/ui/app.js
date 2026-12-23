@@ -608,6 +608,7 @@
       pageStyle.textContent =
         'html.sweeter-cover{overflow:hidden !important}' +
         'html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host){visibility:hidden !important}' +
+        'html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host),html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host) *{animation:none !important;transition:none !important}' +
         (native ? 'html.sweeter-cover,html.sweeter-cover body{background:transparent !important}html.sweeter-cover body>*:not(#sweeter-host){opacity:0 !important}' : '');
       (document.head || document.documentElement).appendChild(pageStyle);
     }
@@ -921,6 +922,15 @@
       // The Mac app moves X Pro's page below the window's title bar while
       // it shows, so the window's buttons don't sit on X Pro's own.
       const covered = !!settings.visible && !passthrough;
+      if (covered && !lastCovered) {
+        // Pause any muted X Pro previews already playing before Sweeter covered it.
+        for (const v of document.querySelectorAll('video,audio')) {
+          if (v.muted && !host.contains(v)) {
+            if (!v.paused) v.pause();
+            if (v.preload !== 'none') v.preload = 'none';
+          }
+        }
+      }
       if (native && native.covered && covered !== lastCovered) native.covered(covered);
       lastCovered = covered;
       if (native) reportState();
@@ -948,10 +958,22 @@
     window.addEventListener('resize', () => fitWidth());
     if ('ResizeObserver' in window) new ResizeObserver(() => fitWidth()).observe(colsEl);
 
+    let persistTimer = 0;
     function persist() {
+      if (persistTimer) {
+        clearTimeout(persistTimer);
+        persistTimer = 0;
+      }
       save({ settings: Object.assign({}, settings) });
       pushPrefs();
     }
+    function persistSoon() {
+      clearTimeout(persistTimer);
+      persistTimer = setTimeout(persist, 250);
+    }
+    window.addEventListener('pagehide', () => {
+      if (persistTimer) persist();
+    });
 
     // The signed-in account, from X Pro’s account button. X Pro draws the
     // button before its picture, so this looks again until it has both; a
@@ -1028,6 +1050,12 @@
     // DexScreener's public API: fetched only then, cached two minutes.
     const dexCache = new Map(); // address -> { at, body: { pairs } }
     const DEX_FRESH = 180000;
+    const DEX_MAX = 300;
+    const dexCacheSet = (a, entry) => {
+      dexCache.delete(a);
+      dexCache.set(a, entry);
+      while (dexCache.size > DEX_MAX) dexCache.delete(dexCache.keys().next().value);
+    };
     const dexFresh = (a) => {
       const hit = dexCache.get(a);
       return hit && Date.now() - hit.at < DEX_FRESH ? hit.body : null;
@@ -1046,7 +1074,7 @@
         const at = Date.now();
         for (const a of want) {
           const key = (x) => (a.startsWith('0x') ? String(x || '').toLowerCase() === a.toLowerCase() : x === a);
-          dexCache.set(a, { at, body: { pairs: pairs.filter((pr) => pr && ((pr.baseToken && key(pr.baseToken.address)) || (pr.quoteToken && key(pr.quoteToken.address)))) } });
+          dexCacheSet(a, { at, body: { pairs: pairs.filter((pr) => pr && ((pr.baseToken && key(pr.baseToken.address)) || (pr.quoteToken && key(pr.quoteToken.address)))) } });
         }
       }
       return list.map((a) => dexFresh(a) || (dexCache.get(a) || {}).body || { pairs: [] });
@@ -1547,40 +1575,63 @@
       host.appendChild(bar);
       const thumb = bar.firstChild;
       let hideTimer = 0;
+      let raf = 0;
+      let shown = false;
       let drag = null;
-      const update = () => {
-        const h = scroller.clientHeight;
-        const H = scroller.scrollHeight;
-        if (H <= h + 1) {
-          bar.hidden = true;
+      let ch = 0;
+      let sh = 0;
+      const measure = () => {
+        ch = scroller.clientHeight;
+        sh = scroller.scrollHeight;
+      };
+      const paint = () => {
+        raf = 0;
+        if (sh <= ch + 1) {
+          if (!bar.hidden) bar.hidden = true;
           return;
         }
-        bar.hidden = false;
-        const th = Math.max(28, (h * h) / H);
+        if (bar.hidden) bar.hidden = false;
+        const th = Math.max(28, (ch * ch) / sh);
         thumb.style.height = th + 'px';
-        thumb.style.transform = 'translateY(' + (scroller.scrollTop / (H - h)) * (h - th) + 'px)';
+        thumb.style.transform = 'translateY(' + (scroller.scrollTop / (sh - ch)) * (ch - th) + 'px)';
+      };
+      const update = () => {
+        measure();
+        paint();
       };
       const show = () => {
-        update();
-        bar.classList.add('on');
+        if (!raf) raf = requestAnimationFrame(paint);
+        if (!shown) {
+          shown = true;
+          bar.classList.add('on');
+        }
         clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
-          if (!drag && !bar.matches(':hover')) bar.classList.remove('on');
+          if (!drag && !bar.matches(':hover')) {
+            shown = false;
+            bar.classList.remove('on');
+          }
         }, 1000);
       };
+      const onEnter = () => {
+        measure();
+        show();
+      };
       scroller.addEventListener('scroll', show, { passive: true });
-      host.addEventListener('pointerenter', show);
+      host.addEventListener('pointerenter', onEnter);
       bar.addEventListener('pointerleave', show);
       thumb.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         thumb.setPointerCapture(e.pointerId);
+        measure();
         drag = { y: e.clientY, top: scroller.scrollTop };
         bar.classList.add('drag');
       });
       thumb.addEventListener('pointermove', (e) => {
         if (!drag) return;
-        const h = scroller.clientHeight;
-        scroller.scrollTop = drag.top + ((e.clientY - drag.y) * (scroller.scrollHeight - h)) / Math.max(1, h - thumb.offsetHeight);
+        const h = ch || scroller.clientHeight;
+        const H = sh || scroller.scrollHeight;
+        scroller.scrollTop = drag.top + ((e.clientY - drag.y) * (H - h)) / Math.max(1, h - thumb.offsetHeight);
       });
       const end = () => {
         drag = null;
@@ -1595,12 +1646,20 @@
         const r = thumb.getBoundingClientRect();
         scroller.scrollBy({ top: (e.clientY < r.top ? -1 : 1) * (scroller.clientHeight - 60) });
       });
+      let ro = null;
       if ('ResizeObserver' in window) {
-        const ro = new ResizeObserver(update);
+        ro = new ResizeObserver(update);
         ro.observe(scroller);
         if (content) ro.observe(content);
       }
-      return { update, bar };
+      const destroy = () => {
+        clearTimeout(hideTimer);
+        if (raf) cancelAnimationFrame(raf);
+        if (ro) ro.disconnect();
+        scroller.removeEventListener('scroll', show);
+        host.removeEventListener('pointerenter', onEnter);
+      };
+      return { update, bar, destroy };
     }
 
     // The column’s own title in X Pro (a rename), then what the data says
@@ -2184,18 +2243,37 @@
     // Mutes hide first; then the column’s filters and Find choose what to
     // show from what is left. Notifications take Find but no filters.
     function visibleBlocks(s, c) {
-      const out = [];
       // Post filters fit posts: notifications and people have their own Find.
       const filter = s.kind !== 'notifications' && s.kind !== 'people';
       const pred = filter && c ? c.pred : null;
       const fp = c ? c.findPred : null;
       const hideSeen = c && settings.dedupe === 'hide' && filter ? (p) => seenElsewhere(p, c) : null;
-      const keep = (p) => !(filter && match(p)) && (!pred || pred(p)) && (!fp || fp(p)) && !(hideSeen && hideSeen(p));
       // A clear is a time, not a sortIndex: X renumbers entries on every load.
       const cv = c ? (settings.colCleared || {})[c.vid] : null;
       const cleared = !cv ? 0 : String(cv).length >= 16 ? Sweeter.util.snowflakeMs(String(cv)) || 0 : Number(cv) || 0;
       const np = c && !filter ? c.notePred : null;
       const nm = !filter && settings.muteNotes ? noteMatch : null;
+      const digest = !!(c && s.kind === 'notifications' && (settings.colDigest || {})[c.vid]);
+      const cache = c && !hideSeen ? c._visCache : null;
+      if (
+        cache &&
+        cache.sorted === s.sorted &&
+        cache.readSort === s.readSort &&
+        cache.match === match &&
+        cache.nm === nm &&
+        cache.muteNotes === !!settings.muteNotes &&
+        cache.pred === pred &&
+        cache.fp === fp &&
+        cache.np === np &&
+        cache.findNote === c.findNote &&
+        cache.findTerms === c.findTerms &&
+        cache.cleared === cleared &&
+        cache.digest === digest
+      ) {
+        return cache.out;
+      }
+      const out = [];
+      const keep = (p) => !(filter && match(p)) && (!pred || pred(p)) && (!fp || fp(p)) && !(hideSeen && hideSeen(p));
       for (const b of s.sorted) {
         // What “Unread only” asks about (the post’s block, in this column).
         if (c) c.unreadNow = !!s.readSort && compareSort(b.sortIndex, s.readSort) > 0;
@@ -2219,8 +2297,25 @@
         }
       }
       // Digest (the column's … menu): likes and reposts per post per hour.
-      if (c && s.kind === 'notifications' && (settings.colDigest || {})[c.vid]) return XF.digestNotes(out);
-      return out;
+      const res = digest ? XF.digestNotes(out) : out;
+      if (c && !hideSeen) {
+        c._visCache = {
+          sorted: s.sorted,
+          readSort: s.readSort,
+          match,
+          nm,
+          muteNotes: !!settings.muteNotes,
+          pred,
+          fp,
+          np,
+          findNote: c.findNote,
+          findTerms: c.findTerms,
+          cleared,
+          digest,
+          out: res,
+        };
+      } else if (c) c._visCache = null;
+      return res;
     }
 
     // Find in a people column: name, handle and bio.
@@ -2243,6 +2338,20 @@
               }
             },
             { threshold: [0, 0.5] },
+          )
+        : null;
+
+    // Manually played / unmuted videos still pause when scrolled completely off-screen.
+    const pauseOffIO =
+      'IntersectionObserver' in window
+        ? new IntersectionObserver(
+            (entries) => {
+              for (const en of entries) {
+                const v = en.target;
+                if (!en.isIntersecting && !v.paused && (!pip || pip.v !== v)) v.pause();
+              }
+            },
+            { threshold: 0 },
           )
         : null;
 
@@ -2298,17 +2407,29 @@
     }
 
     function dropNode(node) {
-      if (io) for (const v of node.querySelectorAll('video[data-obs]')) io.unobserve(v);
+      for (const v of node.querySelectorAll('video')) {
+        if (io && v.dataset.obs) io.unobserve(v);
+        if (pauseOffIO && v.dataset.poff) pauseOffIO.unobserve(v);
+        if (!pip || pip.v !== v) {
+          v.pause();
+          v.removeAttribute('src');
+          try {
+            v.load();
+          } catch (e) {}
+        }
+      }
+      if (tkIO) for (const el of node.querySelectorAll('.tkc[data-obs]')) tkIO.unobserve(el);
+      if (kindIO) for (const el of node.querySelectorAll('a.ca[data-kobs]')) kindIO.unobserve(el);
       if (seenIO && node.__seenObs) {
         clearTimeout(node.__visT);
         seenIO.unobserve(node);
       }
     }
 
+    const tplEl = document.createElement('template');
     function build(b, posts, ctx) {
-      const t = document.createElement('template');
-      t.innerHTML = R.block(b, ctx, posts || (b.kind === 'thread' ? b.posts : null));
-      const node = t.content.firstElementChild;
+      tplEl.innerHTML = R.block(b, ctx, posts || (b.kind === 'thread' ? b.posts : null));
+      const node = tplEl.content.firstElementChild;
       node.dataset.key = b.key;
       node.dataset.sort = b.sortIndex;
       node.__b = b;
@@ -2318,12 +2439,29 @@
     }
 
     function firstVisible(c) {
-      const st = c.scroll.scrollTop;
-      for (const node of c.list.children) {
-        if (node === c.marker) continue;
-        if (node.offsetTop + node.offsetHeight > st + 1) return node;
+      const kids = c.list.children;
+      const n = kids.length;
+      if (!n) return null;
+      const st = c.scroll.scrollTop + 1;
+      let lo = 0;
+      let hi = n - 1;
+      let ans = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const node = kids[mid];
+        if (node.offsetTop + node.offsetHeight > st) {
+          ans = mid;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
+        }
       }
-      return null;
+      if (ans < 0) return null;
+      if (kids[ans] === c.marker) {
+        for (let i = ans + 1; i < n; i++) if (kids[i] !== c.marker) return kids[i];
+        return null;
+      }
+      return kids[ans];
     }
 
     // Where each column, open conversation and pop-out window is read, and
@@ -2345,11 +2483,14 @@
       }
       for (const rec of popouts.values()) if (!rec.w.closed) note(rec.scroll, rec.list);
       return () => {
+        // Batch all layout reads before writing scrollTop to avoid N-column thrash.
+        const deltas = [];
         for (const [scroll, cell, part] of at) {
           if (!cell.isConnected) continue;
           const r = cell.getBoundingClientRect();
-          scroll.scrollTop += r.top + part * r.height - scroll.getBoundingClientRect().top;
+          deltas.push([scroll, r.top + part * r.height - scroll.getBoundingClientRect().top]);
         }
+        for (const [scroll, dy] of deltas) scroll.scrollTop += dy;
       };
     }
 
@@ -2434,6 +2575,9 @@
       const wanted = new Set();
       let prev = null;
       let boundary = null;
+      const restoreRows = [];
+      const freshList = c.list.childNodes.length === 0;
+      const frag = freshList ? document.createDocumentFragment() : null;
       c.visSorts = vis.map((x) => x.b.sortIndex);
       for (const { b, posts } of drawn) {
         wanted.add(b.key);
@@ -2444,13 +2588,16 @@
             const at = rowsAt(node);
             dropNode(node);
             node.replaceWith(fresh);
-            rowsTo(fresh, at);
+            if (at.size) restoreRows.push([fresh, at]);
           }
           node = fresh;
           c.nodes.set(b.key, node);
         }
-        const next = prev ? prev.nextSibling : c.list.firstChild;
-        if (next !== node) c.list.insertBefore(node, next);
+        if (frag) frag.appendChild(node);
+        else {
+          const next = prev ? prev.nextSibling : c.list.firstChild;
+          if (next !== node) c.list.insertBefore(node, next);
+        }
         prev = node;
         markSeen(node, b, c);
         if (seenIO && settings.dedupe !== 'off' && !node.__seenObs && b.kind !== 'notification') {
@@ -2459,6 +2606,7 @@
         }
         if (!boundary && c.markerSort && compareSort(b.sortIndex, c.markerSort) <= 0) boundary = node;
       }
+      if (frag) c.list.appendChild(frag);
       for (const [k, node] of c.nodes) {
         if (!wanted.has(k)) {
           dropNode(node);
@@ -2466,6 +2614,7 @@
           c.nodes.delete(k);
         }
       }
+      if (restoreRows.length) for (const [el, at] of restoreRows) rowsTo(el, at);
       c.full = false;
 
       if (!pinned && boundary && boundary !== c.list.firstChild) {
@@ -3026,6 +3175,9 @@
       }
       for (const [k, c] of cols) {
         if (!layout.some((e) => e.vid === k)) {
+          if (c.sb && c.sb.destroy) c.sb.destroy();
+          dropDetail(c);
+          for (const node of c.nodes.values()) dropNode(node);
           c.el.remove();
           if (viewIO) viewIO.unobserve(c.el);
           reportFit();
@@ -3189,14 +3341,19 @@
       }
       if (frame) return;
       frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (!live()) return schedule(null);
+        // -1 while flushing: feedMerge emits re-enter schedule(), handled below.
+        frame = -1;
+        if (!live()) {
+          frame = 0;
+          return schedule(null);
+        }
         remap(false);
         for (const e of layout) if (e.merge && e.merge.srcs.some((k) => dirty.has(k))) feedMerge(e.merge);
         for (const c of cols.values()) if (dirty.has(c.key)) renderColumn(c, true);
 
         dirty.clear();
         dataDirty.clear();
+        frame = 0;
         checkBoot();
       });
     }
@@ -3229,10 +3386,10 @@
       paintStale();
       resumeLoops();
     }
-    // Autoplaying loops stop while nobody can see them, and start again
-    // where the half-visible rule allows.
+    // Videos stop while nobody can see them (except active Picture-in-Picture),
+    // and autoplaying loops resume where the half-visible rule allows.
     function pauseLoops() {
-      for (const v of shadow.querySelectorAll('video[data-obs]')) if (!v.paused) v.pause();
+      for (const v of shadow.querySelectorAll('video')) if (!v.paused && (!pip || pip.v !== v)) v.pause();
     }
     function resumeLoops() {
       if (!io) return;
@@ -3430,13 +3587,25 @@
       if (b.person && id === '@' + b.person.handle) return true;
       return !!(b.posts && b.posts.some((x) => x && x.id === id));
     }
+    function postOfCell(cell) {
+      const id = cell && cell.dataset ? cell.dataset.id : null;
+      if (!id) return null;
+      const b = cell.__b || (cell.parentElement && cell.parentElement.__b);
+      if (b) {
+        if (b.kind === 'post' && b.post && b.post.id === id) return b.post;
+        if (b.kind === 'thread' && b.posts) {
+          for (let i = 0; i < b.posts.length; i++) if (b.posts[i] && b.posts[i].id === id) return b.posts[i];
+        }
+      }
+      return findPost(id);
+    }
     // A post's action bar, built when the pointer or the selection reaches
     // it (hover mode draws an empty placeholder; render.js acts).
     function fillActs(cell) {
       if (!cell || !cell.dataset || !cell.dataset.id) return;
       const box = cell.querySelector('.acts[data-lazy]');
       if (!box || box.closest('.cell') !== cell) return;
-      const p = findPost(cell.dataset.id);
+      const p = postOfCell(cell);
       if (!p) return;
       const colEl = cell.closest('.col');
       const c = colEl && colEl.dataset.vid ? cols.get(colEl.dataset.vid) : null;
@@ -3444,11 +3613,15 @@
       t.innerHTML = R.acts(p, { settings: c ? colSettings(c) : settings, now: Date.now(), viewer, expanded });
       box.replaceWith(t.content.firstElementChild);
     }
+    let lastOverRow = null;
     function overCell(cell, at) {
       fillActs(cell);
       // A smaller row (Photo and video size) may hold every photo: no arrow then.
       const row = at.closest('.media.row');
-      if (row) markRow(row.querySelector('.mrow'));
+      if (row && row !== lastOverRow) {
+        lastOverRow = row;
+        markRow(row.querySelector('.mrow'));
+      } else if (!row) lastOverRow = null;
     }
     app.addEventListener(
       'pointerover',
@@ -3793,8 +3966,15 @@
     function closeLightbox() {
       lbEl.hidden = true;
       lb = null;
-      // A video stops now; a photo goes once the viewer has faded.
-      for (const v of lbMedia.querySelectorAll('video')) v.remove();
+      // A video stops now and releases its decoder; a photo goes once faded.
+      for (const v of lbMedia.querySelectorAll('video')) {
+        v.pause();
+        v.removeAttribute('src');
+        try {
+          v.load();
+        } catch (e) {}
+        v.remove();
+      }
       setTimeout(() => {
         if (!lb) lbMedia.innerHTML = '';
       }, GONE);
@@ -3843,7 +4023,7 @@
       c.dfoot = el.querySelector('.dfoot');
       c.dscroll = el.querySelector('.dscroll');
       c.dscroll.addEventListener('scroll', () => onDetailScroll(c), { passive: true });
-      overlayBar(c.dscroll, el, '28px', c.dlist);
+      c.dsb = overlayBar(c.dscroll, el, '28px', c.dlist);
     }
 
     // ---------- reply shield ----------
@@ -3956,6 +4136,10 @@
     // Sweeter’s pane only; X Pro’s stack is left for the caller.
     function dropDetail(c) {
       c.detail = null;
+      if (c.dsb && c.dsb.destroy) {
+        c.dsb.destroy();
+        c.dsb = null;
+      }
       if (c.dpane) {
         dropNode(c.dpane);
         c.dpane.remove();
@@ -3965,12 +4149,7 @@
 
     function closeDetail(c) {
       if (!c || !c.detail) return;
-      c.detail = null;
-      if (c.dpane) {
-        dropNode(c.dpane);
-        c.dpane.remove();
-        c.dpane = null;
-      }
+      dropDetail(c);
       xpro.closeDetail(mapOf(c));
       setTimeout(() => {
         if (remap(true)) for (const cc of cols.values()) renderColumn(cc, false);
@@ -7013,12 +7192,48 @@
     }
 
     // whole: not a quoted copy (which has no quote of its own).
+    // Short-circuits immediately on the first match without scanning every store.
     function findPost(id, whole) {
-      let found = null;
-      eachPost((p, quoted) => {
-        if (!found && p && p.id === id && !(whole && quoted)) found = p;
-      });
-      return found;
+      if (!id) return null;
+      const check = (p, quoted) => (p && p.id === id && !(whole && quoted) ? p : null);
+      for (const c of cols.values()) {
+        if (!c.detail) continue;
+        let hit = check(c.detail.post, false);
+        if (hit) return hit;
+        const d = store.detail(c.detail.id);
+        for (const b of d ? d.blocks : []) {
+          if (b.kind === 'post') {
+            hit = check(b.post, false) || check(b.post.quote, true);
+            if (hit) return hit;
+          } else if (b.kind === 'thread') {
+            for (const p of b.posts) {
+              hit = check(p, false);
+              if (hit) return hit;
+            }
+          }
+        }
+      }
+      if (rd) {
+        const hit = check(rd.post, false);
+        if (hit) return hit;
+      }
+      for (const s of store.all()) {
+        for (const b of s.sorted) {
+          if (b.kind === 'post') {
+            const hit = check(b.post, false) || check(b.post.quote, true);
+            if (hit) return hit;
+          } else if (b.kind === 'thread') {
+            for (const p of b.posts) {
+              const hit = check(p, false);
+              if (hit) return hit;
+            }
+          } else if (b.kind === 'notification' && b.n.target) {
+            const hit = check(b.n.target, false);
+            if (hit) return hit;
+          }
+        }
+      }
+      return null;
     }
 
     // Shows a post in the first column that has it, `vid` before the others,
@@ -10658,6 +10873,10 @@
           v.play().catch(() => {});
           m.removeAttribute('data-auto');
           if (io) io.unobserve(v);
+          if (pauseOffIO && !v.dataset.poff) {
+            v.dataset.poff = '1';
+            pauseOffIO.observe(v);
+          }
         }
         return;
       }
@@ -10677,6 +10896,10 @@
       m.textContent = '';
       m.appendChild(v);
       m.removeAttribute('data-video');
+      if (pauseOffIO) {
+        v.dataset.poff = '1';
+        pauseOffIO.observe(v);
+      }
     }
 
     // ---------- Picture in Picture ----------
@@ -12934,7 +13157,7 @@
     }
 
     // from: what changed it, for the log (text size only).
-    function setOne(key, val, from) {
+    function setOne(key, val, from, deferPersist) {
       if (key === 'fontSize' && val !== settings.fontSize && native && native.log) native.log('text size ' + settings.fontSize + ' to ' + val + ' (' + (from || 'Settings') + ')');
       if (key === 'skin' || key === 'theme' || key === 'accent' || key === 'contrast' || key === 'pureBlack') {
         app.classList.add('switching');
@@ -12949,11 +13172,21 @@
       if (places) {
         for (const rec of popouts.values()) if (!rec.w.closed) popLook(rec);
         places();
-        // Which rows still have more to see.
+        // Which rows still have more to see (batch reads before writes).
         const roots = [app, ...[...popouts.values()].filter((rec) => !rec.w.closed).map((rec) => rec.root)];
-        for (const root of roots) for (const el of root.querySelectorAll('.media.row[data-at]')) markRow(el.querySelector('.mrow'));
+        const marks = [];
+        for (const root of roots) {
+          for (const el of root.querySelectorAll('.media.row[data-at]')) {
+            const row = el.querySelector('.mrow');
+            if (!row) continue;
+            const end = row.scrollWidth - row.clientWidth;
+            marks.push([el, end <= 2 ? 'none' : row.scrollLeft <= 2 ? 'start' : row.scrollLeft >= end - 2 ? 'end' : 'mid']);
+          }
+        }
+        for (const [el, state] of marks) el.dataset.at = state;
       }
-      persist();
+      if (deferPersist) persistSoon();
+      else persist();
       if (REBUILD.has(key) || R.avatarSmall(settings) !== avBefore) rebuildAll();
       if (key === 'fit' || key === 'snap' || key === 'alertsMuted') reportState();
       if (key === 'tips' && !val) signal('tipsOff');
@@ -12977,7 +13210,7 @@
     pbody.addEventListener('input', (e) => {
       const el = e.target.closest('[data-set]');
       if (!el || el.type !== 'range') return;
-      setOne(el.dataset.set, Number(el.value));
+      setOne(el.dataset.set, Number(el.value), null, true);
       const v = el.parentElement.querySelector('.val');
       if (el.dataset.set === 'mediaSize') {
         const name = sizeName(Number(el.value), v.dataset.unit);
@@ -12988,7 +13221,11 @@
     });
     pbody.addEventListener('change', (e) => {
       const el = e.target.closest('[data-set]');
-      if (!el || el.type === 'range') return;
+      if (!el) return;
+      if (el.type === 'range') {
+        persist();
+        return;
+      }
       setOne(el.dataset.set, el.type === 'checkbox' ? el.checked : el.value);
       paintRows(el.dataset.set);
     });

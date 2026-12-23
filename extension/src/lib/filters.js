@@ -19,18 +19,20 @@
   }
 
   // The media the reader sees: the post’s own, then the quoted post’s.
-  function seenMedia(p) {
-    const q = p.quote && !p.quote.unavailable && p.quote.media ? p.quote.media : [];
-    return (p.media || []).concat(q);
-  }
-
   function hasMedia(p) {
-    return seenMedia(p).length > 0;
+    if (p.media && p.media.length > 0) return true;
+    const q = p.quote;
+    return !!(q && !q.unavailable && q.media && q.media.length > 0);
   }
 
   // A GIF plays like a video, so it counts as one.
+  function isVideo(m) {
+    return m.type === 'video' || m.type === 'gif';
+  }
   function hasVideo(p) {
-    return seenMedia(p).some((m) => m.type === 'video' || m.type === 'gif');
+    if (p.media && p.media.some(isVideo)) return true;
+    const q = p.quote;
+    return !!(q && !q.unavailable && q.media && q.media.some(isVideo));
   }
 
   // What a rule can test on one post. ctx carries what the post alone
@@ -95,14 +97,20 @@
   ];
 
   // Everything a word can match: the text, the author, link addresses (so a
-  // domain works as a word), the link card and the quoted post.
+  // domain works as a word), the link card and the quoted post. Cached per
+  // immutable post object across filters, Find keystrokes, and re-renders.
+  const hayCache = new WeakMap();
   function haystack(p) {
+    let hit = hayCache.get(p);
+    if (hit !== undefined) return hit;
     const parts = [p.plain || '', p.author.name, '@' + p.author.handle];
-    if (p.links) parts.push(p.links.join(' '));
+    if (p.links && p.links.length) parts.push(p.links.join(' '));
     if (p.card && p.card.kind !== 'poll') parts.push(p.card.url || '', p.card.domain || '', p.card.title || '');
     if (p.article) parts.push(p.article.title || '');
     if (p.quote && !p.quote.unavailable) parts.push(p.quote.plain || '', '@' + p.quote.author.handle);
-    return parts.join(' \n ').toLowerCase();
+    hit = parts.join(' \n ').toLowerCase();
+    hayCache.set(p, hit);
+    return hit;
   }
 
   // A term made of word characters matches whole words (“art” does not
@@ -175,8 +183,12 @@
       for (const [k, n] of least) if (!p.counts || (p.counts[k] || 0) < n) return false;
       if (ls.length && !inLangs(p, ls)) return false;
       if (!rules.length) return true;
-      const pass = (r) => TESTS[r.k](p, ctx) !== !!r.not;
-      return any ? rules.some(pass) : rules.every(pass);
+      if (any) {
+        for (let i = 0; i < rules.length; i++) if (TESTS[rules[i].k](p, ctx) !== !!rules[i].not) return true;
+        return false;
+      }
+      for (let i = 0; i < rules.length; i++) if (TESTS[rules[i].k](p, ctx) === !!rules[i].not) return false;
+      return true;
     };
   }
 
@@ -244,6 +256,9 @@
   // own rows grow as more people like a post, so a count is the largest
   // any of them gave (its names plus its “and N others”), never less than
   // the people named. Everything else passes as it is.
+  const DIGEST_OTHERS_RE = /^(.*?) and ([\d,]+) others?\b/;
+  const DIGEST_NOUN_RE = /(?:liked|reposted) your (\w+)/;
+
   function digestNotes(list) {
     const esc = Sweeter.util.escapeHtml;
     const groups = new Map();
@@ -275,11 +290,11 @@
           for (const u of n.users) if (u && u.handle && !seen.has(u.handle)) seen.set(u.handle, u);
           // “A, B and 3 others liked…”: the names in the text, then the rest
           // (X sends more avatars than it names, so they can't be added).
-          const m = /^(.*?) and ([\d,]+) others?\b/.exec(n.plain || '');
+          const m = DIGEST_OTHERS_RE.exec(n.plain || '');
           most = Math.max(most, m ? m[1].split(/,\s*/).length + Number(m[2].replace(/,/g, '')) : n.users.length);
         }
         const users = Array.from(seen.values());
-        return { users, count: Math.max(most, users.length), noun: rows.length ? (/(?:liked|reposted) your (\w+)/.exec(rows[0].plain || '') || [])[1] || 'post' : 'post' };
+        return { users, count: Math.max(most, users.length), noun: rows.length ? (DIGEST_NOUN_RE.exec(rows[0].plain || '') || [])[1] || 'post' : 'post' };
       };
       const likes = tally('like');
       const reposts = tally('repost');
@@ -302,7 +317,8 @@
         : who(likes.count ? likes : reposts, likes.count ? 'liked' : 'reposted').concat([{ text: ' your ' + noun }]);
       const html = parts.map((x) => (x.user ? '<b>' + esc(x.text) + '</b>' : esc(x.text))).join('');
       const newest = x.first.n;
-      const users = likes.users.concat(reposts.users.filter((u) => !likes.users.some((l) => l.handle === u.handle)));
+      const likeHandles = new Set(likes.users.map((l) => l.handle));
+      const users = likes.users.concat(reposts.users.filter((u) => !likeHandles.has(u.handle)));
       const n = Object.assign({}, newest, { id: 'digest:' + x.k, icon: likes.count >= reposts.count ? 'like' : 'repost', html, parts, plain: parts.map((x) => x.text).join(''), users: users.slice(0, 12) });
       return { b: Object.assign({}, x.first, { key: 'digest:' + x.k, n, digest: x.rows.length }), posts: null };
     });

@@ -88,14 +88,31 @@
   // page: 3.9 s of 5, and 0.9 s without those calls). load() on a video with
   // no source finds nothing to load, so that call is skipped. Any video with
   // a source, or that ever had one, loads as X Pro asks.
+  const isCovered = () => !!(document && document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('sweeter-cover'));
   const media = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
   if (media && typeof media.load === 'function') {
     const load = media.load;
     media.load = function () {
+      // Skip load() on detached muted X Pro videos while covered (React teardown
+      // of broken players), or on any video with no source at all.
+      if (this.isConnected === false && this.muted && isCovered()) return undefined;
       // 0: empty. 3: no source; pause() on an empty one leaves it there.
       const none = (this.networkState === 0 || this.networkState === 3) && !this.currentSrc && !this.srcObject;
       if (none && !this.hasAttribute('src') && !this.querySelector('source')) return undefined;
       return load.apply(this, arguments);
+    };
+  }
+  if (media && typeof media.play === 'function') {
+    const play = media.play;
+    media.play = function () {
+      // While Sweeter covers X Pro, stop X Pro's muted inline previews before
+      // WebKit starts MSE/HLS buffering and allocates hardware decoders.
+      // Elements inside #sweeter-host's shadow root have getRootNode() !== document.
+      if (this.muted && isCovered() && (!this.getRootNode || this.getRootNode() === document)) {
+        if (this.preload !== 'none') this.preload = 'none';
+        return Promise.resolve();
+      }
+      return play.apply(this, arguments);
     };
   }
 
@@ -334,7 +351,7 @@
           try {
             if (json || posting) emit(op, posting ? {} : varsOf(url, body), json || {}, seq, this.status);
           } catch (e) {}
-        });
+        }, { once: true });
       }
     } catch (e) {}
     return send.apply(this, arguments);

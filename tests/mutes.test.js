@@ -114,3 +114,13 @@ test('mutes see what the reader sees: descriptions, polls, cards, Articles, and 
   eq(!!m('/^nothing here Claim/i')(withCard), false);
   eq(!!m('airdrop')(base()), false);
 });
+
+test('compile preserves first-matching-rule priority across rule kinds', () => {
+  const kw = M.parse('airdrop', 'forever', now);
+  const usr = M.parse('@samortiz', 'forever', now);
+  const kw2 = M.parse('token', 'forever', now);
+  const p = post({ text: 'airdrop token', user: F.user('SamOrtiz', 'Sam') });
+  eq(M.compile([kw, usr, kw2], now)(p).id, kw.id, 'earlier keyword beats later user');
+  eq(M.compile([usr, kw, kw2], now)(p).id, usr.id, 'earlier user beats later keyword');
+  eq(M.compile([kw2, kw], now)(p).id, kw2.id, 'earlier word keyword beats later word keyword');
+});

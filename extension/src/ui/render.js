@@ -6,6 +6,7 @@
   const Sweeter = root.Sweeter || (root.Sweeter = {});
   const { escapeHtml: h, safeUrl, relativeTime, absoluteTime, compactCount } = Sweeter.util;
   const icon = Sweeter.icon;
+  const feedIcon = Sweeter.feedIcon || icon;
 
   // X serves avatars at 48 (_normal), 73 (_bigger), 200 and 400 px. A post's
   // avatar is --av (text size × 2.475, or × 2 compact): at the default 14 px
@@ -78,7 +79,7 @@
     const e = p.edit;
     if (!e) return '';
     const first = e.firstMs ? ' · first posted ' + Sweeter.util.fullTime(e.firstMs) : '';
-    return '<span class="edt" title="' + h((e.stale ? 'An earlier version of this post' : 'Edited') + first) + '">' + icon('pencil') + '</span>';
+    return '<span class="edt" title="' + h((e.stale ? 'An earlier version of this post' : 'Edited') + first) + '">' + feedIcon('pencil') + '</span>';
   }
 
   function staleNote(p) {
@@ -424,21 +425,39 @@
     const s = ctx.settings;
     const on = (k) => s[k] !== false;
     const views = p.counts.views;
+    const hasReply = on('barReply');
+    const hasRepost = on('barRepost');
+    const hasLike = on('barLike');
+    const hasViews = !!(on('barViews') && showsCounts(ctx) && views);
+    const hasBookmark = on('barBookmark');
+    const hasMore = on('barMore');
+    const hasCopy = on('barCopy');
+    const hasOpen = on('barOpen');
+    // Narrow columns drop Open, then Copy, then Views until at most cap (6/5/4)
+    // items remain. Stamping the breakpoint directly avoids 141 :has() rules.
+    const total = (hasReply ? 1 : 0) + (hasRepost ? 1 : 0) + (hasLike ? 1 : 0) + (hasViews ? 1 : 0) + (hasBookmark ? 1 : 0) + (hasMore ? 1 : 0) + (hasCopy ? 1 : 0) + (hasOpen ? 1 : 0);
+    const dropAttr = (ahead) => {
+      const cut = Math.min(6, total - ahead - 1);
+      return cut >= 4 ? ' data-drop="' + cut + '"' : '';
+    };
+    const openDrop = hasOpen ? dropAttr(0) : '';
+    const copyDrop = hasCopy ? dropAttr(hasOpen ? 1 : 0) : '';
+    const vwDrop = hasViews ? dropAttr((hasOpen ? 1 : 0) + (hasCopy ? 1 : 0)) : '';
     // X refuses a reply here: the button stays (counts still show), dimmed,
     // and says who can reply. app.js openCompose shows the same words.
     const noReply = p.replyLimit && !p.replyLimit.canReply;
     const replyTitle = noReply ? 'Who can reply? ' + replyLimitText(p.replyLimit) : 'Reply (r)';
     return (
       '<div class="acts">' +
-      (on('barReply') ? '<button type="button" data-act="reply"' + (noReply ? ' class="off" aria-disabled="true"' : '') + ' title="' + h(replyTitle) + '" aria-label="Reply" tabindex="-1">' + icon('reply') + count(p.counts.reply, ctx) + '</button>' : '') +
-      (on('barRepost') ? '<button type="button" data-act="repost" class="' + (p.state.reposted ? 'on-rt' : '') + '" title="' + (p.state.reposted ? 'Undo repost or quote (t)' : 'Repost or quote (t)') + '" aria-label="' + (p.state.reposted ? 'Reposted. Undo repost or quote' : 'Repost or quote') + '" aria-pressed="' + !!p.state.reposted + '" tabindex="-1">' + icon(p.state.reposted ? 'repostOn' : 'repost') + count(p.counts.repost, ctx) + '</button>' : '') +
-      (on('barLike') ? '<button type="button" data-act="like" class="' + (p.state.liked ? 'on-like' : '') + '" title="' + (p.state.liked ? 'Unlike (l)' : 'Like (l)') + '" aria-label="Like" aria-pressed="' + !!p.state.liked + '" tabindex="-1">' + icon(p.state.liked ? 'likeOn' : 'like') + count(p.counts.like, ctx) + '</button>' : '') +
-      (on('barViews') && showsCounts(ctx) && views ? '<span class="vw" title="' + h(views.toLocaleString('en-US')) + (views === 1 ? ' view' : ' views') + '">' + icon('chartbar') + count(views, ctx) + '</span>' : '') +
-      (on('barBookmark') ? '<button type="button" data-act="bookmark" class="' + (p.state.bookmarked ? 'on-bm' : '') + '" title="' + (p.state.bookmarked ? 'Remove bookmark (b)' : 'Bookmark (b)') + '" aria-label="Bookmark" aria-pressed="' + !!p.state.bookmarked + '" tabindex="-1">' + icon(p.state.bookmarked ? 'bookmarkOn' : 'bookmark') + '</button>' : '') +
+      (hasReply ? '<button type="button" data-act="reply"' + (noReply ? ' class="off" aria-disabled="true"' : '') + ' title="' + h(replyTitle) + '" aria-label="Reply" tabindex="-1">' + feedIcon('reply') + count(p.counts.reply, ctx) + '</button>' : '') +
+      (hasRepost ? '<button type="button" data-act="repost" class="' + (p.state.reposted ? 'on-rt' : '') + '" title="' + (p.state.reposted ? 'Undo repost or quote (t)' : 'Repost or quote (t)') + '" aria-label="' + (p.state.reposted ? 'Reposted. Undo repost or quote' : 'Repost or quote') + '" aria-pressed="' + !!p.state.reposted + '" tabindex="-1">' + feedIcon(p.state.reposted ? 'repostOn' : 'repost') + count(p.counts.repost, ctx) + '</button>' : '') +
+      (hasLike ? '<button type="button" data-act="like" class="' + (p.state.liked ? 'on-like' : '') + '" title="' + (p.state.liked ? 'Unlike (l)' : 'Like (l)') + '" aria-label="Like" aria-pressed="' + !!p.state.liked + '" tabindex="-1">' + feedIcon(p.state.liked ? 'likeOn' : 'like') + count(p.counts.like, ctx) + '</button>' : '') +
+      (hasViews ? '<span class="vw"' + vwDrop + ' title="' + h(views.toLocaleString('en-US')) + (views === 1 ? ' view' : ' views') + '">' + feedIcon('chartbar') + count(views, ctx) + '</span>' : '') +
+      (hasBookmark ? '<button type="button" data-act="bookmark" class="' + (p.state.bookmarked ? 'on-bm' : '') + '" title="' + (p.state.bookmarked ? 'Remove bookmark (b)' : 'Bookmark (b)') + '" aria-label="Bookmark" aria-pressed="' + !!p.state.bookmarked + '" tabindex="-1">' + feedIcon(p.state.bookmarked ? 'bookmarkOn' : 'bookmark') + '</button>' : '') +
       // X Pro's More and Share menus, read when pressed (app.js showPostXMenu).
-      (on('barMore') ? '<button type="button" data-act="xmenu" title="More: X Pro’s menu for this post" aria-label="More" aria-haspopup="menu" tabindex="-1">' + icon('more') + '</button>' : '') +
-      (on('barCopy') ? '<button type="button" data-act="copy" title="Copy link to post" aria-label="Copy link to post" tabindex="-1">' + icon('link') + '</button>' : '') +
-      (on('barOpen') ? '<button type="button" data-act="open" title="Open on x.com" aria-label="Open on x.com" tabindex="-1">' + icon('open') + '</button>' : '') +
+      (hasMore ? '<button type="button" data-act="xmenu" title="More: X Pro’s menu for this post" aria-label="More" aria-haspopup="menu" tabindex="-1">' + feedIcon('more') + '</button>' : '') +
+      (hasCopy ? '<button type="button" data-act="copy"' + copyDrop + ' title="Copy link to post" aria-label="Copy link to post" tabindex="-1">' + feedIcon('link') + '</button>' : '') +
+      (hasOpen ? '<button type="button" data-act="open"' + openDrop + ' title="Open on x.com" aria-label="Open on x.com" tabindex="-1">' + feedIcon('open') + '</button>' : '') +
       '</div>'
     );
   }
@@ -456,8 +475,8 @@
     let context = '';
     let top = '';
     if (p.repostedBy) {
-      if (above) top = '<div class="rtop"><span class="ri">' + icon('repost') + '</span><a href="' + profile(p.repostedBy.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.repostedBy.name) + ' reposted">' + h(p.repostedBy.name) + ' reposted</a></div>';
-      else context = '<div class="ctx">' + icon('repost') + 'Reposted by ' + h(p.repostedBy.name) + '</div>';
+      if (above) top = '<div class="rtop"><span class="ri">' + feedIcon('repost') + '</span><a href="' + profile(p.repostedBy.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.repostedBy.name) + ' reposted">' + h(p.repostedBy.name) + ' reposted</a></div>';
+      else context = '<div class="ctx">' + feedIcon('repost') + 'Reposted by ' + h(p.repostedBy.name) + '</div>';
     } else if (ctx.context) {
       if (above) top = '<div class="rtop"><span class="ri"></span><span>' + h(ctx.context) + '</span></div>';
       else context = '<div class="ctx">' + h(ctx.context) + '</div>';
@@ -466,7 +485,7 @@
       top +
       '<a class="avl" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(p.author.name) + ' on X"><img class="' + avClass('av', p.author) + '" src="' + h(avatar(p.author.avatar, avatarSmall(ctx.settings))) + '" alt="" loading="lazy" decoding="async"></a>' +
       '<div class="main">' +
-      '<div class="meta"><a class="nm" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.author.name) + '">' + h(p.author.name) + '</a>' + badges(p.author, ctx) + (p.author.protected ? icon('lock', 'lock') : '') +
+      '<div class="meta"><a class="nm" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.author.name) + '">' + h(p.author.name) + '</a>' + badges(p.author, ctx) + (p.author.protected ? feedIcon('lock', 'lock') : '') +
       '<a class="hd" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="@' + h(p.author.handle) + '">@' + h(p.author.handle) + '</a>' + time(p.createdMs, p.url, ctx) + editMark(p) + '</div>' +
       body(p, ctx, bare, reply, context) +
       (ctx.focal ? focalMeta(p) + replyLimitLine(p) : '') +

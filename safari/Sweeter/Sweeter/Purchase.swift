@@ -149,26 +149,17 @@ final class Purchase {
     // MARK: - A key from elsewhere
 
     private var presentingKeySheet = false
-
-    private func preferredHost() -> NSWindow? {
-        if let key = NSApp.keyWindow, key.isVisible { return key }
-        if let deck = Accounts.front?.view.window, deck.isVisible { return deck }
-        return nil
-    }
+    private weak var keySheetHost: NSWindow?
 
     private func sheetHost() -> NSWindow? {
-        guard let host = preferredHost(), host.attachedSheet == nil else { return nil }
-        return host
+        if let key = NSApp.keyWindow, key.isVisible, key.attachedSheet == nil { return key }
+        if let deck = Accounts.front?.view.window, deck.isVisible, deck.attachedSheet == nil { return deck }
+        return nil
     }
 
     func enterKey() {
         guard !presentingKeySheet else {
-            preferredHost()?.makeKeyAndOrderFront(nil)
-            return
-        }
-        let host = preferredHost()
-        if let host, host.attachedSheet != nil {
-            host.makeKeyAndOrderFront(nil)
+            keySheetHost?.makeKeyAndOrderFront(nil)
             return
         }
         presentingKeySheet = true
@@ -183,6 +174,7 @@ final class Purchase {
         a.window.initialFirstResponder = field
         let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             self?.presentingKeySheet = false
+            self?.keySheetHost = nil
             guard response == .alertFirstButtonReturn else { return }
             if Licensing.activate(field.stringValue) == nil {
                 DispatchQueue.main.async {
@@ -190,7 +182,8 @@ final class Purchase {
                 }
             }
         }
-        if let host {
+        if let host = sheetHost() {
+            keySheetHost = host
             a.beginSheetModal(for: host, completionHandler: handle)
         } else {
             handle(a.runModal())

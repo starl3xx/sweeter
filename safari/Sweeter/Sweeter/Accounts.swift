@@ -559,16 +559,12 @@ enum Accounts {
     }
 
     private static var presentingPrompt = false
+    private static weak var promptHost: NSWindow?
 
     static func add() {
         if let second { return second.showWindow() }
         guard !presentingPrompt else {
-            first?.view.window?.makeKeyAndOrderFront(nil)
-            return
-        }
-        let host = first?.view.window
-        if let host, host.isVisible, host.attachedSheet != nil {
-            host.makeKeyAndOrderFront(nil)
+            promptHost?.makeKeyAndOrderFront(nil)
             return
         }
         presentingPrompt = true
@@ -578,9 +574,11 @@ enum Accounts {
         alert.addButton(withTitle: "Open")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
-        if let host, host.isVisible {
+        if let host = first?.view.window, host.isVisible, host.attachedSheet == nil {
+            promptHost = host
             alert.beginSheetModal(for: host) { response in
                 presentingPrompt = false
+                promptHost = nil
                 if response == .alertFirstButtonReturn { create() }
             }
         } else {
@@ -621,13 +619,9 @@ enum Accounts {
 
     static func remove() {
         guard let vc = second else { return }
-        let host = vc.view.window?.isVisible == true ? vc.view.window : first?.view.window
+        let candidates = [vc.view.window, first?.view.window].compactMap { $0 }
         guard !presentingPrompt else {
-            host?.makeKeyAndOrderFront(nil)
-            return
-        }
-        if let host, host.isVisible, host.attachedSheet != nil {
-            host.makeKeyAndOrderFront(nil)
+            promptHost?.makeKeyAndOrderFront(nil)
             return
         }
         presentingPrompt = true
@@ -638,9 +632,11 @@ enum Accounts {
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         NSApp.activate()
-        if let host, host.isVisible {
+        if let host = candidates.first(where: { $0.isVisible && $0.attachedSheet == nil }) {
+            promptHost = host
             alert.beginSheetModal(for: host) { response in
                 presentingPrompt = false
+                promptHost = nil
                 if response == .alertFirstButtonReturn { discard() }
             }
         } else {

@@ -1266,7 +1266,10 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     /// (behind another full-screen app or hidden), keeping unread counts alive.
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
-        if win.isVisible, !win.isMiniaturized { DeckSpaces.scheduleRecord() }
+        if win.isVisible, !win.isMiniaturized {
+            if !win.styleMask.contains(.fullScreen) { DeckSpaces.restoreIfPending(self) }
+            DeckSpaces.scheduleRecord()
+        }
         guard mounted else { return }
         let occluded = !win.occlusionState.contains(.visible)
         run("Sweeter.native && Sweeter.native.occluded && Sweeter.native.occluded(\(occluded ? "true" : "false"))")
@@ -1274,12 +1277,12 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     func windowDidMove(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
-        DeckSpaces.userMoved(self)
+        DeckSpaces.scheduleRecord()
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
-        DeckSpaces.userMoved(self)
+        DeckSpaces.scheduleRecord()
     }
 
     func windowDidDeminiaturize(_ notification: Notification) {
@@ -1905,12 +1908,16 @@ final class SweeterWindow: NSWindow {
     }
 
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
-        if place != .out, !isRestorable, identifier == Accounts.firstWindowID || identifier == Accounts.secondWindowID {
+        let isDeck = identifier == Accounts.firstWindowID || identifier == Accounts.secondWindowID
+        if place != .out, !isRestorable, isDeck {
             isRestorable = true
             invalidateRestorableState()
             NSApp.invalidateRestorableState()
         }
         super.order(place, relativeTo: otherWin)
+        if place != .out, isDeck, let vc = contentViewController as? ViewController {
+            DeckSpaces.restoreIfPending(vc)
+        }
     }
 
     /// The sidebar and the columns at their own widths, in points (0: not

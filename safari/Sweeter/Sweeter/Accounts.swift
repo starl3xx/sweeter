@@ -113,21 +113,23 @@ enum DeckSpaces {
     /// Mask for SLSCopySpacesForWindows covering current, other, and all user Spaces.
     private static let allSpacesMask: Int32 = 0x7
 
-    private enum State {
+    private enum State: Equatable {
         /// Launch restore has not placed this deck on a desktop Space yet
-        /// (still launching, minimized at launch, or fullscreen at launch).
+        /// (still launching, hidden, minimized, fullscreen, or unregistered).
         case pendingRestore
         /// A SkyLight Space move was just issued and is awaiting confirmation.
         case verifyingMove
-        /// Saved Space UUID was absent at launch (e.g. unplugged monitor);
-        /// preserve the saved UUID unless the user moves the deck.
-        case preservedUntilMoved
+        /// Saved Space UUID was unavailable at launch (e.g. unplugged monitor);
+        /// keep it until the window actually moves to a different Space than
+        /// `fallbackUUID`.
+        case preserved(fallbackUUID: String?)
         /// Restored and tracking Space changes normally.
         case ready
     }
 
     private static var observing = false
     private static var states: [String: State] = [:]
+    private static var retrying: Set<String> = []
     private static var recordWork: DispatchWorkItem?
 
     private static func spaceKey(for account: Account) -> String {
@@ -187,25 +189,29 @@ enum DeckSpaces {
     }
 
     static func markReady(_ account: Account) {
+        retrying.remove(account.id)
         states[account.id] = .ready
     }
 
     static func clear(for account: Account) {
         recordWork?.cancel()
         recordWork = nil
+        retrying.remove(account.id)
         states.removeValue(forKey: account.id)
         UserDefaults.standard.removeObject(forKey: spaceKey(for: account))
     }
 
-    static func userMoved(_ vc: ViewController) {
-        if states[vc.account.id] == .preservedUntilMoved {
-            states[vc.account.id] = .ready
+    private static var canRecordAny: Bool {
+        states.values.contains { state in
+            switch state {
+            case .ready, .preserved: return true
+            case .pendingRestore, .verifyingMove: return false
+            }
         }
-        scheduleRecord()
     }
 
     static func scheduleRecord() {
-        guard states.values.contains(.ready) else { return }
+        guard canRecordAny else { return }
         recordWork?.cancel()
         let work = DispatchWorkItem {
             MainActor.assumeIsolated { recordAll() }
@@ -215,7 +221,8 @@ enum DeckSpaces {
     }
 
     private static func record(_ vc: ViewController, snap: Snapshot, validIDs: Set<UInt64>) {
-        guard states[vc.account.id] == .ready,
+        let id = vc.account.id
+        guard let state = states[id], state != .pendingRestore, state != .verifyingMove,
               let win = vc.view.window,
               win.isVisible,
               !win.isMiniaturized,
@@ -227,23 +234,38 @@ enum DeckSpaces {
         if ids.count > 1 {
             // Pinned to All Desktops: clear any prior single-Space assignment.
             UserDefaults.standard.removeObject(forKey: key)
+            states[id] = .ready
             return
         }
         guard ids.count == 1, let match = snap.userSpaces.first(where: { $0.id == ids[0] }) else { return }
+        if case .preserved(let fallbackUUID) = state {
+            guard let fallbackUUID else {
+                // Capture the fallback Space once WindowServer is readable,
+                // while keeping the saved Space UUID intact.
+                states[id] = .preserved(fallbackUUID: match.uuid)
+                return
+            }
+            // Incidental moves/resizes on the same fallback Space keep the
+            // preserved Space UUID; relocating to a different Space resumes
+            // normal recording.
+            guard match.uuid != fallbackUUID else { return }
+            states[id] = .ready
+        }
         if UserDefaults.standard.string(forKey: key) != match.uuid {
             UserDefaults.standard.set(match.uuid, forKey: key)
         }
     }
 
     static func record(_ vc: ViewController) {
-        guard states[vc.account.id] == .ready, let snap = snapshot() else { return }
+        guard let state = states[vc.account.id], state != .pendingRestore, state != .verifyingMove,
+              let snap = snapshot() else { return }
         record(vc, snap: snap, validIDs: Set(snap.userSpaces.map(\.id)))
     }
 
     static func recordAll() {
         recordWork?.cancel()
         recordWork = nil
-        guard states.values.contains(.ready), let snap = snapshot() else { return }
+        guard canRecordAny, let snap = snapshot() else { return }
         let validIDs = Set(snap.userSpaces.map(\.id))
         for vc in Accounts.all {
             record(vc, snap: snap, validIDs: validIDs)
@@ -251,10 +273,10 @@ enum DeckSpaces {
     }
 
     private enum ApplyOutcome {
-        case skipped
+        case skipped(canRetrySoon: Bool)
         case allDesktops
         case noSavedSpace(spaceID: UInt64)
-        case savedSpaceMissing(spaceID: UInt64)
+        case savedSpaceMissing(spaceID: UInt64, fallbackUUID: String?)
         case alreadyOnTarget(spaceID: UInt64)
         case movedToTarget(spaceID: UInt64)
     }
@@ -265,16 +287,17 @@ enum DeckSpaces {
               !win.isMiniaturized,
               !win.styleMask.contains(.fullScreen),
               !win.collectionBehavior.contains(.canJoinAllSpaces),
-              win.windowNumber > 0 else { return .skipped }
+              win.windowNumber > 0 else { return .skipped(canRetrySoon: false) }
         let currentIDs = userSpaceIDs(of: win, validIDs: validIDs)
         if currentIDs.count > 1 { return .allDesktops }
-        guard currentIDs.count == 1 else { return .skipped }
+        guard currentIDs.count == 1 else { return .skipped(canRetrySoon: true) }
         let currentID = currentIDs[0]
+        let currentUUID = snap.userSpaces.first(where: { $0.id == currentID })?.uuid
         guard let savedUUID = UserDefaults.standard.string(forKey: spaceKey(for: vc.account)) else {
             return .noSavedSpace(spaceID: currentID)
         }
         guard let target = snap.userSpaces.first(where: { $0.uuid == savedUUID }) else {
-            return .savedSpaceMissing(spaceID: currentID)
+            return .savedSpaceMissing(spaceID: currentID, fallbackUUID: currentUUID)
         }
         if currentID == target.id {
             return .alreadyOnTarget(spaceID: target.id)
@@ -284,21 +307,23 @@ enum DeckSpaces {
         return .movedToTarget(spaceID: target.id)
     }
 
-    private static func finalizeOutcome(_ outcome: ApplyOutcome, for vc: ViewController, snap: Snapshot, validIDs: Set<UInt64>) {
+    private static func finalizeOutcome(_ outcome: ApplyOutcome, for vc: ViewController, snap: Snapshot, validIDs: Set<UInt64>, retriesLeft: Int = 3) {
         let id = vc.account.id
         switch outcome {
-        case .skipped:
-            // Still hidden, minimized, fullscreen, or unregistered: keep pending
-            // so its saved Space can be applied once shown on a desktop Space.
-            break
+        case .skipped(let canRetrySoon):
+            // Visible window not yet registered with WindowServer: retry a few
+            // times; hidden/minimized/fullscreen windows stay pending until shown.
+            if canRetrySoon, retriesLeft > 0 {
+                restoreIfPending(vc, delay: 0.25, retriesLeft: retriesLeft - 1)
+            }
         case .allDesktops:
             UserDefaults.standard.removeObject(forKey: spaceKey(for: vc.account))
             states[id] = .ready
         case .noSavedSpace:
             states[id] = .ready
             record(vc, snap: snap, validIDs: validIDs)
-        case .savedSpaceMissing:
-            states[id] = .preservedUntilMoved
+        case .savedSpaceMissing(_, let fallbackUUID):
+            states[id] = .preserved(fallbackUUID: fallbackUUID)
         case .alreadyOnTarget:
             states[id] = .ready
         case .movedToTarget(let targetID):
@@ -309,19 +334,28 @@ enum DeckSpaces {
                 MainActor.assumeIsolated {
                     guard states[id] == .verifyingMove, let live = Accounts.with(id: id) else { return }
                     guard let win = live.view.window, let followSnap = snapshot() else {
-                        states[id] = .preservedUntilMoved
+                        states[id] = .preserved(fallbackUUID: nil)
                         return
                     }
                     let ids = userSpaceIDs(of: win, validIDs: Set(followSnap.userSpaces.map(\.id)))
-                    states[id] = ids == [targetID] ? .ready : .preservedUntilMoved
+                    if ids == [targetID] {
+                        states[id] = .ready
+                    } else {
+                        let fallback = ids.count == 1 ? followSnap.userSpaces.first(where: { $0.id == ids[0] })?.uuid : nil
+                        states[id] = .preserved(fallbackUUID: fallback)
+                    }
                 }
             }
         }
     }
 
     static func restoreOnLaunch() {
+        var launched: [String] = []
         for vc in Accounts.all where states[vc.account.id] == nil {
-            states[vc.account.id] = .pendingRestore
+            let id = vc.account.id
+            states[id] = .pendingRestore
+            retrying.insert(id)
+            launched.append(id)
         }
         // First pass: immediately move already-ordered restored windows.
         if let api, let snap = snapshot() {
@@ -337,9 +371,10 @@ enum DeckSpaces {
         // windows and AppKit launch activation finishes.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             MainActor.assumeIsolated {
+                for id in launched { retrying.remove(id) }
                 guard let api, let snap = snapshot() else {
                     for vc in Accounts.all where states[vc.account.id] == .pendingRestore {
-                        states[vc.account.id] = UserDefaults.standard.string(forKey: spaceKey(for: vc.account)) == nil ? .ready : .preservedUntilMoved
+                        states[vc.account.id] = UserDefaults.standard.string(forKey: spaceKey(for: vc.account)) == nil ? .ready : .preserved(fallbackUUID: nil)
                     }
                     return
                 }
@@ -352,7 +387,7 @@ enum DeckSpaces {
                     finalizeOutcome(outcome, for: vc, snap: snap, validIDs: validIDs)
                     let effectiveID: UInt64?
                     switch outcome {
-                    case .noSavedSpace(let sid), .savedSpaceMissing(let sid), .alreadyOnTarget(let sid), .movedToTarget(let sid):
+                    case .noSavedSpace(let sid), .savedSpaceMissing(let sid, _), .alreadyOnTarget(let sid), .movedToTarget(let sid):
                         effectiveID = sid
                     case .skipped, .allDesktops:
                         effectiveID = nil
@@ -374,22 +409,24 @@ enum DeckSpaces {
     }
 
     /// Re-applies a deck's saved Space if it was skipped at launch (e.g.
-    /// restored minimized in the Dock or in native full screen).
-    static func restoreIfPending(_ vc: ViewController) {
+    /// hidden, minimized in the Dock, in full screen, or still registering).
+    static func restoreIfPending(_ vc: ViewController, delay: TimeInterval = 0.15, retriesLeft: Int = 3) {
         let id = vc.account.id
-        guard states[id] == .pendingRestore else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        guard states[id] == .pendingRestore, !retrying.contains(id) else { return }
+        retrying.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             MainActor.assumeIsolated {
+                retrying.remove(id)
                 guard states[id] == .pendingRestore, let live = Accounts.with(id: id) else { return }
                 guard let api, let snap = snapshot() else {
-                    states[id] = UserDefaults.standard.string(forKey: spaceKey(for: live.account)) == nil ? .ready : .preservedUntilMoved
+                    states[id] = UserDefaults.standard.string(forKey: spaceKey(for: live.account)) == nil ? .ready : .preserved(fallbackUUID: nil)
                     return
                 }
                 let cid = api.mainConnection()
                 guard cid != 0 else { return }
                 let validIDs = Set(snap.userSpaces.map(\.id))
                 let outcome = applySavedSpace(for: live, api: api, cid: cid, snap: snap, validIDs: validIDs)
-                finalizeOutcome(outcome, for: live, snap: snap, validIDs: validIDs)
+                finalizeOutcome(outcome, for: live, snap: snap, validIDs: validIDs, retriesLeft: retriesLeft)
             }
         }
     }

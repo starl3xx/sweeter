@@ -12357,6 +12357,7 @@
           { id: 'save', title: 'Save Image As…', symbol: 'square.and.arrow.down' },
           { separator: true },
           { id: 'copyUrl', title: 'Copy Image Address', symbol: 'link' },
+          p && p.url ? { id: 'copyPost', title: 'Copy Link to Post', symbol: 'link' } : null,
           { id: 'open', title: 'Open Image in Browser', symbol: 'safari' },
           { id: 'share', title: 'Share Image…', symbol: 'square.and.arrow.up', share: url },
         ],
@@ -12365,6 +12366,7 @@
           copyImage: () => nativeAct({ action: 'copyImage', url }, 'Image copied', 'The image did not copy'),
           save: () => nativeAct({ action: 'saveImage', url }, 'Image saved', 'The image did not save'),
           copyUrl: () => copyText(url, 'Image address copied'),
+          copyPost: () => p && p.url && copyText(p.url, 'Link copied'),
           open: () => openUrl(url),
         },
       };
@@ -12377,12 +12379,14 @@
           p.media[index] && p.media[index].type === 'video' ? { id: 'pip', title: 'Picture in Picture', symbol: 'pip.enter' } : null,
           { separator: true },
           url && url !== '#' ? { id: 'copyUrl', title: 'Copy Video Address', symbol: 'link' } : null,
+          p && p.url ? { id: 'copyPost', title: 'Copy Link to Post', symbol: 'link' } : null,
           { id: 'browser', title: 'Open Post in Browser', symbol: 'safari' },
         ],
         run: {
           play: () => openLightbox(p, index),
           pip: () => pipPost(p, index, cell),
           copyUrl: () => copyText(url, 'Video address copied'),
+          copyPost: () => p && p.url && copyText(p.url, 'Link copied'),
           browser: () => openUrl(p.url),
         },
       };
@@ -12588,15 +12592,15 @@
       return out;
     }
 
-    function menuFor(t) {
+    function menuFor(t, popCol) {
       const colEl = t.closest('.col');
-      const c = colEl ? cols.get(colEl.dataset.vid) : null;
-      const key = colEl ? colEl.dataset.key : null;
-      const ref = colEl ? colEl.dataset.vid : null;
+      const c = popCol || (colEl ? cols.get(colEl.dataset.vid) : null);
+      const key = popCol ? popCol.key : colEl ? colEl.dataset.key : null;
+      const ref = popCol ? popCol.vid : colEl ? colEl.dataset.vid : null;
       const pcell = t.closest('.cell[data-person]');
       if (pcell && !t.closest('a.u')) return userMenu(pcell.dataset.person, c, { key });
       const cell = t.closest('.cell[data-id]');
-      const p = cell ? findPost(cell.dataset.id) : null;
+      const p = cell ? postOfCell(cell) : null;
       if (p && p.unavailable) return null;
       const rp = t.closest('[data-act="repost"]');
       if (rp && p) {
@@ -12638,15 +12642,15 @@
       return null;
     }
 
-    function selectionRanges(sel) {
+    function selectionRanges(sel, rootShadow) {
       if (!sel) return [];
-      if (typeof sel.getComposedRanges === 'function') {
+      if (rootShadow && typeof sel.getComposedRanges === 'function') {
         try {
-          const list = sel.getComposedRanges({ shadowRoots: [shadow] });
+          const list = sel.getComposedRanges({ shadowRoots: [rootShadow] });
           if (list && list.length) return list;
         } catch (err) {
           try {
-            const list = sel.getComposedRanges(shadow);
+            const list = sel.getComposedRanges(rootShadow);
             if (list && list.length) return list;
           } catch (err2) {}
         }
@@ -12656,16 +12660,19 @@
       return out;
     }
 
-    function clickOnSelection(e) {
-      const sel = shadow.getSelection ? shadow.getSelection() : document.getSelection();
+    function clickOnSelection(e, doc, scope) {
+      const d = doc || document;
+      const rootNode = scope || shadow;
+      const isShadow = rootNode === shadow;
+      const sel = isShadow && shadow.getSelection ? shadow.getSelection() : d.getSelection ? d.getSelection() : null;
       if (!sel) return false;
-      for (const sr of selectionRanges(sel)) {
+      for (const sr of selectionRanges(sel, isShadow ? shadow : null)) {
         if (!sr || sr.collapsed) continue;
-        if (!sr.startContainer || !sr.endContainer || !shadow.contains(sr.startContainer) || !shadow.contains(sr.endContainer)) continue;
+        if (!sr.startContainer || !sr.endContainer || !rootNode.contains(sr.startContainer) || !rootNode.contains(sr.endContainer)) continue;
         try {
           let r = sr;
           if (typeof sr.getClientRects !== 'function') {
-            r = document.createRange();
+            r = d.createRange();
             r.setStart(sr.startContainer, sr.startOffset);
             r.setEnd(sr.endContainer, sr.endOffset);
           }
@@ -12878,9 +12885,23 @@
         },
         { passive: true },
       );
+      root.addEventListener('contextmenu', (e) => {
+        if (!native || !native.menu) return;
+        const raw = e.target;
+        const t = raw && raw.nodeType === 3 ? raw.parentElement : raw;
+        if (!t || !t.closest) return;
+        if (t.closest('textarea, input, select')) return;
+        if (clickOnSelection(e, d, root)) return;
+        e.preventDefault();
+        const m = menuFor(t, cols.get(c.vid) || c);
+        if (!m) return;
+        native.menu({ items: tidy(m.items) }).then((choice) => {
+          if (choice && m.run[choice]) m.run[choice]();
+        });
+      });
       root.addEventListener('dblclick', (e) => {
         const cell = e.target.closest('.cell[data-id]');
-        const p = cell && findPost(cell.dataset.id);
+        const p = cell && postOfCell(cell);
         if (p && cols.get(c.vid)) {
           showMain();
           openDetail(cols.get(c.vid), p);

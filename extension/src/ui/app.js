@@ -5939,8 +5939,9 @@
     }
     // A deck change waits for any column change, and drops the Add
     // sheet’s placeholder column first (it belongs to this deck).
+    let deckPrep = false;
     function deckBusy() {
-      if (colOp || passthrough || (addState && addState.step === 'busy')) {
+      if (colOp || deckPrep || passthrough || (addState && addState.step === 'busy')) {
         toast('Finish the column change first.', 'info');
         return true;
       }
@@ -6070,11 +6071,11 @@
       const e = (firstEmoji(emoji) || (d && d.icon) || '').replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
       if (e && !emo && !Sweeter.EMOJI_JSON) {
         let loaded = null;
-        colOp = true;
+        deckPrep = true;
         try {
           loaded = await ensureEmojiData();
         } finally {
-          colOp = false;
+          deckPrep = false;
         }
         if (!loaded) {
           toast('Couldn’t load the emoji list right now.', 'warn');

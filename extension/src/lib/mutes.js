@@ -68,7 +68,8 @@
     return { raw: false, word: null, test: (s) => s.includes(low) };
   }
 
-  // Every text of a post a reader sees: its own words, each image's
+  // Every text of a post a reader sees: its own words, X's translation of
+  // them (whichever of the two shows), each image's
   // description, its poll's choices, its link card's title and
   // description, its X Article's title, and the same for the post it
   // quotes. Each is tested on its own, so /^gm/ still means a start.
@@ -82,6 +83,7 @@
     const add = (q) => {
       if (!q || q.unavailable) return;
       if (q.plain) raw.push(q.plain);
+      if (q.tr) raw.push(q.tr.plain);
       const media = q.media;
       if (media) for (let i = 0; i < media.length; i++) if (media[i] && media[i].alt) raw.push(media[i].alt);
       const c = q.card;

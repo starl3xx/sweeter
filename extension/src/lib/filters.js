@@ -99,15 +99,17 @@
   // Everything a word can match: the text, the author, link addresses (so a
   // domain works as a word), the link card and the quoted post. Cached per
   // immutable post object across filters, Find keystrokes, and re-renders.
+  // A translated post matches in both languages, whichever one shows.
   const hayCache = new WeakMap();
   function haystack(p) {
     let hit = hayCache.get(p);
     if (hit !== undefined) return hit;
     const parts = [p.plain || '', p.author.name, '@' + p.author.handle];
+    if (p.tr) parts.push(p.tr.plain);
     if (p.links && p.links.length) parts.push(p.links.join(' '));
     if (p.card && p.card.kind !== 'poll') parts.push(p.card.url || '', p.card.domain || '', p.card.title || '');
     if (p.article) parts.push(p.article.title || '');
-    if (p.quote && !p.quote.unavailable) parts.push(p.quote.plain || '', '@' + p.quote.author.handle);
+    if (p.quote && !p.quote.unavailable) parts.push(p.quote.plain || '', p.quote.tr ? p.quote.tr.plain : '', '@' + p.quote.author.handle);
     hit = parts.join(' \n ').toLowerCase();
     hayCache.set(p, hit);
     return hit;
@@ -241,7 +243,7 @@
     const ts = terms(query);
     if (!ts.length) return null;
     return (n) => {
-      const hay = ((n.plain || '') + ' \n ' + (n.target && !n.target.unavailable ? n.target.plain || '' : '') + ' \n ' + (n.users || []).map((u) => u.name + ' @' + u.handle).join(' ')).toLowerCase();
+      const hay = ((n.plain || '') + ' \n ' + (n.target && !n.target.unavailable ? (n.target.plain || '') + (n.target.tr ? ' \n ' + n.target.tr.plain : '') : '') + ' \n ' + (n.users || []).map((u) => u.name + ' @' + u.handle).join(' ')).toLowerCase();
       return ts.every((t) => hay.includes(t));
     };
   }

@@ -230,6 +230,7 @@ let ICONS: [(String, String, NSFont.Weight)] = [
     ("artframe", "photo.artframe", .semibold),
     ("arts", "theatermask.and.paintbrush", .semibold),
     ("dictionary", "character.book.closed", .semibold),
+    ("translate", "translate", .semibold),
     ("versus", "flag.2.crossed", .semibold),
     ("walk", "figure.walk", .semibold),
     ("hike", "figure.hiking", .semibold),
@@ -349,7 +350,7 @@ let CORE_NAMES: Set<String> = [
     "chat", "eye", "live", "verified", "chartbar", "card", "doc", "folder", "code", "bulb",
     "cube", "video", "mic", "palette", "football", "run", "drop", "fork", "paw", "plane",
     "location", "health", "sparkle", "hash", "tag", "pencil", "command", "function", "radio", "warn",
-    "info",
+    "info", "translate",
 ]
 
 var coreLines: [String] = []

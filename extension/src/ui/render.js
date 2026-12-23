@@ -306,7 +306,7 @@
     const body = a.body || null;
     const head =
       (a.image && ctx.settings.cards !== 'none' ? '<div class="rd-cover"' + (a.w && a.h ? ' style="--r:' + (a.w / a.h).toFixed(4) + '"' : '') + '><img src="' + h(mediaUrl(a.image, 'large')) + '" alt="" decoding="async"></div>' : '') +
-      '<h1 class="rd-title">' + h(a.title) + '</h1>' +
+      '<h1 class="rd-title">' + h(a.title) + '</h1>' + (a.line || '') +
       '<div class="rd-by"><a class="avl" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(p.author.name) + ' on X"><img class="' + avClass('av', p.author) + '" src="' + h(avatar(p.author.avatar, false)) + '" alt="" decoding="async"></a>' +
       '<div><div class="rd-who"><a class="nm" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer">' + h(p.author.name) + '</a>' + badges(p.author, ctx) + '<a class="hd" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer">@' + h(p.author.handle) + '</a></div>' +
       '<div class="rd-meta">' + time(p.createdMs, p.url, ctx) + (body ? '<span>' + readingMinutes(body) + ' min read</span>' : '') + '</div></div></div>';
@@ -385,6 +385,31 @@
     return out;
   }
 
+  // The words of a post to show: X's translation when the post has one, or
+  // the author's own (the setting off, or “Show original” pressed: the post's
+  // id is in ctx.originals). line: what stands above them, “Translated from
+  // Chinese · Show original”. ctx needs only settings and originals.
+  function words(p, ctx) {
+    const t = ctx.settings.translations !== false ? p.tr : null;
+    if (!t) return { html: p.html, plain: p.plain, lang: p.lang, line: '' };
+    const own = !!(ctx.originals && ctx.originals.has(p.id));
+    const line = trLine(p.id, t.from, own);
+    return own ? { html: p.html, plain: p.plain, lang: p.lang, line } : { html: t.html, plain: t.plain, lang: t.lang, line };
+  }
+  function trLine(id, from, own) {
+    return '<div class="trl">' + icon('translate') + (own ? '' : '<span>Translated' + (from ? ' from ' + h(from) : '') + '</span><span aria-hidden="true">·</span>') +
+      '<button type="button" data-act="tr" data-tr="' + h(id) + '">' + (own ? 'Show translation' : 'Show original') + '</button></div>';
+  }
+  // One element holds the line and the words, so the button can swap them.
+  const swappable = (id, line, html) => (line ? '<div class="wds" data-w="' + h(id) + '">' + line + html + '</div>' : html);
+  const langAttr = (lang) => (lang ? ' lang="' + h(lang) + '"' : '');
+
+  function quoteText(q, ctx) {
+    const w = words(q, ctx);
+    const tx = w.html || (q.media.length ? '<span class="gone">Media</span>' : '');
+    return tx || !q.article ? swappable(q.id, w.line, '<div class="tx"' + (w.line ? langAttr(w.lang) : '') + '>' + tx + '</div>') : '';
+  }
+
   // A quoted post. One that is only an X Article has no text of its own
   // (its one link is the article's, which the text hides), so the article's
   // label, title, and preview stand in, with its cover as the thumbnail.
@@ -393,13 +418,12 @@
     if (q.unavailable) return '<div class="quote gone">This post is unavailable.</div>';
     const a = q.article;
     const thumb = q.media.length ? { url: q.media[0].url, alt: q.media[0].alt } : a && a.image ? { url: a.image, alt: '' } : null;
-    const tx = q.html || (q.media.length ? '<span class="gone">Media</span>' : '');
     return '<div class="quote" data-url="' + h(safeUrl(q.url)) + '"><div class="meta"><img class="' + avClass('qav', q.author) + '" src="' + h(avatar(q.author.avatar, true)) + '" alt="" loading="lazy" decoding="async">' +
       '<span class="nm">' + h(q.author.name) + '</span>' + badges(q.author, ctx) + '<span class="hd">@' + h(q.author.handle) + '</span><span class="tm">' + h(timeLabel(q.createdMs, ctx)) + '</span></div>' +
       (ctx.settings.quoteMedia && thumb && ctx.settings.media !== 'none'
         ? '<img class="qm" src="' + h(mediaUrl(thumb.url, 'small')) + '" alt="' + h(thumb.alt) + '" loading="lazy" decoding="async">'
         : '') +
-      (tx || !a ? '<div class="tx">' + tx + '</div>' : '') +
+      quoteText(q, ctx) +
       (a
         ? '<div class="qart"><div class="qal">' + icon('news') + 'Article</div><div class="qat">' + h(a.title) + '</div>' +
           (a.preview ? '<div class="qap">' + h(a.preview) + '</div>' : '') + '</div>'
@@ -426,12 +450,13 @@
 
   // Posts longer than 280 characters fold to a few lines, with “Show more”.
   function text(p, ctx) {
-    if (!p.html) return '';
-    const long = !ctx.focal && ctx.settings.longPosts !== 'expanded' && Array.from(p.plain).length > 280;
-    if (!long) return '<div class="tx" lang="' + h(p.lang) + '">' + p.html + '</div>';
+    const w = words(p, ctx);
+    if (!w.html && !w.line) return '';
+    const long = !ctx.focal && ctx.settings.longPosts !== 'expanded' && Array.from(w.plain).length > 280;
+    if (!long) return swappable(p.id, w.line, '<div class="tx"' + langAttr(w.lang) + '>' + w.html + '</div>');
     const open = ctx.expanded && ctx.expanded.has(p.id);
-    return '<div class="tx long' + (open ? ' open' : '') + '" lang="' + h(p.lang) + '">' + p.html + '</div>' +
-      '<button class="more" type="button" data-act="more-text">' + (open ? 'Show less' : 'Show more') + '</button>';
+    return swappable(p.id, w.line, '<div class="tx long' + (open ? ' open' : '') + '"' + langAttr(w.lang) + '>' + w.html + '</div>' +
+      '<button class="more" type="button" data-act="more-text">' + (open ? 'Show less' : 'Show more') + '</button>');
   }
 
   // The engagement counts under a post (Settings ▸ General ▸ Engagement
@@ -543,7 +568,7 @@
     const minis = n.users.length
       ? '<div class="minis">' + n.users.slice(0, 8).map((u) => '<a href="' + profile(u.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(u.name) + '" aria-label="' + h(u.name) + ' on X"><img' + (u.square ? ' class="sq"' : '') + ' src="' + h(avatar(u.avatar, true)) + '" alt="" loading="lazy" decoding="async"></a>').join('') + '</div>'
       : '';
-    const target = n.target && !n.target.unavailable ? '<div class="snip" data-url="' + h(safeUrl(n.target.url)) + '">' + h(n.target.plain) + '</div>' : '';
+    const target = n.target && !n.target.unavailable ? '<div class="snip"' + (n.target.tr ? ' data-w="' + h(n.target.id) + '"' : '') + ' data-url="' + h(safeUrl(n.target.url)) + '">' + h(words(n.target, ctx).plain) + '</div>' : '';
     return '<article class="cell act" data-note="' + h(n.id) + '" data-url="' + h(safeUrl(n.target && n.target.url ? n.target.url : n.url)) + '">' +
       '<div class="act-ic ' + h(n.icon) + '">' + icon(NOTE_ICON[n.icon] || 'activity') + '</div>' +
       '<div class="main">' + minis + '<div class="meta"><span class="atx">' + noteText(n, ctx) + '</span>' + time(n.timeMs, n.target ? n.target.url : n.url, ctx) + '</div>' + target + '</div></article>';
@@ -624,5 +649,5 @@
     return post(b.post, Object.assign({}, ctx, { context: b.context }));
   }
 
-  Sweeter.render = { useSpaces, block, post, notification, scheduled, styledText, timeLabel, avatar, badges, avatarSmall, acts, articlePage, articleMediaList, replyLimitText };
+  Sweeter.render = { useSpaces, block, post, words, trLine, text, quoteText, notification, scheduled, styledText, timeLabel, avatar, badges, avatarSmall, acts, articlePage, articleMediaList, replyLimitText };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

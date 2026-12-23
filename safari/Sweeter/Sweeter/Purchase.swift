@@ -141,14 +141,28 @@ final class Purchase {
         }
         Licensing.Keychain.remove(Licensing.Keychain.pending)
         // The buyer is in the browser: the thanks, and the key, come forward.
-        NSApp.activate(ignoringOtherApps: true)
+        if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         showKey(key, title: "Thank you! Sweeter is unlocked.",
                 text: "This is your license key. It’s saved on this Mac; keep a copy to unlock Sweeter on your other Macs.")
     }
 
     // MARK: - A key from elsewhere
 
+    private var presentingKeySheet = false
+    private weak var keySheetHost: NSWindow?
+
+    private func sheetHost() -> NSWindow? {
+        if let key = NSApp.keyWindow, key.isVisible, key.attachedSheet == nil { return key }
+        if let deck = Accounts.front?.view.window, deck.isVisible, deck.attachedSheet == nil { return deck }
+        return nil
+    }
+
     func enterKey() {
+        guard !presentingKeySheet else {
+            keySheetHost?.makeKeyAndOrderFront(nil)
+            return
+        }
+        presentingKeySheet = true
         let a = NSAlert()
         a.messageText = "Enter License Key"
         a.informativeText = "Paste the key you got when you bought Sweeter."
@@ -158,9 +172,21 @@ final class Purchase {
         a.addButton(withTitle: "Unlock")
         a.addButton(withTitle: "Cancel")
         a.window.initialFirstResponder = field
-        guard a.runModal() == .alertFirstButtonReturn else { return }
-        if Licensing.activate(field.stringValue) == nil {
-            alert("That key doesn’t unlock this version of Sweeter", "Check that it was pasted whole, from SWEETER- to the end.")
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            self?.presentingKeySheet = false
+            self?.keySheetHost = nil
+            guard response == .alertFirstButtonReturn else { return }
+            if Licensing.activate(field.stringValue) == nil {
+                DispatchQueue.main.async {
+                    self?.alert("That key doesn’t unlock this version of Sweeter", "Check that it was pasted whole, from SWEETER- to the end.")
+                }
+            }
+        }
+        if let host = sheetHost() {
+            keySheetHost = host
+            a.beginSheetModal(for: host, completionHandler: handle)
+        } else {
+            handle(a.runModal())
         }
     }
 
@@ -177,9 +203,16 @@ final class Purchase {
         a.accessoryView = field
         a.addButton(withTitle: "Copy Key")
         a.addButton(withTitle: "Done")
-        if a.runModal() == .alertFirstButtonReturn {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(key, forType: .string)
+        let handle: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .alertFirstButtonReturn {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(key, forType: .string)
+            }
+        }
+        if let host = sheetHost() {
+            a.beginSheetModal(for: host, completionHandler: handle)
+        } else {
+            handle(a.runModal())
         }
     }
 
@@ -187,7 +220,11 @@ final class Purchase {
         let a = NSAlert()
         a.messageText = title
         a.informativeText = text
-        a.runModal()
+        if let host = sheetHost() {
+            a.beginSheetModal(for: host)
+        } else {
+            a.runModal()
+        }
     }
 
     static func newNonce() -> String {

@@ -78,10 +78,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Accounts.start()
         NotificationCenter.default.addObserver(self, selector: #selector(countsChanged(_:)), name: .sweeterCounts, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: .sweeterHotKey, object: nil)
-        // Clean leftover temporary drag-drop files from prior sessions.
+        // Clean leftover temporary drag-drop, Quick Look, and video-trim files from prior sessions.
         Task.detached(priority: .background) {
-            let drops = FileManager.default.temporaryDirectory.appendingPathComponent("SweeterDrops", isDirectory: true)
-            try? FileManager.default.removeItem(at: drops)
+            let tmp = FileManager.default.temporaryDirectory
+            for name in ["SweeterDrops", "Quick Look", "SweeterTrims"] {
+                try? FileManager.default.removeItem(at: tmp.appendingPathComponent(name, isDirectory: true))
+            }
         }
     }
 
@@ -231,6 +233,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             // With the menu bar bird hidden, these are still here.
             let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
             login.target = self
+            login.image = NSImage(systemSymbolName: "sunrise", accessibilityDescription: nil)
             for (i, item) in [NSMenuItem.separator(), settings, login, NSMenuItem.separator(), servicesItem].enumerated() {
                 menu.insertItem(item, at: at + i)
             }
@@ -254,6 +257,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         file.addItem(.separator())
         let close = NSMenuItem(title: "Close", action: #selector(closeFront(_:)), keyEquivalent: "w")
         close.target = self
+        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
         file.addItem(close)
         main.insertItem(wrap(file), at: min(1, main.items.count))
 
@@ -268,11 +272,58 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         edit.addItem(standard("Delete", #selector(NSText.delete(_:)), "", []))
         edit.addItem(standard("Select All", #selector(NSText.selectAll(_:)), "a", [.command]))
         edit.addItem(.separator())
-        edit.addItem(menuItem("Find…", "find", "f", [.command], "magnifyingglass"))
+        let findSub = NSMenu(title: "Find")
+        let findOpen = NSMenuItem(title: "Find…", action: #selector(performFind(_:)), keyEquivalent: "f")
+        findOpen.target = self
+        findOpen.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
+        findOpen.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        let findNext = NSMenuItem(title: "Find Next", action: #selector(performFindNext(_:)), keyEquivalent: "g")
+        findNext.target = self
+        findNext.tag = Int(NSFindPanelAction.next.rawValue)
+        let findPrev = NSMenuItem(title: "Find Previous", action: #selector(performFindPrevious(_:)), keyEquivalent: "g")
+        findPrev.keyEquivalentModifierMask = [.command, .shift]
+        findPrev.target = self
+        findPrev.tag = Int(NSFindPanelAction.previous.rawValue)
+        let findSel = NSMenuItem(title: "Use Selection for Find", action: #selector(performFindSelection(_:)), keyEquivalent: "e")
+        findSel.target = self
+        findSel.tag = Int(NSFindPanelAction.setFindString.rawValue)
+        for fi in [findOpen, findNext, findPrev, findSel] { findSub.addItem(fi) }
+        let findItem = wrap(findSub)
+        findItem.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        edit.addItem(findItem)
+
+        let spelling = NSMenu(title: "Spelling and Grammar")
+        spelling.addItem(standard("Show Spelling and Grammar", #selector(NSText.showGuessPanel(_:)), ":", [.command]))
+        spelling.addItem(standard("Check Document Now", #selector(NSText.checkSpelling(_:)), ";", [.command]))
+        spelling.addItem(.separator())
+        spelling.addItem(standard("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:)), "", []))
+        spelling.addItem(standard("Check Grammar With Spelling", #selector(NSTextView.toggleGrammarChecking(_:)), "", []))
+        spelling.addItem(standard("Correct Spelling Automatically", #selector(NSTextView.toggleAutomaticSpellingCorrection(_:)), "", []))
+        edit.addItem(wrap(spelling))
+
+        let substitutions = NSMenu(title: "Substitutions")
+        substitutions.addItem(standard("Show Substitutions", #selector(NSTextView.orderFrontSubstitutionsPanel(_:)), "", []))
+        substitutions.addItem(.separator())
+        substitutions.addItem(standard("Smart Copy/Paste", #selector(NSTextView.toggleSmartInsertDelete(_:)), "", []))
+        substitutions.addItem(standard("Smart Quotes", #selector(NSTextView.toggleAutomaticQuoteSubstitution(_:)), "", []))
+        substitutions.addItem(standard("Smart Dashes", #selector(NSTextView.toggleAutomaticDashSubstitution(_:)), "", []))
+        substitutions.addItem(standard("Smart Links", #selector(NSTextView.toggleAutomaticLinkDetection(_:)), "", []))
+        substitutions.addItem(standard("Text Replacement", #selector(NSTextView.toggleAutomaticTextReplacement(_:)), "", []))
+        edit.addItem(wrap(substitutions))
+
+        let transformations = NSMenu(title: "Transformations")
+        transformations.addItem(standard("Make Upper Case", #selector(NSResponder.uppercaseWord(_:)), "", []))
+        transformations.addItem(standard("Make Lower Case", #selector(NSResponder.lowercaseWord(_:)), "", []))
+        transformations.addItem(standard("Capitalize", #selector(NSResponder.capitalizeWord(_:)), "", []))
+        edit.addItem(wrap(transformations))
+
+        let speech = NSMenu(title: "Speech")
+        speech.addItem(standard("Start Speaking", #selector(NSTextView.startSpeaking(_:)), "", []))
+        speech.addItem(standard("Stop Speaking", #selector(NSTextView.stopSpeaking(_:)), "", []))
+        edit.addItem(wrap(speech))
         main.insertItem(wrap(edit), at: min(2, main.items.count))
 
         let post = NSMenu(title: "Post")
-        post.addItem(menuItem("New Post", "newPost", "n", [.command], "square.and.pencil"))
         post.addItem(menuItem("Reply", "reply", "r", [.command], "arrowshape.turn.up.left"))
         post.addItem(menuItem("Repost…", "repost", "", [], "arrow.2.squarepath"))
         post.addItem(menuItem("Quote…", "quote", "", [], "quote.bubble"))
@@ -296,7 +347,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let width = NSMenu(title: "Width")
         for (title, px) in [("Narrow", 300), ("Medium", 400), ("Wide", 600), ("Default Width", 0)] {
             if px == 0 { width.addItem(.separator()) }
-            width.addItem(menuItem(title, "colWidth:\(px)", "", [], nil))
+            let wi = menuItem(title, "colWidth:\(px)", "", [], nil)
+            wi.tag = 8
+            width.addItem(wi)
         }
         let widthItem = NSMenuItem(title: "Width", action: nil, keyEquivalent: "")
         widthItem.submenu = width
@@ -379,13 +432,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         for item in [themeItem, accentItem, .separator(), filterItem, layoutItem, .separator(),
                      menuItem("Bigger", "bigger", "+", [.command], "textformat.size.larger"),
                      menuItem("Smaller", "smaller", "-", [.command], "textformat.size.smaller"),
-                     menuItem("Actual Size", "actual", "0", [.command], nil),
+                     menuItem("Actual Size", "actual", "0", [.command], "textformat.size"),
                      .separator(),
                      menuItem("Mark All as Read", "markRead", "k", [.command], "checkmark.circle"),
-                     menuItem("Scroll to Top", "top", String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), [.command], nil),
+                     menuItem("Scroll to Top", "top", String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), [.command], "arrow.up.to.line"),
                      .separator(),
                      menuItem("Command Palette…", "palette", "p", [.command, .shift], "command"),
-                     menuItem("Show X Pro", "xpro", "x", [.command, .option], nil),
+                     menuItem("Show X Pro", "xpro", "x", [.command, .option], "rectangle.2.swap"),
                      menuItem("Reload X Pro", "reload", "r", [.command, .shift], "arrow.clockwise"),
                      .separator()] {
             view.insertItem(item, at: at)
@@ -402,16 +455,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let window = NSMenu(title: "Window")
         window.addItem(standard("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", [.command]))
         window.addItem(standard("Zoom", #selector(NSWindow.performZoom(_:)), "", []))
+        let fitCols = NSMenuItem(title: "Fit to Columns", action: #selector(fitWindowToColumns), keyEquivalent: "")
+        fitCols.target = self
+        fitCols.image = NSImage(systemSymbolName: "arrow.left.and.right.square", accessibilityDescription: nil)
+        window.addItem(fitCols)
         window.addItem(.separator())
         window.addItem(standard("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), "", []))
         insert(window, after: "Go", in: main)
         NSApp.windowsMenu = window
 
-        // Help: the welcome and a tip again, report a problem (a filled-in
-        // GitHub issue) or visit the repo.
+        // Help: the welcome, shortcuts, release notes, log, and GitHub.
         let help = NSMenu(title: "Help")
         help.addItem(menuItem("Welcome to Sweeter", "welcome", "", [], "hand.wave"))
         help.addItem(menuItem("Show a Tip", "tip", "", [], "lightbulb"))
+        help.addItem(menuItem("Keyboard Shortcuts…", "prefs:keys", "", [], "keyboard"))
+        help.addItem(.separator())
+        let notes = NSMenuItem(title: "Release Notes", action: #selector(showReleaseNotes), keyEquivalent: "")
+        notes.target = self
+        notes.image = NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil)
+        let acks = NSMenuItem(title: "Acknowledgments", action: #selector(showAcknowledgments), keyEquivalent: "")
+        acks.target = self
+        acks.image = NSImage(systemSymbolName: "heart.text.square", accessibilityDescription: nil)
+        let logItem = NSMenuItem(title: "Reveal Diagnostic Log in Finder", action: #selector(revealLog), keyEquivalent: "")
+        logItem.target = self
+        logItem.image = NSImage(systemSymbolName: "doc.text.magnifyingglass", accessibilityDescription: nil)
+        help.addItem(notes)
+        help.addItem(acks)
+        help.addItem(logItem)
         help.addItem(.separator())
         help.addItem(menuItem("Report a Problem…", "report", "", [], "exclamationmark.bubble"))
         help.addItem(menuItem("Sweeter on GitHub", "github", "", [], "arrow.up.right.square"))
@@ -555,9 +625,96 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         SettingsWindowController.shared.show(tab: "", for: Accounts.front)
     }
 
-    /// Theme checkmarks follow what the page reports.
+    @objc func fitWindowToColumns() {
+        (NSApp.keyWindow as? SweeterWindow)?.fitToColumns()
+    }
+
+    @objc func showReleaseNotes() {
+        ReleaseNotesWindowController.shared.show()
+    }
+
+    @objc func showAcknowledgments() {
+        AcknowledgmentsWindowController.shared.show()
+    }
+
+    @objc func revealLog() {
+        Log.flush()
+        NSWorkspace.shared.activateFileViewerSelecting([Log.url])
+    }
+
+    private func keyDeck() -> ViewController? {
+        guard let key = NSApp.keyWindow else { return nil }
+        return Accounts.all.first { $0.view.window === key }
+    }
+
+    @objc func performFind(_ sender: Any?) {
+        if let deck = keyDeck() {
+            deck.command("find")
+        } else {
+            NSApp.sendAction(#selector(NSTextView.performFindPanelAction(_:)), to: nil, from: sender)
+        }
+    }
+
+    @objc func performFindNext(_ sender: Any?) {
+        if let deck = keyDeck() {
+            deck.command("findNext")
+        } else {
+            NSApp.sendAction(#selector(NSTextView.performFindPanelAction(_:)), to: nil, from: sender)
+        }
+    }
+
+    @objc func performFindPrevious(_ sender: Any?) {
+        if let deck = keyDeck() {
+            deck.command("findPrev")
+        } else {
+            NSApp.sendAction(#selector(NSTextView.performFindPanelAction(_:)), to: nil, from: sender)
+        }
+    }
+
+    @objc func performFindSelection(_ sender: Any?) {
+        if let deck = keyDeck() {
+            deck.command("findSelection")
+        } else {
+            NSApp.sendAction(#selector(NSTextView.performFindPanelAction(_:)), to: nil, from: sender)
+        }
+    }
+
+    private static let postSelectionCommands: Set<String> = [
+        "reply", "repost", "quote", "like", "bookmark", "open", "browser", "copyLink", "profile",
+    ]
+    private static let deckOnlyCommands: Set<String> = [
+        "reply", "repost", "quote", "like", "bookmark", "open", "browser", "quicklook", "copyLink", "profile",
+        "addColumn", "removeColumn", "colMenu", "moveCol:left", "moveCol:right", "clearAll", "muteAlerts",
+        "bigger", "smaller", "actual", "markRead", "top",
+    ]
+
+    /// Theme checkmarks and context-sensitive menu validation follow the key
+    /// window and what the page reports.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(checkForUpdates) { return Updater.shared.canCheck }
+        if item.action == #selector(fitWindowToColumns) {
+            guard let win = NSApp.keyWindow as? SweeterWindow else { return false }
+            return win.fitContentWidth > 0 && !win.styleMask.contains(.fullScreen)
+        }
+        if item.action == #selector(performFind(_:)) || item.action == #selector(performFindNext(_:))
+            || item.action == #selector(performFindPrevious(_:)) || item.action == #selector(performFindSelection(_:)) {
+            if let deck = keyDeck() {
+                if item.action == #selector(performFindNext(_:)) || item.action == #selector(performFindPrevious(_:)) {
+                    return deck.pageState["finding"] as? Bool == true
+                }
+                return true
+            }
+            guard let target = NSApp.target(forAction: #selector(NSTextView.performFindPanelAction(_:)), to: nil, from: item) else {
+                return false
+            }
+            if let validator = target as? NSUserInterfaceValidations {
+                return validator.validateUserInterfaceItem(item)
+            }
+            if let validator = target as? NSMenuItemValidation {
+                return validator.validateMenuItem(item)
+            }
+            return true
+        }
         if item.action == #selector(switchAccount) {
             item.title = Accounts.other.map { "Switch to " + $0.account.name } ?? Self.switchTitle
             return Accounts.other != nil
@@ -578,7 +735,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             item.state = command == "theme:" + theme ? .on : .off
         }
         if item.tag == 3 {
-            return ViewController.shared?.pageState["filtersEnabled"] as? Bool ?? false
+            guard let deck = keyDeck() else { return false }
+            return deck.pageState["filtersEnabled"] as? Bool ?? false
         }
         if item.tag == 4, let command = item.representedObject as? String {
             let fit = ViewController.shared?.pageState["fit"] as? String ?? "fill"
@@ -586,10 +744,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         if item.tag == 5 { item.state = ViewController.shared?.pageState["alertsMuted"] as? Bool == true ? .on : .off }
         if item.tag == 6 { item.state = ViewController.shared?.pageState["snap"] as? Bool == true ? .on : .off }
-        // Text size only from the deck's own window: ⌘− or ⌘+ in the compose
-        // window, Settings, or the Live Video window changed the deck behind it.
-        if let command = item.representedObject as? String, ["bigger", "smaller", "actual"].contains(command) {
-            return NSApp.keyWindow != nil && NSApp.keyWindow === ViewController.shared?.view.window
+        if item.tag == 8, let command = item.representedObject as? String {
+            guard let deck = keyDeck() else { item.state = .off; return false }
+            let cur = deck.pageState["colWidth"] as? Int ?? 0
+            item.state = command == "colWidth:\(cur)" ? .on : .off
+            return deck.pageState["filtersEnabled"] as? Bool ?? false
+        }
+        if let command = item.representedObject as? String, Self.deckOnlyCommands.contains(command) {
+            guard let deck = keyDeck() else { return false }
+            if Self.postSelectionCommands.contains(command) {
+                return deck.pageState["hasSelection"] as? Bool ?? false
+            }
+            if command == "quicklook" {
+                return deck.pageState["hasQuickLook"] as? Bool ?? false
+            }
+            return true
         }
         return true
     }
@@ -726,9 +895,7 @@ extension AppDelegate: NSMenuDelegate {
         // Decks, from X Pro’s own deck list (⌥⌘1 to ⌥⌘9).
         let decks = ViewController.shared?.pageState["decks"] as? [[String: Any]] ?? []
         if !decks.isEmpty {
-            let head = NSMenuItem(title: "Decks", action: nil, keyEquivalent: "")
-            head.isEnabled = false
-            menu.addItem(head)
+            menu.addItem(.sectionHeader(title: "Decks"))
             for (i, deck) in decks.prefix(9).enumerated() {
                 let item = menuItem(deck["title"] as? String ?? "Deck", "deck:\(i + 1)", String(i + 1), [.command, .option], nil)
                 item.state = deck["active"] as? Bool == true ? .on : .off
@@ -743,9 +910,7 @@ extension AppDelegate: NSMenuDelegate {
         // Groups of this deck’s columns (Sweeter only), ⌃⌘0 to ⌃⌘9.
         let groups = ViewController.shared?.pageState["groups"] as? [[String: Any]] ?? []
         if groups.count > 1 {
-            let head = NSMenuItem(title: "Groups", action: nil, keyEquivalent: "")
-            head.isEnabled = false
-            menu.addItem(head)
+            menu.addItem(.sectionHeader(title: "Groups"))
             for (i, g) in groups.prefix(10).enumerated() {
                 let item = menuItem(g["title"] as? String ?? "Group", "group:\(i)", String(i), [.command, .control], nil)
                 item.state = g["active"] as? Bool == true ? .on : .off
@@ -760,6 +925,7 @@ extension AppDelegate: NSMenuDelegate {
             menu.addItem(empty)
             return
         }
+        menu.addItem(.sectionHeader(title: "Columns"))
         for (i, title) in titles.prefix(9).enumerated() {
             menu.addItem(menuItem(title, "column:\(i + 1)", String(i + 1), [.command], nil))
         }

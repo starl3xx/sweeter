@@ -387,6 +387,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             alert: (o) => post({ type: 'alert', json: JSON.stringify(o || {}) }),
             openSettings: (tab) => post({ type: 'openSettings', tab: String(tab || '') }),
             prefsChanged: (json) => post({ type: 'prefsChanged', json: String(json || '') }),
+            windowDrag: () => post({ type: 'windowDrag' }),
           };
           globalThis.browser = {
             runtime: { getManifest: () => ({ version: '\(version)' }) },
@@ -433,8 +434,16 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             if text == "mounted" {
                 mounted = true
                 flushMountedWaiters()
+                syncWindowActive()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.dismissCover() }
                 if SettingsWindowController.made { SettingsWindowController.shared.pageMounted(self) }
+            }
+            replyHandler(nil, nil)
+        case "windowDrag":
+            if NSEvent.pressedMouseButtons & 1 != 0,
+               let win = view.window as? SweeterWindow,
+               let ev = win.lastMouseDown {
+                win.performDrag(with: ev)
             }
             replyHandler(nil, nil)
         case "sidebar":
@@ -1289,6 +1298,24 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         DeckSpaces.scheduleRecord()
     }
 
+    private func syncWindowActive() {
+        let active = view.window?.isMainWindow ?? true
+        sidebarView.setWindowActive(active)
+        if mounted {
+            run("Sweeter.native && Sweeter.native.windowActive && Sweeter.native.windowActive(\(active ? "true" : "false"))")
+        }
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === view.window else { return }
+        syncWindowActive()
+    }
+
+    func windowDidResignMain(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === view.window else { return }
+        syncWindowActive()
+    }
+
     func windowDidDeminiaturize(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
         DeckSpaces.restoreIfPending(self)
@@ -1702,15 +1729,29 @@ struct FlapView: NSViewRepresentable {
 }
 
 /// The top of Sweeter’s sidebar, under the window buttons: drag to move the
-/// window, double-click to zoom it, as a title bar would.
+/// window, double-click to honor macOS's titlebar double-click preference.
 final class DragStrip: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            window?.performZoom(nil)
+            window?.performTitlebarDoubleClick()
         } else {
             window?.performDrag(with: event)
+        }
+    }
+}
+
+extension NSWindow {
+    /// Honors macOS System Settings ▸ Desktop & Dock ▸ "Double-click a window's title bar to".
+    func performTitlebarDoubleClick() {
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize":
+            performMiniaturize(nil)
+        case "None":
+            break
+        default:
+            performZoom(nil)
         }
     }
 }
@@ -1928,6 +1969,8 @@ final class SweeterWindow: NSWindow {
     /// reported yet).
     var fitContentWidth: CGFloat = 0
     private var fittingNow = false
+    /// Most recent left mouse-down event for native drag hand-off from the web view.
+    private(set) var lastMouseDown: NSEvent?
 
     override func noResponder(for eventSelector: Selector) {
         if quietNoResponder(eventSelector) { return }
@@ -1939,6 +1982,11 @@ final class SweeterWindow: NSWindow {
     /// all, so it would never shrink to its columns. Clicks inside the
     /// content go to the page as ever.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            lastMouseDown = event
+        } else if event.type == .leftMouseUp {
+            lastMouseDown = nil
+        }
         if event.type == .leftMouseDown, event.clickCount == 2, fitContentWidth > 0, !styleMask.contains(.fullScreen) {
             // On the left, the sidebar: up to 4 points in, or past the edge.
             // On the right, just inside is the last column's resize handle,

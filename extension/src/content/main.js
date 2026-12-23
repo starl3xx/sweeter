@@ -88,7 +88,7 @@
         native: globalThis.SweeterNative || null,
       });
       // The native Mac app drives these from its menus and global hotkeys.
-      Sweeter.native = { compose: ui.compose, toggle: ui.toggle, cmd: ui.cmd, closeTop: ui.closeTop, prefs: ui.prefs, composeClosed: ui.composeClosed, cw: ui.cw, occluded: ui.occluded };
+      Sweeter.native = { compose: ui.compose, toggle: ui.toggle, cmd: ui.cmd, closeTop: ui.closeTop, prefs: ui.prefs, composeClosed: ui.composeClosed, cw: ui.cw, occluded: ui.occluded, windowActive: ui.windowActive };
       if (globalThis.SweeterNative) globalThis.SweeterNative.log('mounted');
     };
     if (document.body) start();

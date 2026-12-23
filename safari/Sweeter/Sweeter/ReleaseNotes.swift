@@ -21,11 +21,14 @@ final class ReleaseNotesWindowController: NSWindowController, NSTextViewDelegate
         // One window, reused: closing hides it.
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+        window.tabbingMode = .disallowed
         window.minSize = NSSize(width: 400, height: 300)
         // Wider than this, the lines get too long to read.
         window.maxSize = NSSize(width: 760, height: CGFloat.greatestFiniteMagnitude)
         super.init(window: window)
         guard let text = scroll.documentView as? NSTextView else { return }
+        text.usesFindBar = true
+        text.isIncrementalSearchingEnabled = true
         ReleaseNotes.fill(text)
         text.delegate = self
     }

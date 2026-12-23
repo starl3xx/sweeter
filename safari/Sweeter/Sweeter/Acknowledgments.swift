@@ -26,6 +26,7 @@ final class AcknowledgmentsWindowController: NSWindowController {
         // One window, reused: closing hides it.
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+        window.tabbingMode = .disallowed
         window.minSize = NSSize(width: 420, height: 320)
         // Wider than this, the lines get too long to read.
         window.maxSize = NSSize(width: 720, height: CGFloat.greatestFiniteMagnitude)

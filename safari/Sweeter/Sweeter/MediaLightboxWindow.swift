@@ -306,6 +306,8 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         panel.titlebarSeparatorStyle = .none
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
+        panel.tabbingMode = .disallowed
+        panel.setFrameAutosaveName("SweeterMediaLightbox")
         panel.minSize = NSSize(width: 480, height: 360)
         panel.collectionBehavior = [.fullScreenAuxiliary]
         panel.delegate = self
@@ -358,7 +360,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         topBar.translatesAutoresizingMaskIntoConstraints = false
         topBar.material = .hudWindow
         topBar.blendingMode = .withinWindow
-        topBar.state = .active
+        topBar.state = .followsWindowActiveState
         topBar.wantsLayer = true
         topBar.layer?.cornerRadius = 10
         topBar.layer?.masksToBounds = true
@@ -396,7 +398,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         captionBar.translatesAutoresizingMaskIntoConstraints = false
         captionBar.material = .hudWindow
         captionBar.blendingMode = .withinWindow
-        captionBar.state = .active
+        captionBar.state = .followsWindowActiveState
         captionBar.wantsLayer = true
         captionBar.layer?.cornerRadius = 10
         captionBar.layer?.masksToBounds = true
@@ -478,7 +480,9 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         startAt = p.at ?? 0
         currentIndex = max(0, min(p.index, p.items.count - 1))
 
-        if !panel.isVisible {
+        let hasSavedFrame = UserDefaults.standard.object(forKey: "NSWindow Frame SweeterMediaLightbox") != nil
+            && NSScreen.screens.contains(where: { $0.visibleFrame.intersects(panel.frame) })
+        if !panel.isVisible && !hasSavedFrame {
             let screen = parent?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
             let w = min(1040, screen.width - 80)
             let h = min(780, screen.height - 80)

@@ -1,8 +1,8 @@
 # Sweeter Terms of Use
 
-Last updated: October 5, 2026
+Last updated: December 23, 2026
 
-These terms are an agreement between you and Starl3xx Labs LLC (“we”, “us”), a limited liability company organized in Wyoming, about the Sweeter Mac app, the Sweeter Safari extension, and their releases on GitHub (together, “Sweeter”). By installing or using Sweeter, you agree to these terms. If you don’t agree, don’t use Sweeter.
+These terms are an agreement between you and Starl3xx Labs LLC (“we”, “us”), a limited liability company organized in Wyoming, about the Sweeter Mac app and its releases on GitHub, including the Safari extension in version 0.26.1 and earlier (together, “Sweeter”). By installing or using Sweeter, you agree to these terms. If you don’t agree, don’t use Sweeter.
 
 ## What Sweeter is
 

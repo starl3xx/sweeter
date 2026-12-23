@@ -1,29 +1,29 @@
 # Sweeter Privacy Policy
 
-Last updated: December 22, 2026
+Last updated: December 23, 2026
 
-Sweeter is a Mac app and a Safari extension that gives X Pro a different interface. Starl3xx Labs LLC (“we”, “us”) makes it. Sweeter runs on your Mac, inside the X Pro page you are signed in to. We run no server for Sweeter and have no accounts, so we never see who you are.
+Sweeter is a Mac app that gives X Pro a different interface. Starl3xx Labs LLC (“we”, “us”) makes it. Sweeter runs on your Mac, inside the X Pro page you are signed in to. We run no server for Sweeter and have no accounts, so we never see who you are.
 
 ## In short
 
 - What you read and post on X stays between your Mac and X. Sweeter never sends it to us.
-- The Mac app sends anonymous usage counts through TelemetryDeck. You can turn them off. The Safari extension, and Sweeter built from source, send none.
-- A few features ask other services for public information: GitHub for updates, DexScreener and GeckoTerminal for token prices and logos, PublicNode to tell a wallet from a token, X’s media servers for images you save, GIPHY for GIF images, and, in the Mac app, a page you link in a post, for its preview.
+- Sweeter sends anonymous usage counts through TelemetryDeck. You can turn them off. Sweeter built from source sends none.
+- A few features ask other services for public information: GitHub for updates, DexScreener and GeckoTerminal for token prices and logos, PublicNode to tell a wallet from a token, X’s media servers for photos and videos you open and images you save, GIPHY for GIF images, and a page you link in a post, for its preview.
 - No ads, no tracking across apps or websites, and we never sell or share data.
 
 ## What stays on your Mac
 
 - **Your X sign-in.** You sign in on X’s own pages. Sweeter never reads your password, cookies, or tokens, and never sends them anywhere.
-- **A second X account (Mac app).** If you open one, its sign-in is kept apart from the first account’s, and so are its settings and drafts. So that the menus can name your accounts, the Mac app also saves the @handle of each, on your Mac only. Removing the second account signs it out and deletes all of this for it.
+- **A second X account.** If you open one, its sign-in is kept apart from the first account’s, and so are its settings and drafts. So that the menus can name your accounts, Sweeter also saves the @handle of each, on your Mac only. Removing the second account signs it out and deletes all of this for it.
 - **What X Pro shows you.** Sweeter reads the timelines the X Pro page loads in your window and draws them in its own columns. That content stays in memory on your Mac.
 - **Your drafts on X.** Sweeter reads the drafts X Pro loads into the Drafts column of your deck and lists them in its own Drafts, keeping them in memory only. When you save a draft, Sweeter saves it to X through X Pro’s own composer, as you could there, and adds a Drafts column to your deck if it has none. To turn it off: Settings ▸ Media ▸ Drafts.
 - **The people you follow.** So that typing @ in a post can suggest them, Sweeter saves their names, @handles, picture addresses and badges, and whether they follow you, on your Mac only. About once a week, while you are away from the keyboard and mouse, it has X Pro open your Following list and reads it there; X receives that as it would when you open the list yourself. To turn it off and delete the saved list: Settings ▸ Media ▸ @ suggestions.
-- **Your settings and drafts.** Settings, filters, mute filters, saved and recent searches, layouts, where you stopped reading in each column, and drafts of posts you haven’t sent (their text, for up to 30 days; attached photos and videos are not saved) are saved on your Mac: in `~/Library/Containers/fun.starl3xx.Sweeter` for the Mac app, and in Safari’s storage for the extension. The Mac app also keeps a small log of errors there. Neither is sent anywhere.
+- **Your settings and drafts.** Settings, filters, mute filters, saved and recent searches, layouts, where you stopped reading in each column, and drafts of posts you haven’t sent (their text, for up to 30 days; attached photos and videos are not saved) are saved on your Mac, in `~/Library/Containers/fun.starl3xx.Sweeter`. Sweeter also keeps a small log of errors there. Neither is sent anywhere.
 - **Alerts, Shortcuts, and Spotlight.** Banners for new posts are made on your Mac and shown by macOS. Your column titles are offered to Shortcuts and Spotlight on your Mac.
 
-## Usage counts (Mac app only)
+## Usage counts
 
-The Mac app sends anonymous usage counts to [TelemetryDeck](https://telemetrydeck.com), an analytics service built for privacy, run by TelemetryDeck GmbH, Von-der-Tann-Str. 54, 86159 Augsburg, Germany. They tell us how many people use Sweeter, which features and themes they pick, and what goes wrong.
+Sweeter sends anonymous usage counts to [TelemetryDeck](https://telemetrydeck.com), an analytics service built for privacy, run by TelemetryDeck GmbH, Von-der-Tann-Str. 54, 86159 Augsburg, Germany. They tell us how many people use Sweeter, which features and themes they pick, and what goes wrong.
 
 What is sent:
 
@@ -39,19 +39,20 @@ TelemetryDeck receives each request over the internet, as any server does. Telem
 
 ## Services Sweeter contacts for you
 
-- **X.** Sweeter shows X Pro, so X receives what it always receives when you use X Pro, under [X’s privacy policy](https://x.com/en/privacy). When you save, share, or preview an image, Sweeter downloads it from X’s public media servers, as Safari’s Save Image does. When you search for a GIF in the compose window, Sweeter types your search into X Pro’s own GIF search, so X receives it as it would from X Pro.
-- **GitHub.** To check for a newer version, the Mac app reads a small file on Sweeter’s latest GitHub release, and the Safari extension asks GitHub’s public API for that release: once a day, and when you choose Check for Updates. The Mac app downloads an update from GitHub too, when you choose to install it, or on its own if you turned on Install updates automatically. The request names the Sweeter version you have, and nothing else about you or your Mac. GitHub receives that request under [GitHub’s privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). We see only the overall traffic counts GitHub shows every repository owner. To turn the daily check off: Settings ▸ General ▸ Updates.
+- **X.** Sweeter shows X Pro, so X receives what it always receives when you use X Pro, under [X’s privacy policy](https://x.com/en/privacy). When you open a photo or video, or copy, save, share, or preview an image, Sweeter downloads it from X’s public media servers, and it loads your accounts’ pictures for the sidebar from there too. Those requests don’t carry your X sign-in. When you search for a GIF in the compose window, Sweeter types your search into X Pro’s own GIF search, so X receives it as it would from X Pro.
+- **GitHub.** To check for a newer version, Sweeter reads a small file on its latest GitHub release: once a day, and when you choose Check for Updates. Sweeter downloads an update from GitHub too, when you choose to install it, or on its own if you turned on Install updates automatically. The request names the Sweeter version you have, and nothing else about you or your Mac. GitHub receives that request under [GitHub’s privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). We see only the overall traffic counts GitHub shows every repository owner. To turn the daily check off: Settings ▸ General ▸ Updates.
 - **DexScreener.** For crypto price cards, Sweeter sends a token’s contract address to [DexScreener](https://dexscreener.com)’s public API, and loads token logos from DexScreener: when you click a contract address in a post, and for ticker cards on screen, every few minutes at most. DexScreener receives those requests as it would a visit to its website. When DexScreener has no logo for a token, Sweeter asks [GeckoTerminal](https://www.geckoterminal.com)’s public API for that token’s logo (sending its chain and contract address) and loads the image from CoinGecko’s image server; they receive those requests the same way. To turn either off: Settings ▸ Extras.
 - **PublicNode.** To tell a wallet from a token or an NFT collection, Sweeter asks the chain itself, through [PublicNode](https://www.publicnode.com)’s public RPC: when a crypto address in a post comes on screen, and when you click one. It sends only that address, with fixed questions (whether it holds code; whether it answers as a token, an NFT collection, or a smart wallet; and, where it holds no code, whether it has sent a transaction or holds the chain’s coin), to the chain X names, or, for an untagged address, to Base, Ethereum, Arbitrum, Optimism, Polygon, BNB Chain, and Robinhood Chain (Solana for a Solana address). PublicNode receives those requests as it would from a crypto wallet app, under [its privacy policy](https://www.publicnode.com/privacy). To turn it off: Settings ▸ Extras ▸ Contract addresses.
 - **GIPHY.** The GIFs X Pro’s GIF search finds are GIPHY’s, and Sweeter shows them from GIPHY’s image servers, as X Pro does. GIPHY receives those image requests, not your search, under [GIPHY’s privacy policy](https://support.giphy.com/hc/en-us/articles/360032872931-GIPHY-Privacy-Policy).
-- **Pages you link in a post (Mac app).** When you type or paste a link in the compose window, Sweeter loads that page once to show its title and image, as X’s card will look. It reads only the start of the page and its preview image, sends no cookies, and keeps nothing after Sweeter quits. The site receives that request as it would a visit from your browser, so it learns your IP address and that the page was opened. Links to X itself, and to addresses on your own network, are never loaded. To turn it off: Settings ▸ Media ▸ Link previews.
-- **Report a Problem.** Help ▸ Report a Problem opens a GitHub issue form in your browser, filled in with the Sweeter version, whether you use the Mac app or the Safari extension, your macOS or Safari version, X’s language, and the last warning Sweeter showed in the past hour. Nothing is sent until you submit the form, and you can change or delete any of it first. Issues on GitHub are public.
+- **Pages you link in a post.** When you type or paste a link in the compose window, Sweeter loads that page once to show its title and image, as X’s card will look. It reads only the start of the page and its preview image, sends no cookies, and keeps nothing after Sweeter quits. The site receives that request as it would a visit from your browser, so it learns your IP address and that the page was opened. Links to X itself, and to addresses on your own network, are never loaded. To turn it off: Settings ▸ Media ▸ Link previews.
+- **Report a Problem.** Help ▸ Report a Problem opens a GitHub issue form in your browser, filled in with the Sweeter version, that you use the Mac app, your macOS version, X’s language, and the last warning Sweeter showed in the past hour. Nothing is sent until you submit the form, and you can change or delete any of it first. Issues on GitHub are public.
 - **Links** you click open in your browser.
 
 ## Your choices
 
 - Turn off usage counts, update checks, price lookups, and link previews in the compose window in Settings at any time.
-- To delete everything Sweeter saved, delete the app and the folder `~/Library/Containers/fun.starl3xx.Sweeter`, or remove the Safari extension.
+- To delete everything Sweeter saved, delete the app and the folder `~/Library/Containers/fun.starl3xx.Sweeter`.
+- Sweeter 0.26.1 and earlier also came with a Safari extension. It keeps its settings and drafts in Safari’s storage, sends no usage counts, and asks GitHub’s public API for new versions. Updating or deleting the app removes it.
 - Usage counts are anonymous, so we can’t find the counts of any one person. You can still write to us with any question or request about your data, including requests under laws such as the GDPR or the CCPA.
 
 ## Children

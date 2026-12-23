@@ -1,5 +1,5 @@
 name: Report a problem
-description: Something in Sweeter didn't work. Sweeter's Help menu (Mac app) or the command palette (⇧⌘P) fills in the details for you.
+description: Something in Sweeter didn't work. Sweeter's Help menu or the command palette (⇧⌘P) fills in the details for you.
 title: "Problem: "
 labels: ["bug", "needs triage"]
 body:
@@ -27,10 +27,11 @@ body:
     id: client
     attributes:
       label: Mac app or Safari extension
+      description: The Safari extension came with Sweeter 0.26.1 and earlier.
   - type: input
     id: system
     attributes:
-      label: macOS or Safari version
+      label: macOS version
   - type: input
     id: xlang
     attributes:

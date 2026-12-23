@@ -269,6 +269,14 @@ private final class PaletteEffectView: NSVisualEffectView {
     }
 }
 
+private final class PaletteDragIconView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private final class PaletteDragLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 // MARK: - Command Row Cell
 
 private final class PaletteRowCell: NSTableCellView {
@@ -417,14 +425,14 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
 
     private let panel: PalettePanel
     private let effectView = PaletteEffectView()
-    private let searchIcon = NSImageView()
+    private let searchIcon = PaletteDragIconView()
     private let searchField = NSTextField()
     private let divider = NSView()
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
-    private let emptyLabel = NSTextField(labelWithString: "No matching commands")
+    private let emptyLabel = PaletteDragLabel(labelWithString: "No matching commands")
     private let footerDivider = NSView()
-    private let footerLabel = NSTextField(labelWithString: "↑↓ Navigate   ↩ Run   Esc Close")
+    private let footerLabel = PaletteDragLabel(labelWithString: "↑↓ Navigate   ↩ Run   Esc Close")
 
     private var commands: [CommandPalettePayload.Item] = []
     private var ranked: [PaletteRanker.Ranked] = []
@@ -642,9 +650,17 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
 
     private func targetOrigin(height: CGFloat, parent: NSWindow?) -> NSPoint {
         if let saved = userTopLeft {
-            let probe = NSPoint(x: saved.x + Self.panelWidth / 2, y: saved.y - 20)
-            let screen = NSScreen.screens.first(where: { $0.visibleFrame.contains(probe) }) ?? parent?.screen ?? NSScreen.main
-            return clamp(NSPoint(x: saved.x, y: saved.y - height), height: height, to: screen)
+            let savedRect = NSRect(x: saved.x, y: saved.y - height, width: Self.panelWidth, height: height)
+            let bestScreen = NSScreen.screens
+                .map { screen -> (NSScreen, CGFloat) in
+                    let overlap = screen.frame.intersection(savedRect)
+                    let area = overlap.isNull ? 0 : overlap.width * overlap.height
+                    return (screen, area)
+                }
+                .filter { $0.1 > 0 }
+                .max(by: { $0.1 < $1.1 })?.0
+            let screen = bestScreen ?? parent?.screen ?? NSScreen.main
+            return clamp(savedRect.origin, height: height, to: screen)
         }
         return centeredOrigin(height: height, parent: parent)
     }

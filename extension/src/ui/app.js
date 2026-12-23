@@ -85,7 +85,8 @@
     composeHeight: 0, // the compose text box’s least height in px (0: the usual 120)
     composeCards: true, // Mac app: a link in the compose window shows its page’s preview card
     composeWindow: true, // Mac app: the compose window is a window of its own, above Sweeter
-    composeNative: false, // Mac app: that window is a Mac window (ComposeWindow.swift), beta
+    composeNative: true, // Mac app: native AppKit compose window (ComposeWindow.swift)
+    composeNativeGraduated: 1, // one-time migration from beta default (false) to default (true)
     atFollows: true, // @ suggestions know everyone the reader follows (followsRead)
     xDrafts: true, // drafts on X show in Drafts, from X Pro's Drafts column, which stays out of sight
     articleReader: true, // an X Article opens in Sweeter’s reader (⌘-click: x.com)
@@ -456,7 +457,7 @@
       { k: 'sep' },
       { k: 'tiles', key: 'cards', label: 'Link previews', opts: [['large', 'Large', 'Large, full width'], ['medium', 'Medium', 'Medium, two-thirds width'], ['compact', 'Compact'], ['none', 'None']] },
       { k: 'check', key: 'composeWindow', label: 'Compose', text: 'Write posts in a window of their own', note: 'Like Mail’s compose window: it keeps the size and place you give it, shows in Mission Control, and needs no room in the columns.', app: true },
-      { k: 'check', key: 'composeNative', label: '', text: 'Make it a Mac window (beta)', note: 'Native text, bold and italic, photos and video, GIFs, polls, scheduling, threads, and a toolbar in the title bar.', app: true },
+      { k: 'check', key: 'composeNative', label: '', text: 'Use native Mac compose window', note: 'Native text, bold and italic, photos and video, GIFs, polls, scheduling, threads, and a toolbar in the title bar. Turn off to use the web composer instead.', app: true },
       { k: 'check', key: 'threadNumbers', label: '', text: 'Number the posts of a split thread (1/3)', note: 'A post over 280 characters offers to split into a thread, cut at sentence ends.' },
       { k: 'check', key: 'composeCards', label: '', text: 'Preview a link while you write a post', note: 'Loads that page once, without cookies, for its title and image, so the site sees the visit. Never for links to X.', app: true },
       { k: 'check', key: 'atFollows', label: '@ suggestions', text: 'Suggest everyone you follow', note: 'When you type @ in a post. About once a week, while you’re away from the keyboard and mouse, Sweeter has X Pro open your Following list, reads it, and closes it again. The list is saved on this Mac only. Off, that list is deleted, and Sweeter suggests people from the posts it has loaded and those you mentioned.' },
@@ -593,6 +594,11 @@
       signal('firstOpen');
     } else if (welcome === 'old') {
       settings.welcomed = 1;
+      persist();
+    }
+    if (native && (!opts.settings || !opts.settings.composeNativeGraduated)) {
+      settings.composeNative = true;
+      settings.composeNativeGraduated = 1;
       persist();
     }
 
@@ -764,12 +770,16 @@
       '<div class="tip-f"><span class="grow"></span><button type="button" data-cmd="star-close">Dismiss</button><button type="button" class="done" data-cmd="star-go">Star on GitHub</button></div></div>' +
       '<div class="utoast" hidden role="status" aria-live="polite"></div>' +
       '<div class="peekbar" hidden role="status"><span class="peek-t"></span><button type="button" data-cmd="peek-end">Hide Again</button></div>' +
-      '<div class="toast" hidden role="status" aria-live="polite"></div></div>' +
+      '<div class="netbar" hidden role="status" aria-live="polite"></div>' +
+      '<div class="toast" hidden role="status" aria-live="polite"></div>' +
+      '<div class="urlbar" hidden aria-hidden="true"></div></div>' +
       '<button class="fab" type="button" hidden title="Show Sweeter (⌥X)"><i></i>Sweeter</button>';
     while (wrap.firstChild) shadow.appendChild(wrap.firstChild);
 
     const app = shadow.querySelector('.app');
     const colsEl = shadow.querySelector('.cols');
+    const urlBarEl = shadow.querySelector('.urlbar');
+    const netBarEl = shadow.querySelector('.netbar');
     const otherEl = shadow.querySelector('.me.other');
     const nocolsEl = shadow.querySelector('.nocols');
     const tabsEl = shadow.querySelector('.tabs');
@@ -3150,6 +3160,7 @@
         hasSelection: !!sp,
         hasQuickLook,
         finding: !!(fc && fc.el.classList.contains('finding')),
+        composing: cmpHere(),
         colWidth: fc ? (settings.colWidths || {})[fc.vid] || 0 : 0,
       };
       const json = JSON.stringify(payload);
@@ -10456,6 +10467,7 @@
       fitCompose();
       cmpText.focus();
       cmpText.setSelectionRange(cmpText.value.length, cmpText.value.length);
+      if (native) setTimeout(reportState, 0);
     }
 
     async function composeWindow() {
@@ -10598,6 +10610,7 @@
       cmpBack.hidden = true;
       releaseComposeWindow(!keep);
       app.focus({ preventScroll: true });
+      if (native) setTimeout(reportState, 0);
     }
 
     const COMPOSE_FAIL = {
@@ -14159,8 +14172,9 @@
       d.body.appendChild(root);
       w.addEventListener('blur', () => root.classList.add('inactive'));
       w.addEventListener('focus', () => root.classList.remove('inactive'));
-      root.innerHTML = '<section class="col focus"><header class="ch"><span class="cic" hidden></span><span class="ct"></span><span class="cs"></span></header><div class="scroll"><div class="list"></div><div class="foot"></div></div></section>';
+      root.innerHTML = '<section class="col focus"><header class="ch"><span class="cic" hidden></span><span class="ct"></span><span class="cs"></span></header><div class="scroll"><div class="list"></div><div class="foot"></div></div></section><div class="urlbar" hidden aria-hidden="true"></div>';
       const rec = { w, c, root, list: root.querySelector('.list'), scroll: root.querySelector('.scroll'), title: root.querySelector('.ct'), sub: root.querySelector('.cs'), cic: root.querySelector('.cic'), col: root.querySelector('.col') };
+      wireUrlBar(root, root.querySelector('.urlbar'), w);
       popouts.set(c.vid, rec);
       root.addEventListener('scroll', onRowScroll, { capture: true, passive: true });
       root.addEventListener('click', (e) => popClick(rec, e));
@@ -15507,6 +15521,110 @@
     for (const c of cols.values()) renderColumn(c, true);
     if (settings.visible) app.focus({ preventScroll: true });
 
+    // Safari-style bottom-left URL preview pill on link hover/focus (zero extra DOM per post).
+    function formatHoverUrl(a) {
+      if (!a || !a.getAttribute) return '';
+      const raw = a.getAttribute('href') || '';
+      if (!raw || raw === '#' || raw.startsWith('javascript:')) return '';
+      let href = a.href || raw;
+      try {
+        const u = new URL(href);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+        let out = (u.protocol === 'https:' ? '' : u.protocol + '//') + u.host + (u.pathname === '/' && !u.search && !u.hash ? '' : u.pathname + u.search + u.hash);
+        try {
+          out = decodeURI(out);
+        } catch (err) {}
+        return out;
+      } catch (err) {
+        return '';
+      }
+    }
+    function wireUrlBar(scope, bar, winObj) {
+      if (!scope || !bar) return;
+      let timer = 0;
+      let current = null;
+      const hide = () => {
+        clearTimeout(timer);
+        timer = 0;
+        current = null;
+        bar.hidden = true;
+      };
+      const linkOf = (node) => {
+        const el = node && node.nodeType === 3 ? node.parentElement : node;
+        return el && el.closest ? el.closest('a[href]') : null;
+      };
+      const showFor = (a) => {
+        if (a === current) return;
+        clearTimeout(timer);
+        timer = 0;
+        const text = formatHoverUrl(a);
+        if (!text) return hide();
+        current = a;
+        if (!bar.hidden) {
+          bar.textContent = text;
+          return;
+        }
+        timer = setTimeout(() => {
+          timer = 0;
+          if (current !== a || !a.isConnected) return hide();
+          bar.textContent = text;
+          bar.hidden = false;
+        }, 90);
+      };
+      scope.addEventListener(
+        'pointerover',
+        (e) => {
+          const a = linkOf(e.target);
+          if (a && !a.closest('.lb-top')) showFor(a);
+          else if (current) hide();
+        },
+        { passive: true },
+      );
+      scope.addEventListener(
+        'pointerout',
+        (e) => {
+          if (!current) return;
+          const next = linkOf(e.relatedTarget);
+          if (next === current) return;
+          if (next && scope.contains(next) && !next.closest('.lb-top')) showFor(next);
+          else hide();
+        },
+        { passive: true },
+      );
+      scope.addEventListener('focusin', (e) => {
+        const a = linkOf(e.target);
+        if (a && !a.closest('.lb-top')) showFor(a);
+      });
+      scope.addEventListener('focusout', () => hide());
+      scope.addEventListener('pointerdown', () => hide(), { passive: true });
+      scope.addEventListener('scroll', () => { if (current || timer) hide(); }, { capture: true, passive: true });
+      if (winObj) {
+        winObj.addEventListener('blur', hide);
+        winObj.addEventListener('pagehide', hide);
+      }
+    }
+    wireUrlBar(shadow, urlBarEl, window);
+
+    // Instant online/offline network status pill (event-driven, zero polling).
+    let wasOffline = false;
+    function syncOnline(fromEvent) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (offline) {
+        wasOffline = true;
+        netBarEl.textContent = 'You’re offline — timeline updates will resume automatically';
+        netBarEl.hidden = false;
+      } else {
+        netBarEl.hidden = true;
+        if (fromEvent && wasOffline) {
+          wasOffline = false;
+          toast('Back online');
+        }
+      }
+    }
+    window.addEventListener('offline', () => syncOnline(true));
+    window.addEventListener('online', () => syncOnline(true));
+    syncOnline(false);
+
     if (native) app.classList.add('native');
     else {
       if (!document.hasFocus()) app.classList.add('inactive');
@@ -15657,6 +15775,12 @@
           }
           case 'xpro':
             return toggle();
+          case 'saveDraft':
+            if (cmpHere()) saveDraftNow();
+            return;
+          case 'style':
+            if (cmpHere() && (arg === 'bold' || arg === 'italic')) applyStyle(arg);
+            return;
           case 'find':
             if (overlayOpen()) return;
             if (!settings.visible) toggle(true);
@@ -15836,6 +15960,10 @@
       },
       windowActive(on) {
         app.classList.toggle('inactive', !on);
+      },
+      systemColorsChanged() {
+        if (onLook) onLook();
+        for (const rec of popouts.values()) if (!rec.w.closed) popLook(rec);
       },
       // For the local harness only.
       debug: {

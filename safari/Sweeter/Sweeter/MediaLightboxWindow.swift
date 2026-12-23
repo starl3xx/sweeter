@@ -251,9 +251,11 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private let photoView = LightboxPhotoView()
     private let playerView = AVPlayerView()
     private let spinner = NSProgressIndicator()
-    private let topBar = NSVisualEffectView()
+    private let topBar: NSView
+    private let topBarContent: NSView
     private let countLabel = NSTextField(labelWithString: "")
-    private let captionBar = NSVisualEffectView()
+    private let captionBar: NSView
+    private let captionBarContent: NSView
     private let captionLabel = NSTextField(wrappingLabelWithString: "")
     private let peopleRow = NSStackView()
     private let dotsStack = NSStackView()
@@ -286,6 +288,29 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     var window: NSWindow { panel }
     var isVisible: Bool { panel.isVisible }
 
+    private static func makeFloatingCapsule(glassRadius: CGFloat, fallbackRadius: CGFloat) -> (container: NSView, content: NSView) {
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.translatesAutoresizingMaskIntoConstraints = false
+            glass.style = .regular
+            glass.cornerRadius = glassRadius
+            glass.tintColor = NSColor(srgbRed: 0.08, green: 0.08, blue: 0.10, alpha: 0.35)
+            let content = NSView()
+            content.translatesAutoresizingMaskIntoConstraints = false
+            glass.contentView = content
+            return (glass, content)
+        }
+        let vfx = NSVisualEffectView()
+        vfx.translatesAutoresizingMaskIntoConstraints = false
+        vfx.material = .hudWindow
+        vfx.blendingMode = .withinWindow
+        vfx.state = .followsWindowActiveState
+        vfx.wantsLayer = true
+        vfx.layer?.cornerRadius = fallbackRadius
+        vfx.layer?.masksToBounds = true
+        return (vfx, vfx)
+    }
+
     override init() {
         panel = LightboxNSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 720),
@@ -293,6 +318,12 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
+        let top = Self.makeFloatingCapsule(glassRadius: 14, fallbackRadius: 10)
+        topBar = top.container
+        topBarContent = top.content
+        let cap = Self.makeFloatingCapsule(glassRadius: 14, fallbackRadius: 10)
+        captionBar = cap.container
+        captionBarContent = cap.content
         super.init()
         configureWindow()
         buildUI()
@@ -357,13 +388,6 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         spinner.isDisplayedWhenStopped = false
         root.addSubview(spinner)
 
-        topBar.translatesAutoresizingMaskIntoConstraints = false
-        topBar.material = .hudWindow
-        topBar.blendingMode = .withinWindow
-        topBar.state = .followsWindowActiveState
-        topBar.wantsLayer = true
-        topBar.layer?.cornerRadius = 10
-        topBar.layer?.masksToBounds = true
         root.addSubview(topBar)
 
         countLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -386,7 +410,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         topStack.alignment = .centerY
         topStack.spacing = 6
         topStack.translatesAutoresizingMaskIntoConstraints = false
-        topBar.addSubview(topStack)
+        topBarContent.addSubview(topStack)
 
         prevBtnRef = pBtn
         nextBtnRef = nBtn
@@ -395,13 +419,6 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         shareBtnRef = shBtn
         openBtnRef = oBtn
 
-        captionBar.translatesAutoresizingMaskIntoConstraints = false
-        captionBar.material = .hudWindow
-        captionBar.blendingMode = .withinWindow
-        captionBar.state = .followsWindowActiveState
-        captionBar.wantsLayer = true
-        captionBar.layer?.cornerRadius = 10
-        captionBar.layer?.masksToBounds = true
         root.addSubview(captionBar)
 
         captionLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -425,15 +442,15 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         capStack.alignment = .centerX
         capStack.spacing = 6
         capStack.translatesAutoresizingMaskIntoConstraints = false
-        captionBar.addSubview(capStack)
+        captionBarContent.addSubview(capStack)
 
         NSLayoutConstraint.activate([
             topBar.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
             topBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
-            topStack.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 8),
-            topStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -8),
-            topStack.topAnchor.constraint(equalTo: topBar.topAnchor, constant: 5),
-            topStack.bottomAnchor.constraint(equalTo: topBar.bottomAnchor, constant: -5),
+            topStack.leadingAnchor.constraint(equalTo: topBarContent.leadingAnchor, constant: 8),
+            topStack.trailingAnchor.constraint(equalTo: topBarContent.trailingAnchor, constant: -8),
+            topStack.topAnchor.constraint(equalTo: topBarContent.topAnchor, constant: 5),
+            topStack.bottomAnchor.constraint(equalTo: topBarContent.bottomAnchor, constant: -5),
 
             photoView.topAnchor.constraint(equalTo: root.topAnchor, constant: 50),
             photoView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
@@ -455,10 +472,10 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             captionBar.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
 
             peopleRow.widthAnchor.constraint(lessThanOrEqualTo: capStack.widthAnchor),
-            capStack.leadingAnchor.constraint(equalTo: captionBar.leadingAnchor, constant: 14),
-            capStack.trailingAnchor.constraint(equalTo: captionBar.trailingAnchor, constant: -14),
-            capStack.topAnchor.constraint(equalTo: captionBar.topAnchor, constant: 8),
-            capStack.bottomAnchor.constraint(equalTo: captionBar.bottomAnchor, constant: -8),
+            capStack.leadingAnchor.constraint(equalTo: captionBarContent.leadingAnchor, constant: 14),
+            capStack.trailingAnchor.constraint(equalTo: captionBarContent.trailingAnchor, constant: -14),
+            capStack.topAnchor.constraint(equalTo: captionBarContent.topAnchor, constant: 8),
+            capStack.bottomAnchor.constraint(equalTo: captionBarContent.bottomAnchor, constant: -8),
         ])
     }
 
@@ -842,7 +859,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func saveCurrent() {
+    @objc func saveCurrent() {
         guard let item = payload?.items[safe: currentIndex],
               let url = Self.allowedMediaURL(item.origUrl) ?? Self.allowedMediaURL(item.url) else { return }
         let save = NSSavePanel()

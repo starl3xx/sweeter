@@ -35,6 +35,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     var statusItem: NSStatusItem?
     var hotKeyRefs: [EventHotKeyRef?] = []
     var loginItem: NSMenuItem?
+    private var systemAccentItem: NSMenuItem?
 
     // Global hotkeys, like Tweetbot’s “Global Show/Hide Key” and
     // “Global New Tweet Key”.
@@ -78,6 +79,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Accounts.start()
         NotificationCenter.default.addObserver(self, selector: #selector(countsChanged(_:)), name: .sweeterCounts, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: .sweeterHotKey, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged(_:)), name: NSColor.systemColorsDidChangeNotification, object: nil)
         // Clean leftover temporary drag-drop, Quick Look, and video-trim files from prior sessions.
         Task.detached(priority: .background) {
             let tmp = FileManager.default.temporaryDirectory
@@ -247,6 +249,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // matters most: ⌘C, ⌘V, ⌘Z and ⌘A reach the web view through it.
         let file = NSMenu(title: "File")
         file.addItem(menuItem("New Post", "newPost", "n", [.command], "square.and.pencil"))
+        let save = NSMenuItem(title: "Save Draft", action: #selector(saveActiveDocument(_:)), keyEquivalent: "s")
+        save.target = self
+        save.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: nil)
+        file.addItem(save)
         file.addItem(.separator())
         file.addItem(accountsItem())
         let other = NSMenuItem(title: Self.switchTitle, action: #selector(switchAccount), keyEquivalent: "a")
@@ -323,6 +329,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         edit.addItem(wrap(speech))
         main.insertItem(wrap(edit), at: min(2, main.items.count))
 
+        let format = NSMenu(title: "Format")
+        let boldItem = NSMenuItem(title: "Bold", action: #selector(toggleComposeBold(_:)), keyEquivalent: "b")
+        boldItem.target = self
+        boldItem.image = NSImage(systemSymbolName: "bold", accessibilityDescription: nil)
+        let italicItem = NSMenuItem(title: "Italic", action: #selector(toggleComposeItalic(_:)), keyEquivalent: "i")
+        italicItem.target = self
+        italicItem.image = NSImage(systemSymbolName: "italic", accessibilityDescription: nil)
+        format.addItem(boldItem)
+        format.addItem(italicItem)
+        insert(format, after: "Edit", in: main)
+
         let post = NSMenu(title: "Post")
         post.addItem(menuItem("Reply", "reply", "r", [.command], "arrowshape.turn.up.left"))
         post.addItem(menuItem("Repost…", "repost", "", [], "arrow.2.squarepath"))
@@ -336,7 +353,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         post.addItem(menuItem("Copy Link to Post", "copyLink", "c", [.command, .shift], "link"))
         post.addItem(.separator())
         post.addItem(menuItem("View Profile", "profile", "u", [.command, .shift], "person.crop.circle"))
-        insert(post, after: "Edit", in: main)
+        insert(post, after: "Format", in: main)
 
         // Columns: adding and removing change X Pro's deck on every device;
         // widths are Sweeter's own.
@@ -402,6 +419,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             let i = menuItem(title, "accent:" + value, "", [], nil)
             i.tag = 2
             i.image = swatch(hex < 0 ? .controlAccentColor : NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1))
+            if hex < 0 { systemAccentItem = i }
             accent.addItem(i)
         }
         let accentItem = NSMenuItem(title: "Accent Color", action: nil, keyEquivalent: "")
@@ -642,9 +660,50 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         NSWorkspace.shared.activateFileViewerSelecting([Log.url])
     }
 
+    @objc private func systemColorsChanged(_ note: Notification) {
+        systemAccentItem?.image = swatch(.controlAccentColor)
+        for vc in Accounts.all { vc.systemColorsChanged() }
+    }
+
     private func keyDeck() -> ViewController? {
         guard let key = NSApp.keyWindow else { return nil }
         return Accounts.all.first { $0.view.window === key }
+    }
+
+    private func keyCompose() -> ComposeWindowController? {
+        guard let key = NSApp.keyWindow else { return nil }
+        return Accounts.all.compactMap(\.activeComposer).first { $0.isOpen && $0.window === key }
+    }
+
+    private func keyLightbox() -> MediaLightboxController? {
+        guard let key = NSApp.keyWindow else { return nil }
+        return Accounts.all.compactMap(\.activeLightbox).first { $0.isVisible && $0.window === key }
+    }
+
+    @objc func saveActiveDocument(_ sender: Any?) {
+        if let lb = keyLightbox() {
+            lb.saveCurrent()
+        } else if let compose = keyCompose() {
+            compose.saveDraft(sender)
+        } else if let deck = keyDeck(), deck.pageState["composing"] as? Bool == true {
+            deck.command("saveDraft")
+        }
+    }
+
+    @objc func toggleComposeBold(_ sender: Any?) {
+        if let compose = keyCompose() {
+            compose.toggleBold(sender)
+        } else if let deck = keyDeck(), deck.pageState["composing"] as? Bool == true {
+            deck.command("style:bold")
+        }
+    }
+
+    @objc func toggleComposeItalic(_ sender: Any?) {
+        if let compose = keyCompose() {
+            compose.toggleItalic(sender)
+        } else if let deck = keyDeck(), deck.pageState["composing"] as? Bool == true {
+            deck.command("style:italic")
+        }
     }
 
     @objc func performFind(_ sender: Any?) {
@@ -692,6 +751,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// window and what the page reports.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(checkForUpdates) { return Updater.shared.canCheck }
+        if item.action == #selector(saveActiveDocument(_:)) {
+            if keyLightbox() != nil {
+                item.title = "Save Media…"
+                return true
+            }
+            item.title = "Save Draft"
+            if let compose = keyCompose() { return compose.canSaveDraft }
+            return keyDeck()?.pageState["composing"] as? Bool == true
+        }
+        if item.action == #selector(toggleComposeBold(_:)) || item.action == #selector(toggleComposeItalic(_:)) {
+            let style: ComposeStyle = item.action == #selector(toggleComposeBold(_:)) ? .bold : .italic
+            if let compose = keyCompose() {
+                let enabled = compose.canFormat(style)
+                item.state = enabled && compose.hasStyle(style) ? .on : .off
+                return enabled
+            }
+            item.state = .off
+            return keyDeck()?.pageState["composing"] as? Bool == true
+        }
         if item.action == #selector(fitWindowToColumns) {
             guard let win = NSApp.keyWindow as? SweeterWindow else { return false }
             return win.fitContentWidth > 0 && !win.styleMask.contains(.fullScreen)

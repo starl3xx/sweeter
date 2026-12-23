@@ -72,6 +72,8 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private let sidebarView = SidebarView()
     private var commandPalette: CommandPaletteController?
     private var mediaLightbox: MediaLightboxController?
+    var activeLightbox: MediaLightboxController? { mediaLightbox }
+    var activeComposer: ComposeWindowController? { composer }
     private var iconPicker: IconPickerController?
     private var xProShown = false
     private var offXPro = false
@@ -1296,6 +1298,11 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     func windowDidChangeScreen(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
         DeckSpaces.scheduleRecord()
+    }
+
+    func systemColorsChanged() {
+        guard mounted else { return }
+        run("Sweeter.native && Sweeter.native.systemColorsChanged && Sweeter.native.systemColorsChanged()")
     }
 
     private func syncWindowActive() {

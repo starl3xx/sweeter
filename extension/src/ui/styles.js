@@ -1104,8 +1104,15 @@ button.pf-known:hover span:last-child{text-decoration:underline}
 .lb-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.3);display:block}
 .lb-dots i.on{background:#fff}
 
-/* late-start banner */
-.banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:10px;background:#1C1C1E;color:#fff;border-radius:14px;padding:8px 8px 8px 14px;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:calc(100% - 120px)}
+/* late-start banner & offline indicator */
+.banner,.netbar{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:10px;background:#1C1C1E;color:#fff;border-radius:14px;padding:8px 8px 8px 14px;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:calc(100% - 120px)}
+.netbar{padding:6px 14px;font-size:12.5px;font-weight:500;gap:8px;z-index:5;pointer-events:none;box-shadow:0 8px 26px rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.14)}
+.netbar::before{content:"";width:7px;height:7px;border-radius:50%;background:#FFB340;flex:none}
+.netbar[hidden]{display:none}
+/* Safari-style bottom-left link hover URL status pill */
+.urlbar{position:fixed;left:84px;bottom:8px;z-index:9;max-width:min(460px,calc(100% - 104px));padding:3px 9px;border-radius:6px;background:var(--sheet);color:var(--t2);font-size:11.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 10px var(--shadow),0 0 0 1px var(--ring);pointer-events:none;opacity:1;transition:opacity .1s ease}
+.app.native-side .urlbar,.app.popout .urlbar{left:8px;max-width:min(460px,calc(100% - 16px))}
+.urlbar[hidden]{display:none}
 .banner button[data-cmd="reload"]{background:var(--accent-solid);color:var(--on-accent);border:0;border-radius:6px;padding:5px 12px;font-weight:600;cursor:pointer}
 .banner .x{color:rgba(255,255,255,.6)}
 

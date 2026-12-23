@@ -39,6 +39,13 @@ TELEMETRY_NS=$(sed -n 's/^SWEETER_TELEMETRY_NAMESPACE=//p' "$ROOT/scripts/local.
 
 node "$ROOT/tests/run.js"
 
+# The README, the GitHub page, https://starl3xx.fun/sweeter, and the pictures
+# on them, against this version (scripts/public.js). Fix what it lists, or
+# release first and fix the website right after: SWEETER_PUBLIC_LATER=1.
+if ! node "$ROOT/scripts/public.js" --release; then
+  [ -n "${SWEETER_PUBLIC_LATER:-}" ] || { echo "error: the public pages are out of date (above). SWEETER_PUBLIC_LATER=1 releases anyway." >&2; exit 1; }
+fi
+
 # Library validation is off only because this is signed ad hoc: with no team
 # to compare, macOS would not let the app load Sparkle.framework, and it
 # would quit as it opened. A build signed with a Developer ID must not set it.
@@ -52,8 +59,8 @@ xcodebuild -project "$PROJ" -scheme Sweeter -configuration Release MARKETING_VER
   clean build -quiet
 
 APP="$DD/Build/Products/Release/Sweeter.app"
-# Never registered with Launch Services from here: a second copy would make
-# Safari list the extension twice on this Mac.
+# Never registered with Launch Services from here: a second copy on this Mac
+# could open in place of the installed one.
 LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 "$LSREG" -u "$APP" >/dev/null 2>&1 || true
 # Sparkle refuses an update whose signature is broken; find out here.

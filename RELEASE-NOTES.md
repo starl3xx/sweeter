@@ -2,6 +2,22 @@
 
 Every version, newest first. The app shows this file in **Sweeter ▸ About Sweeter ▸ Release Notes**. `scripts/release.sh` checks that it has the version being released.
 
+## 0.28.1 (2026-12-23)
+
+The loading bird flaps smoothly, the app icon follows the Dark, Tinted, and Clear icon styles, and the command palette can be moved.
+
+### What’s new
+**A livelier bird.** The loading screen’s bird flaps in 24 frames instead of 8. Its body rises and falls with each flap, and its tail, head, and crest follow. In **About Sweeter** it also blinks.
+
+**An icon for every icon style.** On macOS 26 and later, Sweeter’s icon follows the Dark, Tinted, and Clear icon styles, with a night sky in Dark.
+
+**Move the command palette.** Drag the palette anywhere on the screen. It opens there the next time.
+
+**Fixed.**
+- The first post after Sweeter opened could fail with no reason given, while X Pro was still loading its composer. Sweeter now waits for it, and says what went wrong if it can’t post.
+- The command palette finds Post and Repost when you type “tweet” or “retweet”.
+- The bird had a pale outline on dark backgrounds.
+
 ## 0.28.0 (2026-12-23)
 
 Sweeter shows X’s translations of posts, and the release notes and acknowledgments open in windows of their own.

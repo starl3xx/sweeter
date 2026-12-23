@@ -500,9 +500,83 @@
     return !!editor();
   }
 
+  // X Pro downloads its composer, and then the text box in it, the first time
+  // one opens. Just after launch, with every column loading too, that can take
+  // more than a few seconds. Nothing is sent while Sweeter waits.
+  const COMPOSER_MS = 15000;
+  const dialogs = () => Array.from(document.querySelectorAll('[role="dialog"]'));
+  const dialogClose = (d) => (d && d.querySelector('[data-testid="app-bar-close"]')) || null;
+  // X Pro's composer, found even before its text box is there: the panel (new
+  // posts) by its Done, a dialog (replies, quotes, edits) by what it holds.
+  // Columns and other dialogs have a Done too. The path alone doesn't make a
+  // dialog the composer's: it can stay at /compose/ after one closes.
+  const onScreen = (b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+  };
+  const panelDones = () => Array.from(document.querySelectorAll('[aria-label="Done"]')).filter((b) => !b.closest('[role="dialog"], [data-rfd-draggable-id]'));
+  const panelDone = () => panelDones().find(onScreen) || null;
+  // The same, once a panel that is sliding in or out has settled: Compose
+  // toggles the panel, so whether one is open must be known first.
+  async function panelUp() {
+    if (panelDones().length && !panelDone()) await waitFor(() => panelDone() || !panelDones().length, 800);
+    return panelDone();
+  }
+  function composerDialog() {
+    const loading = /^\/compose\//.test(location.pathname) ? ', [role="progressbar"]' : '';
+    return dialogs().find((d) => dialogClose(d) && d.querySelector('[data-testid="toolBar"], [data-testid^="tweetTextarea_"]' + loading)) || null;
+  }
+  // Set while a reply, a quote, or an edit is made with X Pro's compose panel
+  // still open: what the panel holds is the person's. editor() then takes only
+  // a dialog's text box, so nothing is typed into the panel, cleared, or
+  // closed there. It lasts for that one post (closePanel, composeEnd).
+  let aside = null;
+  function composeEnd() {
+    aside = null;
+  }
+  // Before a composer opens: one left open would catch the text meant for a
+  // reply, a quote, or an edit, and a dialog would catch any post, now or when
+  // its text box loads. false: a dialog stayed open; nothing may be typed.
+  async function composerAway(kind) {
+    aside = null;
+    if (composerOpen() && (kind !== 'new' || editor().closest('[role="dialog"]'))) {
+      await closePanel();
+      await waitFor(() => !composerOpen(), 1500);
+    }
+    // A dialog can spend the first press on taking the focus (closePanel).
+    for (let i = 0; i < 3 && composerDialog(); i++) {
+      dialogClose(composerDialog()).click();
+      await waitFor(() => !composerDialog(), 800);
+    }
+    if (composerDialog()) return false;
+    // The panel is the right place for a new post, open or still loading.
+    if (kind === 'new' && (composerOpen() || ((await panelUp()) && (await waitFor(composerOpen, COMPOSER_MS))))) return true;
+    if (panelDone()) {
+      panelDone().click();
+      await waitFor(() => !panelDone(), 800);
+    }
+    // On screen or not: one sliding in could still load its text box.
+    if (kind !== 'new' && panelDones().length) aside = {};
+    return true;
+  }
+  // before: the dialogs that were up before the press, which stay.
+  async function composerReady(before) {
+    const t0 = Date.now();
+    if (await waitFor(composerOpen, COMPOSER_MS)) return { ok: true, ms: Date.now() - t0 };
+    // closePanel needs the text box, so what opened without one is closed here.
+    const d = composerDialog() || dialogs().find((x) => !before.includes(x) && dialogClose(x));
+    const close = d ? dialogClose(d) : aside ? null : panelDone();
+    if (close) close.click();
+    return { ok: false, reason: 'noopen', step: close ? 'no text box' : 'no panel' };
+  }
+  // keep: what it holds may be the person's, so it is not cleared.
+  const STUCK = { ok: false, reason: 'stuck', keep: true };
+
   // Opens X Pro’s own composer: a reply, a quote, a new post, or an edit.
   async function openComposer(kind, id, mapping, hint) {
     if (kind === 'edit') return openEdit(id, mapping, hint);
+    if (!(await composerAway(kind))) return STUCK;
+    const before = dialogs();
     if (kind === 'new') {
       // The button toggles X Pro’s compose panel, so press it only when closed.
       if (!composerOpen()) {
@@ -511,11 +585,6 @@
         b.click();
       }
     } else {
-      // An empty compose panel left open would catch the text meant for the reply.
-      if (composerOpen()) {
-        closePanel();
-        await waitFor(() => !composerOpen(), 1500);
-      }
       const r = await reveal(id, mapping, hint);
       if (!r) return { ok: false, reason: 'notfound' };
       const art = r.art;
@@ -538,8 +607,7 @@
         quote.click();
       }
     }
-    const open = await waitFor(composerOpen, 3000);
-    return { ok: !!open };
+    return composerReady(before);
   }
 
   // An edit opens from the post's More menu: X Pro's item (testID edit,
@@ -547,10 +615,8 @@
   // text, its media and quoted post kept, and an Update button. X Pro
   // offers it only while the post can still be edited.
   async function openEdit(id, mapping, hint) {
-    if (composerOpen()) {
-      closePanel();
-      await waitFor(() => !composerOpen(), 1500);
-    }
+    if (!(await composerAway('edit'))) return STUCK;
+    const before = dialogs();
     const open = await openPostMenu(id, mapping, hint, 'more');
     if (!open) return { ok: false, reason: 'notfound' };
     const item = menuItems(open.menu).find((m) => m.getAttribute('data-testid') === 'edit' || /^Edit( post)?$/.test((m.textContent || '').trim()));
@@ -561,10 +627,10 @@
     }
     item.click();
     try {
-      if (!(await waitFor(composerOpen, 3000))) return { ok: false, reason: 'noedit' };
+      const r = await composerReady(before);
       // The post's own text arrives a moment after the editor.
-      await waitFor(() => editor() && norm(editor().innerText), 1500);
-      return { ok: true };
+      if (r.ok) await waitFor(() => editor() && norm(editor().innerText), 1500);
+      return r;
     } finally {
       open.restore();
     }
@@ -587,7 +653,7 @@
   // this one; fillAndPost moves it and always puts it back to 0.
   let item = 0;
   function editor() {
-    const all = Array.from(document.querySelectorAll('[data-testid="tweetTextarea_' + item + '"]')).filter((e) => !e.closest('[data-testid^="inline_reply"], [data-testid="cellInnerDiv"]'));
+    const all = Array.from(document.querySelectorAll('[data-testid="tweetTextarea_' + item + '"]')).filter((e) => !e.closest('[data-testid^="inline_reply"], [data-testid="cellInnerDiv"]') && !(aside && !e.closest('[role="dialog"]')));
     const drawer = all.filter((e) => e.closest('[data-testid="drawerAnimatedDiv"], [role="dialog"]'));
     const pool = drawer.length ? drawer : all;
     return pool.length ? pool[pool.length - 1] : null;
@@ -1386,8 +1452,17 @@
   // Sweeter's copy. Anything else (a panel the person left open) is never
   // discarded here.
   async function closePanel(discard) {
+    const was = aside;
+    try {
+      await shutPanel(discard);
+    } finally {
+      // Not when the next post has begun meanwhile.
+      if (aside === was) aside = null;
+    }
+  }
+  async function shutPanel(discard) {
     if (!editor()) return;
-    const done = document.querySelector('[aria-label="Done"]');
+    const done = !aside && document.querySelector('[aria-label="Done"]');
     if (done) {
       done.click();
       return discard === true ? discardSheet() : undefined;
@@ -1954,8 +2029,9 @@
   async function panelHolds() {
     const b = document.querySelector('[role="button"][aria-label="Compose post"], [data-testid="SideNav_NewTweet_Button"]');
     if (!b) return null;
-    b.click();
-    const ed = await waitFor(editor, 3000);
+    // The button toggles the panel: one already up is only waited for.
+    if (!(await panelUp())) b.click();
+    const ed = await waitFor(editor, COMPOSER_MS);
     if (!ed) return null;
     const root = composerRoot();
     const held = !!norm(ed.innerText) || !!(root && root.querySelector('[data-testid="attachments"]'));
@@ -2911,5 +2987,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
+  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -344,7 +344,7 @@ let CORE_NAMES: Set<String> = [
     "home", "mention", "activity", "search", "list", "profile", "user", "like", "likeOn", "reply",
     "repost", "repostOn", "bookmark", "bookmarkOn", "more", "follow", "quote", "bell", "news", "gear",
     "seal", "swap", "check", "play", "lock", "link", "mute", "photo", "keyboard", "compose",
-    "poll", "emoji", "schedule", "pin", "calendar", "globe", "chevron", "spark", "bold", "italic",
+    "poll", "emoji", "schedule", "pin", "calendar", "briefcase", "cake", "globe", "chevron", "spark", "bold", "italic",
     "x", "open", "update", "filter", "filterOn", "star", "flame", "coin", "wallet", "nft",
     "people", "flag", "decks", "view", "alert", "pause", "clock", "collapse", "hide", "addcol",
     "chat", "eye", "live", "verified", "chartbar", "card", "doc", "folder", "code", "bulb",

@@ -393,6 +393,7 @@
         for (const ins of N.timeline(msg.body)) {
           if (ins.type === 'clear') t.blocks.clear();
           else if (ins.type === 'add') for (const b of ins.blocks) t.blocks.set(b.key, b);
+          else if (ins.type === 'remove') for (const k of ins.keys) t.blocks.delete(k);
           else if (ins.type === 'pin') t.pinned = ins.block;
         }
         t.sorted = Array.from(t.blocks.values()).sort((a, b) => compareSort(b.sortIndex, a.sortIndex));
@@ -433,10 +434,34 @@
         const id = msg.vars && msg.vars.focalTweetId ? String(msg.vars.focalTweetId) : null;
         if (!id) return null;
         let d = details.get(id);
-        for (const ins of N.timeline(msg.body)) {
+        const asked = String(msg.vars.cursor || '');
+        const list = N.timeline(msg.body);
+        // The replies X holds back behind a button. Once loaded, their button
+        // goes, as in X Pro; so it does when the page that had it comes again
+        // whole, without it. Any other page, or a part of one, leaves it.
+        const whole = list.some((ins) => ins.type === 'add' && !ins.replaces && ins.blocks.length);
+        if (d && d.more && (asked === d.more.cursor || (asked === d.moreOn && whole)) && !list.some((ins) => ins.more)) d.more = null;
+        for (const ins of list) {
           if (ins.type === 'clear' || !d) d = { blocks: [], keys: new Set(), updated: 0 };
+          if (ins.more) {
+            if (!d.more || d.more.cursor !== ins.more.cursor) d.more = ins.more;
+            d.moreOn = asked;
+          }
+          if (ins.type === 'remove') {
+            d.blocks = d.blocks.filter((b) => !ins.keys.includes(b.key));
+            for (const k of ins.keys) d.keys.delete(k);
+          }
           if (ins.type === 'add') {
             for (const b of ins.blocks) {
+              // In the old one's place (or its own, if the old one isn't here),
+              // and nowhere else.
+              const old = ins.replaces ? d.blocks.find((x) => x.key === ins.replaces) || d.blocks.find((x) => x.key === b.key) : null;
+              if (old) {
+                d.blocks = d.blocks.filter((x) => x === old || x.key !== b.key).map((x) => (x === old ? b : x));
+                d.keys.delete(old.key);
+                d.keys.add(b.key);
+                continue;
+              }
               if (d.keys.has(b.key)) continue;
               // A reply the reader just posted, already shown (addReply).
               if (d.posted && postsOf(b).length && postsOf(b).every((x) => d.posted.has(x.id))) continue;
@@ -489,6 +514,9 @@
             for (const b of ins.blocks) s.blocks.set(b.key, b);
             if (ins.cursors.top && (!s.cursors.top || firstLoad)) s.cursors.top = ins.cursors.top;
             if (ins.cursors.bottom) s.cursors.bottom = ins.cursors.bottom;
+            break;
+          case 'remove':
+            for (const k of ins.keys) if (s.blocks.delete(k)) changed = true;
             break;
           case 'pin':
             // A profile’s pinned post: shown first, but outside time order.

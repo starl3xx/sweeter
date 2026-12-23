@@ -304,6 +304,21 @@
     return true;
   }
 
+  // The button X Pro puts under a conversation's replies for the ones X
+  // holds back (“Show”, “Show more replies”): pressed once it is drawn.
+  async function moreReplies(mapping, word) {
+    if (!loadOlder(mapping)) return false;
+    const find = () => {
+      const scope = scopeOf(mapping);
+      if (!scope) return null;
+      return Array.from(scope.querySelectorAll('[data-testid="cellInnerDiv"] button, [data-testid="cellInnerDiv"] [role="button"]')).filter((b) => (b.textContent || '').trim() === word && !b.closest('[data-testid="tweet"]')).pop() || null;
+    };
+    const btn = await waitFor(find, 4000);
+    if (!btn) return false;
+    btn.click();
+    return true;
+  }
+
   function viewer() {
     const btn = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
     if (!btn) return null;
@@ -1632,6 +1647,18 @@
       box = box.parentElement;
     }
     return null;
+  }
+
+  // X Pro's own “Followed by Amy, Bob, and 3 others you follow” on an open
+  // profile: its words and small pictures. null until it is drawn, or when
+  // the reader follows nobody who follows them.
+  function knownFollowers(handle) {
+    const h = String(handle).toLowerCase();
+    const stack = profileStack(h);
+    const link = stack && Array.from(stack.querySelectorAll('a[href$="/followers_you_follow"]')).find((a) => (a.getAttribute('href') || '').toLowerCase() === '/' + h + '/followers_you_follow');
+    const text = link ? (link.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    if (!text) return null;
+    return { text, pics: Array.from(link.querySelectorAll('img')).map((i) => i.src).filter((s) => /^https:\/\/pbs\.twimg\.com\//.test(s)).slice(0, 3) };
   }
 
   // Which stack button a column shows: “back” while deeper than one level,
@@ -2987,5 +3014,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
+  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

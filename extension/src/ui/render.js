@@ -34,6 +34,12 @@
     return out;
   }
 
+  // “Parody account” by a name, as one short word: X's label is on so nobody
+  // is misled, so it shows with badges off too.
+  function labelTag(u) {
+    return u && u.label ? '<span class="ulab" title="' + h(u.label) + '">' + h(u.label.replace(/ account$/, '')) + '</span>' : '';
+  }
+
   // An avatar's class: organizations choose a square one (X draws it as a
   // rounded square, even where everyone else is round).
   function avClass(base, u) {
@@ -125,6 +131,7 @@
     const row = mode === 'full' && list.length > 1 ? Sweeter.carousel(list.map((m) => (m.w && m.h ? m.w / m.h : null)), ctx.settings.density === 'compact') : null;
     const items = row || (ctx.focal && (mode !== 'small' || wide)) ? list : list.slice(0, MEDIA_MAX);
     const rest = list.length - items.length;
+    const badge = (m) => (m.alt ? '<button type="button" class="alt" data-act="alt" aria-label="Image description" title="Read the description">ALT</button>' : '');
     const more = (i) => (rest && i === items.length - 1 ? '<span class="mmore" title="' + rest + ' more">+' + rest + '</span>' : '');
     const first = items[0];
     const obscure = sensitive && ctx.settings.obscureSensitive ? ' sensitive' : '';
@@ -147,7 +154,7 @@
       const ratio = row ? row.shapes[i] : m.w && m.h ? m.w / m.h : 16 / 9;
       const shape = mode === 'full' ? ' style="--r:' + ratio.toFixed(4) + '"' : '';
       if (m.type === 'photo') {
-        out += '<div class="m"' + shape + ' data-i="' + i + '" data-photo="' + h(mediaUrl(m.url, 'orig')) + '"><img src="' + h(mediaUrl(m.url, mode === 'full' && items.length === 1 ? 'medium' : 'small')) + '" alt="' + h(m.alt || 'Image from @' + handle) + '" loading="lazy" decoding="async">' + more(i) + '</div>';
+        out += '<div class="m"' + shape + ' data-i="' + i + '" data-photo="' + h(mediaUrl(m.url, 'orig')) + '"><img src="' + h(mediaUrl(m.url, mode === 'full' && items.length === 1 ? 'medium' : 'small')) + '" alt="' + h(m.alt || 'Image from @' + handle) + '" loading="lazy" decoding="async">' + badge(m) + more(i) + '</div>';
         continue;
       }
       const gif = m.type === 'gif';
@@ -156,11 +163,11 @@
       if (auto && video !== '#' && !obscure) {
         out += '<div class="m"' + shape + ' data-i="' + i + '" data-auto="' + (gif ? 'gif' : 'video') + '" data-video="' + h(video) + '" data-gif="' + (gif ? '1' : '') + '">' +
           '<video muted playsinline loop preload="none" poster="' + h(mediaUrl(m.url, 'small')) + '" src="' + h(video) + '"></video>' +
-          (gif ? '<span class="gif">GIF</span>' : '<span class="dur">' + duration(m.durationMs) + '</span>') + more(i) + '</div>';
+          (gif ? '<span class="gif">GIF</span>' : '<span class="dur">' + duration(m.durationMs) + '</span>') + badge(m) + more(i) + '</div>';
         continue;
       }
       out += '<div class="m"' + shape + ' data-i="' + i + '" data-video="' + h(video) + '" data-gif="' + (gif ? '1' : '') + '"><img src="' + h(mediaUrl(m.url, 'small')) + '" alt="' + h(m.alt || (gif ? 'GIF' : 'Video') + ' from @' + handle) + '" loading="lazy" decoding="async">' +
-        '<div class="play"><i>' + icon('play') + '</i></div>' + (gif ? '<span class="gif">GIF</span>' : m.durationMs ? '<span class="dur">' + duration(m.durationMs) + '</span>' : '') + more(i) + '</div>';
+        '<div class="play"><i>' + icon('play') + '</i></div>' + (gif ? '<span class="gif">GIF</span>' : m.durationMs ? '<span class="dur">' + duration(m.durationMs) + '</span>' : '') + badge(m) + more(i) + '</div>';
     }
     // The row's arrows, for a mouse (app.js stepRow): shown on hover, and
     // only the way there is more to see (data-at).
@@ -168,6 +175,28 @@
     // Small thumbnails show one image: say how many there are.
     if (items.length > 1) out += '<span class="mcount" title="' + list.length + ' items">' + icon('photo') + list.length + '</span>';
     return out + '</div>';
+  }
+
+  // One quiet line under a post's media for what X writes in up to four:
+  // whose video it is, who is in the picture, and how it was made or paid for.
+  function mediaNotes(p, ctx) {
+    const parts = [];
+    const link = (u) => '<a class="who" href="' + profile(u.handle) + '" target="_blank" rel="noopener noreferrer" title="@' + h(u.handle) + '">' + h(u.name) + '</a>';
+    const shown = ctx.settings.media !== 'none';
+    const from = shown && p.media.find((m) => m.from);
+    if (from) parts.push('<span>From ' + link(from.from) + '</span>');
+    const tags = new Map();
+    if (shown) for (const m of p.media) for (const t of m.tags || []) tags.set(t.handle.toLowerCase(), t);
+    if (tags.size) {
+      const all = Array.from(tags.values());
+      const some = ctx.focal || all.length <= 3 ? all : all.slice(0, 2);
+      const rest = all.slice(some.length);
+      parts.push('<span>' + icon('people') + 'With ' + some.map(link).join(', ') + (rest.length ? ' and <span title="' + h(rest.map((t) => t.name + ' (@' + t.handle + ')').join('\n')) + '">' + rest.length + ' others</span>' : '') + '</span>');
+    }
+    const d = p.disclosure;
+    if (d && d.ai) parts.push('<span>' + icon('sparkle') + 'Made with AI</span>');
+    if (d && d.paid) parts.push('<span>' + icon('info') + 'Paid partnership</span>');
+    return parts.length ? '<div class="mnote">' + parts.join('') + '</div>' : '';
   }
 
   // What X Pro has said about a Space (app.js gives the store's).
@@ -410,20 +439,39 @@
     return tx || !q.article ? swappable(q.id, w.line, '<div class="tx"' + (w.line ? langAttr(w.lang) : '') + '>' + tx + '</div>') : '';
   }
 
+  const GONE = 'This post is unavailable.';
+
+  // A quoted post's picture. A sensitive one is covered until it is clicked,
+  // like any other (app.js).
+  function quoteThumb(t, cover) {
+    const img = (cls) => '<img' + cls + ' src="' + h(mediaUrl(t.url, 'small')) + '" alt="' + h(t.alt) + '" loading="lazy" decoding="async">';
+    return cover ? '<span class="qm cover" title="Sensitive media. Click to show.">' + img('') + icon('hide') + '</span>' : img(' class="qm"');
+  }
+
+  // The post a quoted post quotes: who, and two lines of it. A click opens
+  // the quoted post, which shows this one whole.
+  function innerQuote(q, ctx) {
+    if (!q) return '';
+    if (q.unavailable) return '<div class="qin gone">' + h(q.why || GONE) + '</div>';
+    const w = words(q, ctx);
+    const said = (w.plain || '').trim() || (q.article ? q.article.title : q.media.length ? (q.media[0].type === 'photo' ? 'Photo' : q.media[0].type === 'gif' ? 'GIF' : 'Video') : 'Post');
+    return '<div class="qin"><b>' + h(q.author.name) + '</b> <span class="hd">@' + h(q.author.handle) + '</span> ' + h(said.length > 240 ? said.slice(0, 240) + '…' : said) + '</div>';
+  }
+
   // A quoted post. One that is only an X Article has no text of its own
   // (its one link is the article's, which the text hides), so the article's
   // label, title, and preview stand in, with its cover as the thumbnail.
   function quote(q, ctx) {
     if (!q) return '';
-    if (q.unavailable) return '<div class="quote gone">This post is unavailable.</div>';
+    if (q.unavailable) return '<div class="quote gone">' + h(q.why || GONE) + '</div>';
     const a = q.article;
     const thumb = q.media.length ? { url: q.media[0].url, alt: q.media[0].alt } : a && a.image ? { url: a.image, alt: '' } : null;
     return '<div class="quote" data-url="' + h(safeUrl(q.url)) + '"><div class="meta"><img class="' + avClass('qav', q.author) + '" src="' + h(avatar(q.author.avatar, true)) + '" alt="" loading="lazy" decoding="async">' +
-      '<span class="nm">' + h(q.author.name) + '</span>' + badges(q.author, ctx) + '<span class="hd">@' + h(q.author.handle) + '</span><span class="tm">' + h(timeLabel(q.createdMs, ctx)) + '</span></div>' +
-      (ctx.settings.quoteMedia && thumb && ctx.settings.media !== 'none'
-        ? '<img class="qm" src="' + h(mediaUrl(thumb.url, 'small')) + '" alt="' + h(thumb.alt) + '" loading="lazy" decoding="async">'
-        : '') +
+      '<span class="nm">' + h(q.author.name) + '</span>' + badges(q.author, ctx) + labelTag(q.author) + '<span class="hd">@' + h(q.author.handle) + '</span><span class="tm">' + h(timeLabel(q.createdMs, ctx)) + '</span></div>' +
+      (ctx.settings.quoteMedia && thumb && ctx.settings.media !== 'none' ? quoteThumb(thumb, q.sensitive && q.media.length && ctx.settings.obscureSensitive) : '') +
       quoteText(q, ctx) +
+      innerQuote(q.quote, ctx) +
+      mediaNotes(q, Object.assign({}, ctx, { focal: false })) +
       (a
         ? '<div class="qart"><div class="qal">' + icon('news') + 'Article</div><div class="qat">' + h(a.title) + '</div>' +
           (a.preview ? '<div class="qap">' + h(a.preview) + '</div>' : '') + '</div>'
@@ -443,9 +491,10 @@
   function body(p, ctx, bare, reply, context) {
     const rest = articleCard(p.article, ctx) + (p.article ? '' : card(p.card, ctx, p)) + quote(p.quote, ctx) + noteBox(p.note) + staleNote(p) + context;
     const pics = media(p.media, p.sensitive, ctx, p.author.handle, bare);
+    const notes = mediaNotes(p, ctx);
     const tk = tickerCards(p.tickers);
-    if (ctx.settings.media === 'small' && pics && !bare) return '<div class="sm"><div class="smt">' + reply + text(p, ctx) + tk + rest + '</div>' + pics + '</div>';
-    return reply + text(p, ctx) + tk + pics + rest;
+    if (ctx.settings.media === 'small' && pics && !bare) return '<div class="sm"><div class="smt">' + reply + text(p, ctx) + tk + notes + rest + '</div>' + pics + '</div>';
+    return reply + text(p, ctx) + tk + pics + notes + rest;
   }
 
   // Posts longer than 280 characters fold to a few lines, with “Show more”.
@@ -517,7 +566,7 @@
   }
 
   function post(p, ctx, extraClass) {
-    if (!p || p.unavailable) return '<article class="cell gone-cell"><div></div><div class="main gone">This post is unavailable.</div></article>';
+    if (!p || p.unavailable) return '<article class="cell gone-cell"><div></div><div class="main gone">' + h((p && p.why) || GONE) + '</div></article>';
     const viewer = ctx.viewer && ctx.viewer.handle ? ctx.viewer.handle.toLowerCase() : null;
     const mention = viewer && (p.mentions.includes(viewer) || (p.replyTo && p.replyTo.toLowerCase() === viewer)) && p.author.handle.toLowerCase() !== viewer;
     const bare = p.media.length > 0 && !/\S/.test(p.plain || '') && ctx.settings.media === 'small';
@@ -539,7 +588,7 @@
       top +
       '<a class="avl" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(p.author.name) + ' on X"><img class="' + avClass('av', p.author) + '" src="' + h(avatar(p.author.avatar, avatarSmall(ctx.settings))) + '" alt="" loading="lazy" decoding="async"></a>' +
       '<div class="main">' +
-      '<div class="meta"><a class="nm" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.author.name) + '">' + h(p.author.name) + '</a>' + badges(p.author, ctx) + (p.author.protected ? feedIcon('lock', 'lock') : '') +
+      '<div class="meta"><a class="nm" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.author.name) + '">' + h(p.author.name) + '</a>' + badges(p.author, ctx) + labelTag(p.author) + (p.author.protected ? feedIcon('lock', 'lock') : '') +
       '<a class="hd" href="' + profile(p.author.handle) + '" target="_blank" rel="noopener noreferrer" title="@' + h(p.author.handle) + '">@' + h(p.author.handle) + '</a>' + time(p.createdMs, p.url, ctx) + editMark(p) + '</div>' +
       body(p, ctx, bare, reply, context) +
       (ctx.focal ? focalMeta(p) + replyLimitLine(p) : '') +
@@ -559,7 +608,7 @@
     const c = p.counts;
     const stat = (n, one, many) => (n ? '<span><b>' + compactCount(n) + '</b> ' + (n === 1 ? one : many) + '</span>' : '');
     const counts = stat(c.repost, 'Repost', 'Reposts') + stat(c.quote, 'Quote', 'Quotes') + stat(c.like, 'Like', 'Likes') + stat(c.bookmark, 'Bookmark', 'Bookmarks') + stat(c.views, 'View', 'Views');
-    return '<div class="fmeta">' + h(when) + (p.source ? ' · via ' + h(p.source) : '') + '</div>' + (counts ? '<div class="fcounts">' + counts + '</div>' : '');
+    return '<div class="fmeta">' + h(when) + (p.place ? ' · ' + h(p.place) : '') + (p.source ? ' · via ' + h(p.source) : '') + '</div>' + (counts ? '<div class="fcounts">' + counts + '</div>' : '');
   }
 
   const NOTE_ICON = { like: 'likeOn', repost: 'repost', follow: 'follow', list: 'list', bell: 'bell', news: 'news', reply: 'reply', milestone: 'activity', other: 'activity' };
@@ -581,7 +630,7 @@
     const stat = ctx.settings.counts && u.followers != null ? '<b>' + compactCount(u.followers) + '</b> ' + (u.followers === 1 ? 'follower' : 'followers') : '';
     return '<article class="cell person" data-person="' + h(u.handle) + '">' +
       '<a class="avl" href="' + profile(u.handle) + '" target="_blank" rel="noopener noreferrer" aria-label="' + h(u.name) + ' on X"><img class="' + avClass('av', u) + '" src="' + h(avatar(u.avatar, avatarSmall(ctx.settings))) + '" alt="" loading="lazy" decoding="async"></a>' +
-      '<div class="main"><div class="meta"><a class="nm" href="' + profile(u.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(u.name) + '">' + h(u.name) + '</a>' + badges(u, ctx) + (u.protected ? icon('lock', 'lock') : '') +
+      '<div class="main"><div class="meta"><a class="nm" href="' + profile(u.handle) + '" target="_blank" rel="noopener noreferrer" title="' + h(u.name) + '">' + h(u.name) + '</a>' + badges(u, ctx) + labelTag(u) + (u.protected ? icon('lock', 'lock') : '') +
       '<a class="hd" href="' + profile(u.handle) + '" target="_blank" rel="noopener noreferrer" title="@' + h(u.handle) + '">@' + h(u.handle) + '</a></div>' +
       (u.bio ? '<div class="tx">' + u.bio + '</div>' : '') +
       (stat || rel ? '<div class="pst">' + stat + (stat && rel ? ' · ' : '') + h(rel) + '</div>' : '') +
@@ -644,10 +693,12 @@
     if (b.kind === 'person') return person(b.person, ctx);
     if (b.kind === 'thread') {
       const c = Object.assign({}, ctx, { inThread: true });
-      return '<div class="thread">' + visible.map((p) => post(p, c)).join('') + '</div>';
+      return '<div class="thread">' + visible.map((p) => post(p, c)).join('') +
+        // X holds back the rest: a click opens the last reply here, which shows them (app.js).
+        (b.more && visible.length ? '<button type="button" class="tmore" data-cmd="thread-more" data-id="' + h(visible[visible.length - 1].id) + '">' + h(b.more) + '</button>' : '') + '</div>';
     }
     return post(b.post, Object.assign({}, ctx, { context: b.context }));
   }
 
-  Sweeter.render = { useSpaces, block, post, words, trLine, text, quoteText, notification, scheduled, styledText, timeLabel, avatar, badges, avatarSmall, acts, articlePage, articleMediaList, replyLimitText };
+  Sweeter.render = { useSpaces, block, post, words, trLine, text, quoteText, notification, scheduled, styledText, timeLabel, avatar, badges, labelTag, avatarSmall, acts, articlePage, articleMediaList, replyLimitText };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

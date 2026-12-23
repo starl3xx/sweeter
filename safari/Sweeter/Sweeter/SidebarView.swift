@@ -1117,6 +1117,10 @@ final class SidebarView: NSVisualEffectView {
         xProButton.onClick = { [weak self] in self?.onToggleXPro?() }
     }
 
+    func tabAnchorView(for vid: String) -> NSView? {
+        tabRows.first(where: { $0.tab.vid == vid })
+    }
+
     func apply(json: String) {
         guard let data = json.data(using: .utf8),
               let state = try? JSONDecoder().decode(SidebarState.self, from: data) else { return }

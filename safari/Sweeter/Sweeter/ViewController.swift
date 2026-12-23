@@ -70,6 +70,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private var webLeadingSidebar: NSLayoutConstraint!
     private var webLeadingFull: NSLayoutConstraint!
     private let sidebarView = SidebarView()
+    private var commandPalette: CommandPaletteController?
+    private var mediaLightbox: MediaLightboxController?
+    private var iconPicker: IconPickerController?
     private var xProShown = false
     private var offXPro = false
     private var scriptsInstalled = false
@@ -333,6 +336,12 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             second: \(second ? "true" : "false"),
             osVersion: '\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.minorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.patchVersion)',
             sidebar: (s) => { post({ type: 'sidebar', json: JSON.stringify(s) }); },
+            openPalette: (o) => post({ type: 'openPalette', json: JSON.stringify(o || {}) }),
+            closePalette: () => post({ type: 'closePalette' }),
+            openLightbox: (o) => post({ type: 'openLightbox', json: JSON.stringify(o || {}) }),
+            closeLightbox: () => post({ type: 'closeLightbox' }),
+            openIconPicker: (o) => post({ type: 'openIconPicker', json: JSON.stringify(o || {}) }),
+            closeIconPicker: (keep) => post({ type: 'closeIconPicker', keep: !!keep }),
             counts: (c) => { post({ type: 'counts', notifications: c.notifications | 0, posts: c.posts | 0, columns: JSON.stringify(c.columns || []) }); },
             state: (s) => { post({ type: 'state', json: JSON.stringify(s) }); },
             menu: (m) => post({ type: 'menu', json: JSON.stringify(m) }),
@@ -420,6 +429,58 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             replyHandler(nil, nil)
         case "sidebar":
             sidebarView.apply(json: body["json"] as? String ?? "")
+            replyHandler(nil, nil)
+        case "openPalette":
+            let pal = commandPalette ?? {
+                let p = CommandPaletteController()
+                p.onRun = { [weak self] token, id in self?.command("paletteRun:\(token)\n\(id)") }
+                p.onClose = { [weak self] token in self?.command("nativeClosed:palette\n\(token)") }
+                commandPalette = p
+                return p
+            }()
+            pal.show(json: body["json"] as? String ?? "", relativeTo: view.window)
+            replyHandler(nil, nil)
+        case "closePalette":
+            commandPalette?.close(notify: false)
+            replyHandler(nil, nil)
+        case "openLightbox":
+            let lb = mediaLightbox ?? {
+                let w = MediaLightboxController()
+                w.onClose = { [weak self] token in self?.command("nativeClosed:lightbox\n\(token)") }
+                mediaLightbox = w
+                return w
+            }()
+            lb.show(json: body["json"] as? String ?? "", relativeTo: view.window)
+            replyHandler(nil, nil)
+        case "closeLightbox":
+            mediaLightbox?.close(notify: false)
+            replyHandler(nil, nil)
+        case "openIconPicker":
+            let json = body["json"] as? String ?? ""
+            let picker = iconPicker ?? {
+                let p = IconPickerController()
+                p.onAction = { [weak self] action, token, vid, icon, tint in
+                    guard let data = try? JSONSerialization.data(withJSONObject: ["action": action, "token": token, "vid": vid, "icon": icon, "tint": tint]),
+                          let text = String(data: data, encoding: .utf8) else { return }
+                    self?.command("iconPick:\(text)")
+                }
+                iconPicker = p
+                return p
+            }()
+            var anchor: NSView = view
+            var edge: NSRectEdge = .minY
+            if let d = json.data(using: .utf8),
+               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let vid = o["vid"] as? String,
+               !sidebarView.isHidden,
+               let tabView = sidebarView.tabAnchorView(for: vid) {
+                anchor = tabView
+                edge = .maxX
+            }
+            picker.show(json: json, anchor: anchor, preferredEdge: edge)
+            replyHandler(nil, nil)
+        case "closeIconPicker":
+            iconPicker?.close(commit: body["keep"] as? Bool ?? false)
             replyHandler(nil, nil)
         case "state":
             if let d = (body["json"] as? String)?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
@@ -804,8 +865,29 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         }
     }
 
+    /// Closes a floating native overlay if it is the current key window (⌘W).
+    func closeKeyOverlay(_ window: NSWindow) -> Bool {
+        if commandPalette?.window === window, commandPalette?.isVisible == true {
+            commandPalette?.close(restoreParent: true)
+            return true
+        }
+        if mediaLightbox?.window === window, mediaLightbox?.isVisible == true {
+            mediaLightbox?.close()
+            return true
+        }
+        return false
+    }
+
     /// Closes the page's top sheet, if one is open (true then).
     func closeTop(_ done: @escaping (Bool) -> Void) {
+        if commandPalette?.isVisible == true {
+            commandPalette?.close(restoreParent: true)
+            return done(true)
+        }
+        if iconPicker?.isVisible == true {
+            iconPicker?.close(commit: false)
+            return done(true)
+        }
         webView.evaluateJavaScript("!!(Sweeter.native && Sweeter.native.closeTop && Sweeter.native.closeTop())", in: nil, in: world) { result in
             done((try? result.get()) as? Bool == true)
         }
@@ -1071,9 +1153,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         view.window?.makeKeyAndOrderFront(nil)
     }
 
-    /// This account's own windows: its deck, its composer and its pop-outs.
+    /// This account's own windows: its deck, its composer, its media viewer, and its pop-outs.
     func owns(_ window: NSWindow) -> Bool {
-        window === view.window || window === composer?.window || popoutWindows.contains { $0 === window }
+        window === view.window || window === composer?.window || window === commandPalette?.window || window === mediaLightbox?.window || popoutWindows.contains { $0 === window }
     }
 
     /// Every window of the account, named by it while there are two.
@@ -1090,6 +1172,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     func shutDown() {
         closePopouts()
         composer = nil
+        commandPalette = nil
+        mediaLightbox = nil
+        iconPicker = nil
         mounted = false
         mountedWaiters = []
         if let obs = licenseObserver {
@@ -1120,6 +1205,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     func closePopouts() {
         for window in popoutWindows { window.close() }
         composer?.closeFromPage(done: false)
+        commandPalette?.close()
+        mediaLightbox?.close()
+        iconPicker?.close(commit: false)
     }
 
     /// Closing hides the window, so X Pro keeps refreshing for the Dock badge.

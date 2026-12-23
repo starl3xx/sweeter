@@ -10230,7 +10230,7 @@
     };
 
     // What a post carries, as far as X takes it with this media and time.
-    const postMarks = (p, when) => Sweeter.text.marksFor(p.marks, { media: !!(p.files && p.files.length), photo: (p.files || []).some((f) => /^image\//.test(f.type)), when: !!when });
+    const postMarks = (p, when) => Sweeter.text.marksFor(p.marks, { media: !!(p.files && p.files.length), photo: (p.files || []).some((f) => /^image\/(?!gif)/.test(f.type)), when: !!when });
 
     async function submitCompose() {
       if (!compose || posting) return;

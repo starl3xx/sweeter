@@ -2534,7 +2534,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     // MARK: What the post carries
 
-    private var hasPhoto: Bool { media.contains(where: \.isPhoto) }
+    /// X tags people in photos, not in a GIF.
+    private var hasPhoto: Bool { media.contains(where: \.isStill) }
 
     /// The line under the media, and who can reply or where it goes above.
     private func showMarks() {
@@ -2720,8 +2721,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     private func crop(_ m: ComposeMedia) {
         guard isOpen, !busy, !uploading, !adding, !changing, mediaSheet == nil, let window else { return }
-        // Cropped before: from the whole photo again, with the frame where it was.
-        let source = m.from ?? m
+        // Cropped before: from what it was cut from, with the frame where it
+        // was. A fitted photo, or a piece of a split one, is cropped as shown.
+        let source = m.crop != nil ? m.from ?? m : m
         let src = source.byteSource, key = self.key
         guard let data = try? ComposeMedia.readBytes(data: src.data, url: src.url), let image = Self.upright(data) else { return say("Sweeter couldn’t open this photo.") }
         let sheet = ComposeCropSheet(image: image, part: m.crop) { [weak self] part in

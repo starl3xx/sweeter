@@ -504,20 +504,46 @@
   // one opens. Just after launch, with every column loading too, that can take
   // more than a few seconds. Nothing is sent while Sweeter waits.
   const COMPOSER_MS = 15000;
-  async function composerReady() {
+  const dialogCloses = () => Array.from(document.querySelectorAll('[role="dialog"] [data-testid="app-bar-close"]'));
+  // What closes X Pro's composer, found even before its text box is there:
+  // the panel's Done, or its dialog's close button.
+  function composerClose() {
+    const done = document.querySelector('[aria-label="Done"]');
+    if (done) return done;
+    const at = /^\/compose\//.test(location.pathname);
+    return dialogCloses().find((x) => at || x.closest('[role="dialog"]').querySelector('[data-testid="toolBar"], [data-testid^="tweetTextarea_"]')) || null;
+  }
+  // Before a composer opens: one left open would catch the text meant for a
+  // reply, a quote, or an edit, and one whose text box is still loading would
+  // catch any post. false: that one didn't close, so nothing may be typed.
+  async function composerAway(kind) {
+    if (composerOpen()) {
+      if (kind === 'new') return true;
+      closePanel();
+      await waitFor(() => !composerOpen(), 1500);
+      return true;
+    }
+    const half = composerClose();
+    if (!half) return true;
+    half.click();
+    return !!(await waitFor(() => !composerClose(), 1500));
+  }
+  // before: the dialogs that were up before the press, which stay.
+  async function composerReady(before) {
     const t0 = Date.now();
     if (await waitFor(composerOpen, COMPOSER_MS)) return { ok: true, ms: Date.now() - t0 };
-    // closePanel needs the text box. Without it, a panel that did open would
-    // stay up and catch the next post.
-    const done = document.querySelector('[aria-label="Done"]');
-    const close = done || (/^\/compose\//.test(location.pathname) && document.querySelector('[role="dialog"] [data-testid="app-bar-close"]'));
+    // closePanel needs the text box, so a panel without one is closed here.
+    const close = composerClose() || dialogCloses().find((x) => !before.includes(x));
     if (close) close.click();
     return { ok: false, reason: 'noopen', step: close ? 'no text box' : 'no panel' };
   }
+  const STUCK = { ok: false, reason: 'noopen', step: 'an older one stayed open' };
 
   // Opens X Pro’s own composer: a reply, a quote, a new post, or an edit.
   async function openComposer(kind, id, mapping, hint) {
     if (kind === 'edit') return openEdit(id, mapping, hint);
+    if (!(await composerAway(kind))) return STUCK;
+    const before = dialogCloses();
     if (kind === 'new') {
       // The button toggles X Pro’s compose panel, so press it only when closed.
       if (!composerOpen()) {
@@ -526,11 +552,6 @@
         b.click();
       }
     } else {
-      // An empty compose panel left open would catch the text meant for the reply.
-      if (composerOpen()) {
-        closePanel();
-        await waitFor(() => !composerOpen(), 1500);
-      }
       const r = await reveal(id, mapping, hint);
       if (!r) return { ok: false, reason: 'notfound' };
       const art = r.art;
@@ -553,7 +574,7 @@
         quote.click();
       }
     }
-    return composerReady();
+    return composerReady(before);
   }
 
   // An edit opens from the post's More menu: X Pro's item (testID edit,
@@ -561,10 +582,8 @@
   // text, its media and quoted post kept, and an Update button. X Pro
   // offers it only while the post can still be edited.
   async function openEdit(id, mapping, hint) {
-    if (composerOpen()) {
-      closePanel();
-      await waitFor(() => !composerOpen(), 1500);
-    }
+    if (!(await composerAway('edit'))) return STUCK;
+    const before = dialogCloses();
     const open = await openPostMenu(id, mapping, hint, 'more');
     if (!open) return { ok: false, reason: 'notfound' };
     const item = menuItems(open.menu).find((m) => m.getAttribute('data-testid') === 'edit' || /^Edit( post)?$/.test((m.textContent || '').trim()));
@@ -575,7 +594,7 @@
     }
     item.click();
     try {
-      const r = await composerReady();
+      const r = await composerReady(before);
       // The post's own text arrives a moment after the editor.
       if (r.ok) await waitFor(() => editor() && norm(editor().innerText), 1500);
       return r;

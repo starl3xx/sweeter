@@ -12896,22 +12896,30 @@
         { passive: true },
       );
       root.addEventListener('contextmenu', (e) => {
+        if (!native || !native.menu) return;
         const raw = e.target;
         const t = raw && raw.nodeType === 3 ? raw.parentElement : raw;
         if (!t || !t.closest) return;
-        const head = t.closest('.col > .ch');
-        if (head && !t.closest('input')) {
-          e.preventDefault();
-          return showColumnMenu(cols.get(c.vid) || c, head);
-        }
-        if (!native || !native.menu) return;
         if (t.closest('textarea, input, select')) return;
+        const head = t.closest('.col > .ch');
+        if (head) {
+          e.preventDefault();
+          const m = columnMenu(cols.get(c.vid) || c);
+          if (!m) return;
+          return native.menu({ items: tidy(m.items) }).then((choice) => {
+            if (!choice) return;
+            showMain();
+            m.run(choice);
+          });
+        }
         if (clickOnSelection(e, d, root, t)) return;
         e.preventDefault();
         const m = menuFor(t, cols.get(c.vid) || c);
         if (!m) return;
         native.menu({ items: tidy(m.items) }).then((choice) => {
-          if (choice && m.run[choice]) m.run[choice]();
+          if (!choice || !m.run[choice]) return;
+          if (['reply', 'quote', 'open', 'profile', 'xmenu', 'addcol'].includes(choice)) showMain();
+          m.run[choice]();
         });
       });
       root.addEventListener('dblclick', (e) => {

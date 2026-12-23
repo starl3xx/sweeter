@@ -48,8 +48,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Keep deck window Spaces across ⌘Q and updates even when macOS's
-        // global "Close windows when quitting an application" is on.
-        UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": true])
+        // global "Close windows when quitting an application" is on. Writing to
+        // the app domain overrides NSGlobalDomain while still honoring an
+        // explicit per-app defaults override.
+        if let bid = Bundle.main.bundleIdentifier,
+           UserDefaults.standard.persistentDomain(forName: bid)?["NSQuitAlwaysKeepsWindows"] == nil {
+            UserDefaults.standard.set(true, forKey: "NSQuitAlwaysKeepsWindows")
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

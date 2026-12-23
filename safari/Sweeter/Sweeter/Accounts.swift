@@ -108,6 +108,11 @@ enum Accounts {
             }
         }
         for id in UserDefaults.standard.stringArray(forKey: removedKey) ?? [] { if let id = UUID(uuidString: id) { erase(id) } }
+        // If AppKit restored the first deck while it was hidden (orderOut via ⌘W),
+        // bring it back so launch never leaves the app with no visible window.
+        if let firstWin = first?.view.window, !firstWin.isVisible, !firstWin.isMiniaturized {
+            firstWin.makeKeyAndOrderFront(nil)
+        }
         guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
         if second == nil {
             _ = open(id, restored: false)
@@ -117,6 +122,9 @@ enum Accounts {
                 first?.view.window?.makeKeyAndOrderFront(nil)
             }
         } else {
+            if let win = secondWindow, !win.isVisible, !win.isMiniaturized {
+                win.makeKeyAndOrderFront(nil)
+            }
             retitle()
         }
     }

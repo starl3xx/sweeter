@@ -69,6 +69,16 @@
 
   // ---------- users ----------
 
+  const createdMsCache = new Map();
+  function parseCreatedMs(raw) {
+    if (!raw) return null;
+    if (createdMsCache.has(raw)) return createdMsCache.get(raw);
+    const ms = Date.parse(raw) || null;
+    if (createdMsCache.size >= 2000) createdMsCache.delete(createdMsCache.keys().next().value);
+    createdMsCache.set(raw, ms);
+    return ms;
+  }
+
   function user(u) {
     if (!u || u.__typename !== 'User') return null;
     const core = u.core || {};
@@ -97,7 +107,7 @@
       followedBy: !!((u.relationship_perspectives && u.relationship_perspectives.followed_by) || legacy.followed_by),
       // When the account was made, and whether it keeps X's default picture
       // (for the reply shield). core.created_at in timelines, legacy before.
-      createdMs: Date.parse(core.created_at || legacy.created_at || '') || null,
+      createdMs: parseCreatedMs(core.created_at || legacy.created_at || ''),
       defaultAvatar: !!legacy.default_profile_image || /\/default_profile_images\//.test((u.avatar && u.avatar.image_url) || legacy.profile_image_url_https || ''),
     };
   }
@@ -414,15 +424,18 @@
   // holds "ethereum:0x3206…" with a smart tag giving its name and ticker;
   // cashtag_attachments lists the same ids. Native coins ("ripple:native")
   // and stocks ("$CRCL") have no contract, so no card. Price comes later.
+  const TICKER_ID = /^([a-z0-9_-]+):(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
   function tickers(r, entities) {
-    const ID = /^([a-z0-9_-]+):(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+    const sts = entities.smarttags;
+    const cas = r.cashtag_attachments;
+    if ((!sts || !sts.length) && (!cas || !cas.length)) return [];
     const out = [];
     const add = (id, info) => {
-      const m = ID.exec(String(id || ''));
+      const m = TICKER_ID.exec(String(id || ''));
       if (m && !out.some((t) => t.address === m[2])) out.push({ chain: m[1], address: m[2], symbol: String(info.ticker || ''), name: String(info.name || '') });
     };
-    for (const st of entities.smarttags || []) add(st.text, (st.tag && st.tag.info && st.tag.info.info) || {});
-    for (const a of r.cashtag_attachments || []) add(a && a.rest_id, {});
+    if (sts) for (const st of sts) add(st.text, (st.tag && st.tag.info && st.tag.info.info) || {});
+    if (cas) for (const a of cas) add(a && a.rest_id, {});
     return out.slice(0, 4);
   }
 

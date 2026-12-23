@@ -55,8 +55,8 @@
     const d = new Date(ms);
     const n = new Date(now || Date.now());
     const time = formatter('t', { hour: 'numeric', minute: '2-digit' }).format(d);
-    if (d.toDateString() === n.toDateString()) return time;
     const sameYear = d.getFullYear() === n.getFullYear();
+    if (sameYear && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) return time;
     return formatter(sameYear ? 'd' : 'dy', { month: 'short', day: 'numeric', year: sameYear ? undefined : 'numeric' }).format(d) + ', ' + time;
   }
   // A post's full date and time (a timestamp's tooltip).

@@ -31,6 +31,34 @@ const EDITION = 1;
 const HEX64 = /^[0-9a-f]{64}$/;
 const SESSION = /^cs_(test|live)_[A-Za-z0-9]{8,200}$/;
 const CLAIM_TTL = 7 * 86400;
+const THANKS_MAX_RETRIES = 20;
+const MAX_CHECKOUT_BODY = 1024;
+const MAX_WEBHOOK_BODY = 64 * 1024;
+const ENC = new TextEncoder();
+
+// Cache imported CryptoKeys per isolate keyed by secret material.
+const edKeyCache = new Map();
+const hmacKeyCache = new Map();
+
+async function getEdKey(pkcs8Base64) {
+  let key = edKeyCache.get(pkcs8Base64);
+  if (!key) {
+    key = await crypto.subtle.importKey('pkcs8', fromBase64(pkcs8Base64), { name: 'Ed25519' }, false, ['sign']);
+    if (edKeyCache.size >= 8) edKeyCache.clear();
+    edKeyCache.set(pkcs8Base64, key);
+  }
+  return key;
+}
+
+async function getHmacKey(secret) {
+  let key = hmacKeyCache.get(secret);
+  if (!key) {
+    key = await crypto.subtle.importKey('raw', ENC.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    if (hmacKeyCache.size >= 8) hmacKeyCache.clear();
+    hmacKeyCache.set(secret, key);
+  }
+  return key;
+}
 
 export default {
   async fetch(request, env) {
@@ -51,9 +79,13 @@ export default {
 
 // A Checkout Session for the Mac that sent this claim.
 async function checkout(request, env, url) {
+  const cl = Number(request.headers.get('content-length') || 0);
+  if (cl > MAX_CHECKOUT_BODY) return json({ error: 'claim' }, 400);
   let body = null;
   try {
-    body = await request.json();
+    const raw = await request.text();
+    if (raw.length > MAX_CHECKOUT_BODY) return json({ error: 'claim' }, 400);
+    body = JSON.parse(raw);
   } catch (e) {}
   const c = body && typeof body.claim === 'string' ? body.claim : '';
   if (!HEX64.test(c)) return json({ error: 'claim' }, 400);
@@ -69,17 +101,29 @@ async function checkout(request, env, url) {
   });
   const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: {
+      Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Idempotency-Key': 'sweeter-' + c,
+    },
     body: form,
+    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
   });
-  const s = await r.json();
-  if (!r.ok || !s.url) return json({ error: 'stripe' }, 502);
+  if (!r.ok) return json({ error: 'stripe' }, 502);
+  let s = null;
+  try {
+    s = await r.json();
+  } catch (e) {}
+  if (!s || !s.url) return json({ error: 'stripe' }, 502);
   return json({ url: s.url });
 }
 
 // Stripe's word that a checkout is paid: sign its key (once).
 async function webhook(request, env) {
+  const cl = Number(request.headers.get('content-length') || 0);
+  if (cl > MAX_WEBHOOK_BODY) return json({ error: 'too_large' }, 413);
   const raw = await request.text();
+  if (raw.length > MAX_WEBHOOK_BODY) return json({ error: 'too_large' }, 413);
   if (!(await stripeSigned(raw, request.headers.get('Stripe-Signature') || '', env.STRIPE_WEBHOOK_SECRET))) {
     return json({ error: 'signature' }, 400);
   }
@@ -90,15 +134,26 @@ async function webhook(request, env) {
   return json({ received: true });
 }
 
+// Deterministic UUID per Stripe session so concurrent webhook deliveries
+// produce the exact same license payload even under KV eventual consistency.
+async function sessionUuid(sessionId, secret) {
+  const h = await sha256hex('sweeter-license:' + sessionId + ':' + secret);
+  return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32);
+}
+
 async function issue(session, env) {
   let key = await env.LICENSES.get('session:' + session.id);
+  const writes = [];
   if (!key) {
-    key = await signLicense({ v: 1, id: crypto.randomUUID(), p: 'sweeter', e: EDITION, t: Math.floor(Date.now() / 1000) }, env.LICENSE_SIGNING_KEY);
-    await env.LICENSES.put('session:' + session.id, key);
+    const id = await sessionUuid(session.id, env.LICENSE_SIGNING_KEY);
+    const issuedAt = typeof session.created === 'number' && session.created > 0 ? Math.floor(session.created) : Math.floor(Date.now() / 1000);
+    key = await signLicense({ v: 1, id, p: 'sweeter', e: EDITION, t: issuedAt }, env.LICENSE_SIGNING_KEY);
+    writes.push(env.LICENSES.put('session:' + session.id, key));
   }
   if (HEX64.test(session.client_reference_id || '')) {
-    await env.LICENSES.put('claim:' + session.client_reference_id, key, { expirationTtl: CLAIM_TTL });
+    writes.push(env.LICENSES.put('claim:' + session.client_reference_id, key, { expirationTtl: CLAIM_TTL }));
   }
+  if (writes.length) await Promise.all(writes);
   return key;
 }
 
@@ -112,18 +167,23 @@ async function claim(url, env) {
 
 // Where Checkout returns: the key, for the buyer to keep. The session id
 // is Stripe's own and unguessable; the page waits for the webhook if it
-// hasn't arrived yet.
+// hasn't arrived yet (bounded to THANKS_MAX_RETRIES refreshes).
 async function thanks(url, env) {
   const sid = url.searchParams.get('session_id') || '';
   if (!SESSION.test(sid)) return text('Not found', 404);
+  const n = Math.max(0, Math.min(THANKS_MAX_RETRIES + 1, parseInt(url.searchParams.get('n') || '0', 10) || 0));
   const key = await env.LICENSES.get('session:' + sid);
+  const retry = !key && n < THANKS_MAX_RETRIES;
+  const nextUrl = BASE + '/thanks?session_id=' + encodeURIComponent(sid) + '&n=' + (n + 1);
   const body = key
     ? '<h1>Thank you!</h1><p>Sweeter unlocks on its own in a moment on the Mac you bought it from.</p>' +
       '<p>Your license key. Keep it to unlock Sweeter on your other Macs (Sweeter ▸ Enter License Key…):</p>' +
       '<p><code>' + escapeHtml(key) + '</code></p>'
-    : '<h1>Thank you!</h1><p>Finishing up. This page refreshes in a moment.</p>';
+    : retry
+      ? '<h1>Thank you!</h1><p>Finishing up. This page refreshes in a moment.</p>'
+      : '<h1>Thank you!</h1><p>Still waiting on payment confirmation. <a href="' + escapeHtml(BASE + '/thanks?session_id=' + encodeURIComponent(sid)) + '">Refresh</a> in a moment.</p>';
   const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
-    (key ? '' : '<meta http-equiv="refresh" content="3">') +
+    (retry ? '<meta http-equiv="refresh" content="3;url=' + escapeHtml(nextUrl) + '">' : '') +
     '<title>Sweeter</title><style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 16px;color:#1d1d1f}' +
     'code{display:block;word-break:break-all;background:#f2f2f4;padding:12px;border-radius:8px;font-size:13px;user-select:all}</style></head><body>' +
     body + '</body></html>';
@@ -133,8 +193,8 @@ async function thanks(url, env) {
 // ---------- signing and checking ----------
 
 export async function signLicense(payload, pkcs8Base64) {
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const key = await crypto.subtle.importKey('pkcs8', fromBase64(pkcs8Base64), { name: 'Ed25519' }, false, ['sign']);
+  const bytes = ENC.encode(JSON.stringify(payload));
+  const key = await getEdKey(pkcs8Base64);
   const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, key, bytes));
   return 'SWEETER-' + base64url(bytes) + '.' + base64url(sig);
 }
@@ -146,8 +206,8 @@ export async function stripeSigned(raw, header, secret, now = Date.now()) {
   const t = (parts.find(([k]) => k === 't') || [])[1];
   const sigs = parts.filter(([k]) => k === 'v1').map(([, v]) => v);
   if (!t || !sigs.length || !secret || Math.abs(now / 1000 - Number(t)) > 300) return false;
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const mac = hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(t + '.' + raw))));
+  const key = await getHmacKey(secret);
+  const mac = hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, ENC.encode(t + '.' + raw))));
   return sigs.some((s) => same(s, mac));
 }
 
@@ -161,7 +221,7 @@ function same(a, b) {
 }
 
 async function sha256hex(s) {
-  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', ENC.encode(s))));
 }
 
 function hex(bytes) {

@@ -10,11 +10,17 @@
   'use strict';
   const api = globalThis.browser || globalThis.chrome;
   const ADDRESSES = /^(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})(?:,(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})){0,29}$/;
+  const timeout = (ms) => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(ms || 8000) : undefined);
+
   // An image as a data: URL (X's page allows no other image host): images
   // only, 200 KB at most.
   function imageData(url) {
-    return fetch(url, { credentials: 'omit' })
-      .then((r) => (r.ok && /^image\//.test(r.headers.get('content-type') || '') ? r.arrayBuffer().then((b) => ({ b, type: r.headers.get('content-type').split(';')[0] })) : Promise.reject(new Error('HTTP ' + r.status))))
+    return fetch(url, { credentials: 'omit', signal: timeout(8000) })
+      .then((r) => {
+        const len = Number(r.headers.get('content-length') || 0);
+        if (len > 200000) return Promise.reject(new Error('too big'));
+        return r.ok && /^image\//.test(r.headers.get('content-type') || '') ? r.arrayBuffer().then((b) => ({ b, type: r.headers.get('content-type').split(';')[0] })) : Promise.reject(new Error('HTTP ' + r.status));
+      })
       .then(({ b, type }) => {
         if (b.byteLength > 200000) throw new Error('too big');
         let s = '';
@@ -43,7 +49,7 @@
   const ONE = /^(?:0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
   function geckoLogo(network, address, sendResponse) {
     if (!GECKO_NETS.has(network) || !ONE.test(String(address || ''))) return false;
-    fetch('https://api.geckoterminal.com/api/v2/networks/' + network + '/tokens/' + address, { credentials: 'omit', headers: { accept: 'application/json' } })
+    fetch('https://api.geckoterminal.com/api/v2/networks/' + network + '/tokens/' + address, { credentials: 'omit', headers: { accept: 'application/json' }, signal: timeout(8000) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((j) => {
         const u = new URL(String((j && j.data && j.data.attributes && j.data.attributes.image_url) || ''));
@@ -57,7 +63,7 @@
   // The latest Sweeter release on GitHub, for Check for Updates: its tag,
   // the start of its notes, its page and its zip. Nothing is downloaded.
   function latestRelease(sendResponse) {
-    fetch('https://api.github.com/repos/starl3xx/sweeter/releases/latest', { credentials: 'omit', headers: { accept: 'application/vnd.github+json' } })
+    fetch('https://api.github.com/repos/starl3xx/sweeter/releases/latest', { credentials: 'omit', headers: { accept: 'application/vnd.github+json' }, signal: timeout(10000) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((j) => {
         const zip = (j.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
@@ -101,7 +107,7 @@
     } else {
       return false;
     }
-    fetch(RPC[chain], { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch) })
+    fetch(RPC[chain], { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch), signal: timeout(8000) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((body) => sendResponse({ ok: true, body }), () => sendResponse({ ok: false }));
     return true;
@@ -112,7 +118,7 @@
     if (msg && msg.type === 'dexLogo') return logo(msg.url, sendResponse);
     if (msg && msg.type === 'geckoLogo') return geckoLogo(String(msg.network || ''), String(msg.address || ''), sendResponse);
     if (!msg || msg.type !== 'dex' || !ADDRESSES.test(String(msg.address || ''))) return false;
-    fetch('https://api.dexscreener.com/latest/dex/tokens/' + msg.address, { credentials: 'omit' })
+    fetch('https://api.dexscreener.com/latest/dex/tokens/' + msg.address, { credentials: 'omit', signal: timeout(8000) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((body) => sendResponse({ ok: true, body }), () => sendResponse({ ok: false }));
     return true;

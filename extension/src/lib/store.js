@@ -34,6 +34,9 @@
     // Profiles Sweeter asked X Pro to open: the person (by lowercase handle)
     // and their timelines (by user id, then by X’s operation name, one per
     // profile tab). A watched user’s timelines never become columns.
+    const DETAILS_MAX = 30;
+    const PROFILES_MAX = 300;
+    const SPACES_MAX = 100;
     const profiles = new Map();
     const profileIds = new Map(); // user id -> lowercase handle
     const timelines = new Map(); // user id -> Map(op -> { blocks, sorted })
@@ -210,7 +213,10 @@
         if (ins.type !== 'add') continue;
         for (const b of ins.blocks) {
           if (b.kind !== 'person' || !b.person) continue;
-          for (const x of [list].concat(runs)) x.people.set(b.person.handle.toLowerCase(), Sweeter.people.followed(b.person));
+          const hl = b.person.handle.toLowerCase();
+          const fp = Sweeter.people.followed(b.person);
+          list.people.set(hl, fp);
+          for (let i = 0; i < runs.length; i++) runs[i].people.set(hl, fp);
         }
         const bottom = String(ins.cursors.bottom || '');
         if (bottom) for (const r of runs) r.next.add(bottom);
@@ -245,7 +251,9 @@
         const was = spaces.get(sp.id);
         // X Pro asks again as a live Space's count changes: only a change is news.
         if (was && JSON.stringify(was) === JSON.stringify(sp)) return null;
+        spaces.delete(sp.id);
         spaces.set(sp.id, sp);
+        while (spaces.size > SPACES_MAX) spaces.delete(spaces.keys().next().value);
         emit('space:' + sp.id);
         return 'space:' + sp.id;
       }
@@ -347,8 +355,15 @@
         const pr = N.profile(msg.body);
         if (!pr) return null;
         const hl = pr.handle.toLowerCase();
+        profiles.delete(hl);
         profiles.set(hl, pr);
         profileIds.set(String(pr.id), hl);
+        while (profiles.size > PROFILES_MAX) {
+          const oldest = profiles.keys().next().value;
+          const oldPr = profiles.get(oldest);
+          profiles.delete(oldest);
+          if (oldPr && !watched.has(String(oldPr.id))) profileIds.delete(String(oldPr.id));
+        }
         if (expected.has(hl)) {
           expected.delete(hl);
           watched.add(String(pr.id));
@@ -370,6 +385,10 @@
           else if (ins.type === 'pin') t.pinned = ins.block;
         }
         t.sorted = Array.from(t.blocks.values()).sort((a, b) => compareSort(b.sortIndex, a.sortIndex));
+        if (t.sorted.length > MAX_BLOCKS) {
+          for (const b of t.sorted.slice(MAX_BLOCKS)) t.blocks.delete(b.key);
+          t.sorted.length = MAX_BLOCKS;
+        }
         if (t.pinned) t.sorted = [t.pinned].concat(t.sorted.filter((b) => b.key !== t.pinned.key));
         emit('timeline:' + uid);
         // Their profile column (if the deck has one) keeps getting posts
@@ -412,8 +431,19 @@
           }
         }
         if (!d) return null;
+        if (d.blocks.length > MAX_BLOCKS) {
+          for (const b of d.blocks.slice(MAX_BLOCKS)) d.keys.delete(b.key);
+          d.blocks.length = MAX_BLOCKS;
+        }
         d.updated = Date.now();
+        details.delete(id);
         details.set(id, d);
+        if (details.size > DETAILS_MAX) {
+          for (const oldest of details.keys()) {
+            if (details.size <= DETAILS_MAX) break;
+            if (!sources.has('conv:' + oldest)) details.delete(oldest);
+          }
+        }
         emit('detail:' + id);
         // A conversation column (declared by the UI) draws the same blocks.
         if (sources.has('conv:' + id)) {
@@ -465,7 +495,7 @@
             break;
         }
       }
-      resort(s);
+      if (changed) resort(s);
       // First sight of a column this session: a saved position (a time)
       // becomes this session’s sortIndex; with none, start “all read”,
       // except notifications, where X tells us what is unread.
@@ -647,12 +677,26 @@
       cs.updated = Date.now();
     }
 
+    function findBySort(sorted, target) {
+      let lo = 0;
+      let hi = sorted.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const c = compareSort(sorted[mid].sortIndex, target);
+        if (c === 0) return sorted[mid];
+        // sorted is descending by sortIndex.
+        if (c > 0) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return null;
+    }
+
     function markRead(key, sortIndex) {
       const s = sources.get(key);
       if (!s || !sortIndex) return false;
       if (s.readSort && compareSort(sortIndex, s.readSort) <= 0) return false;
       s.readSort = sortIndex;
-      const b = s.sorted.find((x) => x.sortIndex === String(sortIndex));
+      const b = findBySort(s.sorted, String(sortIndex));
       const t = b ? blockTime(s, b) : null;
       if (t != null && (!readPositions[key] || t > readPositions[key])) {
         readPositions[key] = t;

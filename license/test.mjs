@@ -128,11 +128,13 @@ await test('another nonce claims nothing', async () => {
   eq((await call('/claim?nonce=xyz')).status, 400);
 });
 
-await test('the thanks page shows the key; an unknown session waits', async () => {
+await test('the thanks page shows the key; an unknown session waits up to the retry cap', async () => {
   const r = await call('/thanks?session_id=cs_test_abc12345');
   ok((await r.text()).includes(key));
   const w = await (await call('/thanks?session_id=cs_test_zzzzzzzzzz')).text();
-  ok(w.includes('refresh') && !w.includes('SWEETER-'));
+  ok(w.includes('refresh') && w.includes('n=1') && !w.includes('SWEETER-'));
+  const stopped = await (await call('/thanks?session_id=cs_test_zzzzzzzzzz&n=20')).text();
+  ok(!stopped.includes('http-equiv="refresh"') && stopped.includes('Refresh'), 'stops meta refresh after retry cap');
   eq((await call('/thanks?session_id=<script>')).status, 404);
 });
 

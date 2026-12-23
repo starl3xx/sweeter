@@ -67,23 +67,32 @@
     return box.querySelector('[data-rfd-draggable-id="' + CSS.escape(id) + '"]');
   }
 
-  // A column that acts as another account (a delegate): Sweeter never
-  // presses anything inside it.
+  // Cache SideNav viewer handle briefly to avoid repeated DOM queries across
+  // every column in order()/isDelegated().
+  let cachedViewer = null;
+  let cachedViewerNode = null;
+  let cachedViewerAt = 0;
   function viewerHandle() {
+    const now = Date.now();
+    if (cachedViewer && cachedViewerNode && cachedViewerNode.isConnected && now - cachedViewerAt < 2000) return cachedViewer;
     const box = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]');
-    return box ? box.getAttribute('data-testid').slice('UserAvatar-Container-'.length).toLowerCase() : null;
+    cachedViewerNode = box;
+    cachedViewer = box ? box.getAttribute('data-testid').slice('UserAvatar-Container-'.length).toLowerCase() : null;
+    cachedViewerAt = now;
+    return cachedViewer;
   }
   // The deck model order() last used, for the columns’ creators.
   let model = null;
   const paired = new Map(); // local-<uuid> wrapper id -> server column id, this session
   // Fails closed: with no signed-in handle to compare, nothing is written.
-  function isDelegated(wrap) {
+  function isDelegated(wrap, knownActingAs) {
     if (!wrap) return false;
     const me = viewerHandle();
     if (!me) return true;
     const id = wrap.getAttribute && wrap.getAttribute('data-rfd-draggable-id');
     const col = model && id ? model.column(id) : null;
     if (col && col.creator && col.creator !== me) return true;
+    if (knownActingAs !== undefined) return !!(knownActingAs && knownActingAs.toLowerCase() !== me);
     const av = wrap.querySelector('[aria-label="Delegate"] [data-testid^="UserAvatar-Container-"]');
     return !!(av && av.getAttribute('data-testid').slice('UserAvatar-Container-'.length).toLowerCase() !== me);
   }
@@ -168,7 +177,7 @@
     const used = new Set();
     const slots = domColumns()
       .filter((d) => !d.picker)
-      .map((dom) => ({ dom, key: null, id: dom.id, col: null, bound: false, delegated: isDelegated(dom.wrap) }));
+      .map((dom) => ({ dom, key: null, id: dom.id, col: null, bound: false, delegated: isDelegated(dom.wrap, dom.actingAs) }));
     for (const slot of slots) slot.col = decks && slot.id ? decks.column(slot.id) : null;
     // The deck on screen must be the model’s active deck before the model
     // may pair new columns or add columns X Pro has not mounted.
@@ -610,11 +619,15 @@
     if (selectText(e)) document.execCommand('delete');
   }
 
+  const POST_BTN_RE = /^\s*(Post|Reply|Post all|Reply all|Schedule|Update)\s*$/;
   function postButton(from) {
+    // Fast-path X Pro's standard tweet submit buttons before scanning ancestors.
+    const fast = document.querySelector('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]');
+    if (fast && POST_BTN_RE.test(fast.textContent || '')) return fast;
     let box = from;
     for (let i = 0; i < 40 && box; i++) {
       // “Schedule” once a time is set, “Update” in an edit (module 327189).
-      const b = Array.from(box.querySelectorAll('[role="button"], button')).find((x) => /^\s*(Post|Reply|Post all|Reply all|Schedule|Update)\s*$/.test(x.textContent || ''));
+      const b = Array.from(box.querySelectorAll('[role="button"], button')).find((x) => POST_BTN_RE.test(x.textContent || ''));
       if (b) return b;
       box = box.parentElement;
     }
@@ -1313,7 +1326,12 @@
     if (!(await waitFor(gifInput, 4000))) return { ok: false, reason: 'nogif' };
     if (gif.query) gifType(gif.query);
     const key = '/' + String(gif.id).replace(/^giphy_/, '') + '/';
-    const cell = await waitFor(() => Array.from(document.querySelectorAll('[data-testid="gifSearchGifImage"]')).find((x) => x.innerHTML.includes(key)), 8000);
+    const cell = await waitFor(() => Array.from(document.querySelectorAll('[data-testid="gifSearchGifImage"]')).find((x) => {
+      const img = x.querySelector('img');
+      if (img && (img.src || '').includes(key)) return true;
+      const bg = x.style && x.style.backgroundImage;
+      return !!(bg && bg.includes(key));
+    }), 8000);
     if (!cell) {
       await gifDialogClose();
       return { ok: false, reason: 'gifgone' };
@@ -2308,6 +2326,25 @@
   // (textarea[name=columnName], 25 characters). X Pro saves as it is typed.
   // X’s server keeps the last title when Rename is switched off, so an
   // empty name writes `fallback` (the column’s usual name) when there is one.
+  // Resolves as soon as recorder.js reports the named GraphQL op, or after ms.
+  function waitForOp(op, ms) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (hit) => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        window.removeEventListener('message', onMsg);
+        resolve(hit);
+      };
+      const onMsg = (e) => {
+        if (e.source === window && e.data && e.data.__sweeter === 1 && e.data.op === op) finish(true);
+      };
+      const t = setTimeout(() => finish(false), ms);
+      window.addEventListener('message', onMsg);
+    });
+  }
+
   async function renameColumn(id, title, fallback) {
     if (isDelegated(columnWrap(id))) return { ok: false, reason: 'delegated' };
     const opened = await openDrawer(id);
@@ -2318,8 +2355,9 @@
       if (!sw) return { ok: false, reason: 'norename' };
       const want = String(title || fallback || '').trim().slice(0, 25);
       if (!want) {
+        const saved = waitForOp('UpdateColumn', 1500);
         if (sw.checked) sw.click();
-        await wait(1500);
+        await saved;
         return { ok: true };
       }
       const wasOn = sw.checked;
@@ -2329,6 +2367,7 @@
         if (!wasOn && sw.checked) sw.click(); // put the switch back
         return { ok: false, reason: 'nofield' };
       }
+      const saved = waitForOp('UpdateColumn', 2500);
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
       box.focus();
       set.call(box, want);
@@ -2337,7 +2376,7 @@
         const tw = w() && w().querySelector('[data-testid="column-title-wrapper"]');
         return tw && tw.textContent.trim() === want;
       }, 3000);
-      await wait(2500); // X Pro saved within about 2 s of typing (probe W7)
+      await saved; // resolves immediately once X Pro's UpdateColumn lands
       return t ? { ok: true } : { ok: false, reason: 'nochange' };
     } finally {
       if (opened === 'opened') closeDrawer(id);
@@ -2711,9 +2750,11 @@
       const keys = [[32, ' ']];
       for (let i = 0; i < Math.abs(delta); i++) keys.push(delta > 0 ? [40, 'ArrowDown'] : [38, 'ArrowUp']);
       keys.push([32, ' ']);
+      const t0 = Date.now();
       window.postMessage({ __sweeterKeys: 1, deck: id, keys }, location.origin);
       const moved = await waitFor(() => order() !== before, 1500 + keys.length * 160);
-      await wait(keys.length * 150 + 100);
+      const left = keys.length * 150 + 100 - (Date.now() - t0);
+      if (left > 0) await wait(left);
       if (!moved) {
         window.postMessage({ __sweeterKeys: 1, deck: id, keys: [[27, 'Escape']] }, location.origin);
         leaveDeckPage();

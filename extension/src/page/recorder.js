@@ -73,7 +73,7 @@
       } catch (e) {
         where = '?';
       }
-      window.postMessage({ __sweeter: 1, op: 'BlockedWindow', body: { where: where.slice(0, 120) } }, '*');
+      window.postMessage({ __sweeter: 1, op: 'BlockedWindow', body: { where: where.slice(0, 120) } }, location.origin);
       return null;
     }
     return openWindow.apply(window, arguments);
@@ -198,9 +198,31 @@
     'DeleteScheduledTweet',
   ]);
 
-  // The deck sync carries more than Sweeter needs (onboarding state, each
-  // column creator’s full record): pass on only the deck model, with the
-  // creator’s handle alone.
+  const DROP_KEYS = new Set(['clientEventInfo', 'feedbackInfo', 'quick_promote_eligibility', 'unmention_data', 'grok_analysis_button', 'grok_analysis_followups', 'ext_views']);
+  function stripNoise(obj, depth) {
+    if (!obj || typeof obj !== 'object' || depth > 8) return;
+    if (Array.isArray(obj)) {
+      for (let i = 0; i < obj.length; i++) stripNoise(obj[i], depth + 1);
+      return;
+    }
+    if (Array.isArray(obj.entries)) {
+      // Drop promoted ads and bulky clientEventInfo before postMessage clone.
+      const keep = [];
+      for (let i = 0; i < obj.entries.length; i++) {
+        const en = obj.entries[i];
+        const ic = en && en.content && en.content.itemContent;
+        if (ic && ic.promotedMetadata) continue;
+        if (en && en.content && 'clientEventInfo' in en.content) delete en.content.clientEventInfo;
+        if (en && en.content && 'feedbackInfo' in en.content) delete en.content.feedbackInfo;
+        keep.push(en);
+      }
+      obj.entries = keep;
+    }
+    for (const k of Object.keys(obj)) {
+      if (DROP_KEYS.has(k)) delete obj[k];
+      else stripNoise(obj[k], depth + 1);
+    }
+  }
   const POSTING = new Set(['CreateTweet', 'CreateNoteTweet', 'CreateScheduledTweet']);
   const GIFS = new Set(['GifSearch', 'GifEnumerateCategory']);
   function trim(op, json, status) {
@@ -234,7 +256,10 @@
       const err = json && Array.isArray(json.errors) ? json.errors[0] : null;
       return { status: status || 0, id: id ? String(id) : null, post: id ? r.tweet_results.result : null, error: err ? { code: err.code || null, message: String(err.message || '').slice(0, 300) } : !id && status !== 200 ? { code: null, message: 'HTTP ' + status } : null };
     }
-    if (op !== 'ViewerAccountSync') return json;
+    if (op !== 'ViewerAccountSync') {
+      stripNoise(json, 0);
+      return json;
+    }
     try {
       const v = json.data.viewer_v2;
       const cfg = v.accountsync_client_config || {};
@@ -267,15 +292,20 @@
   }
 
   function opOf(url) {
-    const m = /\/graphql\/[^/]+\/([A-Za-z0-9_]+)/.exec(String(url || ''));
+    const s = typeof url === 'string' ? url : String(url || '');
+    if (!s.includes('/graphql/')) return null;
+    const m = /\/graphql\/[^/]+\/([A-Za-z0-9_]+)/.exec(s);
     return m ? m[1] : null;
   }
 
   function varsOf(url, body) {
-    try {
-      const q = new URL(url, location.href).searchParams.get('variables');
-      if (q) return JSON.parse(q);
-    } catch (e) {}
+    const s = typeof url === 'string' ? url : String(url || '');
+    if (s.includes('variables=')) {
+      try {
+        const q = new URL(s, location.href).searchParams.get('variables');
+        if (q) return JSON.parse(q);
+      } catch (e) {}
+    }
     try {
       if (typeof body === 'string' && body.charAt(0) === '{') return JSON.parse(body).variables || null;
     } catch (e) {}

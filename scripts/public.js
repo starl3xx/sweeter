@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { isOlder: older } = require('./triage.js');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -109,14 +110,24 @@ function lines(f) {
 // ---------- the pages ----------
 
 const tight = (s) => s.replace(/\s+/g, '');
-// Every key in the list: 'j', '⌥⌘←', '⌘F'. A chord (c n) counts as written.
+// Every key in the list, and those its descriptions add: 'j', '⌥⌘←', the ⌥3
+// in “⌥ 1 … (⌥2 to ⌥9)”, the c 0 in “c 1 … (c 0: the last one)”. A chord
+// counts whole and key by key.
 function keySet(f) {
   const set = new Set();
   for (const [k, what] of f.keys) {
     for (const piece of [k].concat(k.split(/ {2,}/))) set.add(tight(piece));
-    const range = /^(.*?)(\d) to (\d)$/.exec(k);
-    if (range) for (let n = +range[2]; n <= +range[3]; n++) set.add(tight(range[1]) + n);
     for (const more of all(what, /([⌃⌥⇧⌘]+[^\s⌃⌥⇧⌘,:;)])/g)) set.add(more);
+    // 1 to 9, or the first of a row: “Group 1” is on ⌃⌘1, and 9 on ⌃⌘9.
+    const from = /^([⌃⌥⇧⌘]*|[a-z])(\d)/.exec(tight(k));
+    const to = /^\S* to (\d)$/.exec(k) || /\bto [⌃⌥⇧⌘]+(\d)/.exec(what) || (/\b(?:Filter|Deck|Group|Column) 1\b/.test(what) && ['', 9]);
+    if (from && to) for (let n = +from[2]; n <= +to[1]; n++) set.add(from[1] + n);
+    const chord = /^([a-z]) {2}\S/.exec(k);
+    if (chord) {
+      for (const m of what.matchAll(/(?:^|[(,] ?)([a-z]) (\S)(?=[ :,)])/g)) {
+        if (m[1] === chord[1]) set.add(m[1] + m[2]).add(m[2]);
+      }
+    }
   }
   return set;
 }
@@ -204,14 +215,17 @@ function pictures(record, html, changed, latest) {
   const p = record.pictures;
   if (sha(fs.readFileSync(path.join(ROOT, PICTURE))) !== p.readme) out.push(PICTURE + ' is not the picture on record. If it is new, run node scripts/public.js --pictures.');
   if (html && JSON.stringify(stills(html)) !== JSON.stringify(p.site)) out.push('The website’s slider does not show the pictures on record, which were made with the README’s.');
+  if (older(p.version, latest) && !changed.known) out.push('The pictures show ' + p.version + ', which was never released, so their age is unknown. New ones: scripts/shots.sh.');
   if (changed.lines >= LOOK_LINES) out.push('The README picture and the website’s slider show Sweeter ' + p.version + '. The look has changed since (' + changed.files.join(', ') + '). New ones: scripts/shots.sh.');
   return out;
 }
 
-// Lines changed in the files that draw the window, since the pictures.
+// Lines changed in the files that draw the window, since the pictures. They
+// may show a version that is not out yet: nothing is newer than that.
 function lookSince(version, ref) {
+  if (!git('tag', '--list', 'v' + version).trim()) return { known: false, lines: 0, files: [] };
   const rows = git('diff', '--numstat', 'v' + version, ref, '--', ...LOOK).trim().split('\n').filter(Boolean).map((l) => l.split('\t'));
-  return { lines: rows.reduce((n, r) => n + (+r[0] || 0) + (+r[1] || 0), 0), files: rows.map((r) => path.basename(r[2])) };
+  return { known: true, lines: rows.reduce((n, r) => n + (+r[0] || 0) + (+r[1] || 0), 0), files: rows.map((r) => path.basename(r[2])) };
 }
 
 // `f` is the release's facts and `next` this source's: words already right
@@ -299,4 +313,4 @@ if (require.main === module) {
     process.exit(2);
   });
 }
-module.exports = { facts, lines, keySet, wording, sameFacts, readme, website, github, words, stills, disk };
+module.exports = { facts, lines, keySet, wording, sameFacts, readme, website, github, pictures, words, stills, disk };

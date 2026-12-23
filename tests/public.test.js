@@ -16,7 +16,9 @@ test('public: the facts come out of the source', () => {
   ok(F.servers.includes('api.dexscreener.com'), 'servers');
   const keys = P.keySet(F);
   for (const k of ['j', '⌥X', '⇧⌘P', '⌥⌘→', '1', '9', '⌘F', '/']) ok(keys.has(k), k);
-  ok(!keys.has('⌥Z'));
+  // Ranges and chords the descriptions name, whole and key by key.
+  for (const k of ['⌥3', '⌥⌘2', '⌥⌘9', '⌃⌘0', '⌃⌘2', 'c0', 'c2', 'd3', 'gn', 'g', 'dm', 'e']) ok(keys.has(k), k);
+  for (const k of ['⌥Z', '⌥⌘0', 'cz', 'co1']) ok(!keys.has(k), k);
 });
 
 test('public: words about what Sweeter no longer has are found', () => {
@@ -53,6 +55,15 @@ test('public: the GitHub page', () => {
   const release = { assets: [{ name: 'Sweeter-1.2.3.zip' }, { name: 'appcast.xml' }] };
   eq(P.github(repo, release, '1.2.3'), []);
   eq(P.github(Object.assign({}, repo, { topics: ['safari-extension'] }), { assets: [] }, '1.2.3').length, 3);
+});
+
+test('public: pictures of a version that is not out yet are not old', () => {
+  const old = (version, changed) => P.pictures({ pictures: { version, readme: '', site: [] } }, '', changed, '1.2.0').filter((l) => !l.includes('on record')).length;
+  const untagged = { known: false, lines: 0, files: [] };
+  eq(old('1.3.0', untagged), 0);
+  eq(old('1.1.5', untagged), 1);
+  eq(old('1.1.0', { known: true, lines: 5, files: ['styles.js'] }), 0);
+  eq(old('1.1.0', { known: true, lines: 500, files: ['styles.js'] }), 1);
 });
 
 test('public: a change in the app is listed until the words are reviewed', () => {

@@ -21,7 +21,6 @@ take)
   mkdir -p "$OUT"
   rm -f "$OUT"/before.png "$OUT"/after.png "$OUT"/version
   swift "$ROOT/scripts/shots.swift" "$ROOT/design/shots/desktop.png" "$OUT" "${2:-}"
-  defaults read /Applications/Sweeter.app/Contents/Info CFBundleShortVersionString > "$OUT/version"
   echo "Sweeter $(cat "$OUT/version"). Look at both, then: scripts/shots.sh use <the website's checkout>"
   ;;
 use)

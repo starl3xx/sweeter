@@ -72,6 +72,11 @@ func difference(_ a: CGImage, _ b: CGImage) -> Double {
     return zip(x, y).reduce(0.0) { $0 + Double(abs(Int($1.0) - Int($1.1))) } / Double(x.count) / 255
 }
 
+// The foot of Sweeter's sidebar (New Post, Settings, the X Pro button). It
+// looks the same whatever the columns load meanwhile, and X Pro has no such
+// thing, so it tells which of the two a capture shows.
+func foot(_ i: CGImage) -> CGImage { i.cropping(to: CGRect(x: 8, y: 1480, width: 136, height: 280))! }
+
 // View ▸ Show X Pro, pressed in the menu itself: that works for an app in the
 // background, and does not bring it forward.
 func children(_ e: AXUIElement) -> [AXUIElement] {
@@ -111,20 +116,25 @@ while idle() < 20 {
 
 guard inUse() else { fail("Click the window “\(deck.title)” once, so that Sweeter’s menus act on it, then run this again.") }
 let after = capture()
+var before = after
 let when = Date()
 for s in [SIGINT, SIGTERM, SIGHUP, SIGALRM] { signal(s, SIG_IGN) } // until Sweeter is back
 toggle()
 // Whatever happens from here, Sweeter comes back.
 func back(_ why: String?) {
     toggle()
-    Thread.sleep(forTimeInterval: 2)
-    let now = difference(capture(), after)
-    if now > 0.05 { fail((why.map { $0 + " " } ?? "") + "Check Sweeter’s window: press ⌥X if it shows X Pro.") }
+    var home = false
+    for _ in 0..<5 where !home {
+        Thread.sleep(forTimeInterval: 1)
+        let now = foot(capture())
+        home = difference(now, foot(after)) < difference(now, foot(before))
+    }
+    if !home { fail((why.map { $0 + " " } ?? "") + "Check Sweeter’s window: press ⌥X if it shows X Pro.") }
     if let why { fail(why) }
 }
 Thread.sleep(forTimeInterval: 3)
-var before = capture()
-if difference(before, after) < 0.03 { back("X Pro did not show.") }
+before = capture()
+if difference(foot(before), foot(after)) < 0.03 { back("X Pro did not show.") }
 var still = false
 for _ in 0..<6 where !still {
     Thread.sleep(forTimeInterval: 1.2)
@@ -153,3 +163,7 @@ for (name, shot) in [("before", before), ("after", after)] {
     guard CGImageDestinationFinalize(to) else { fail("Can’t write \(url.path).") }
     print(url.path)
 }
+// The version in the picture, for the record (scripts/shots.sh use).
+let version = app.bundleURL.flatMap { Bundle(url: $0) }?.infoDictionary?["CFBundleShortVersionString"] as? String
+guard let version else { fail("Sweeter does not say which version it is.") }
+do { try (version + "\n").write(toFile: out + "/version", atomically: true, encoding: .utf8) } catch { fail("Can’t write \(out)/version.") }

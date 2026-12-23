@@ -4684,8 +4684,9 @@
     }
 
     // A hashtag or cashtag of a post, as X's own search of it.
-    // under: the person whose profile it is in, and how many levels of X
-    // Pro's stack that profile keeps under the search.
+    // under: the person whose profile it is in, the levels of X Pro's stack
+    // that profile keeps under the search, and when X Pro is back on it
+    // (their followers may still be closing).
     function openTag(c, tag, postId, under) {
       const tabs = [['Top', 'Top'], ['Latest', 'Latest'], ['People', 'People'], ['Media', 'Media']].map(([x, label]) => ({ id: 'search:' + tag.toLowerCase() + ':' + x, label, x }));
       const hint = hintFor(postId, c.key);
@@ -4696,8 +4697,9 @@
         column: true,
         tabs,
         open: async (mapping, still) => {
+          if (under) await under.ready;
           const r = await xpro.openTag({ id: postId, who: under && under.who, tag, mapping, hint, still });
-          return under ? Object.assign(r, { levels: under.levels + (r.ok ? 1 : 0), pushed: true }) : r;
+          return under ? Object.assign(r, { levels: under.stack.levels + (r.ok ? 1 : 0), pushed: true }) : r;
         },
       });
     }
@@ -4713,9 +4715,10 @@
       const c = [cols.get(p.key)].concat(Array.from(cols.values())).find(own);
       if (!c) return false;
       profStack = null;
+      p.stack = ps;
       closeProfile(true);
       setFocus(c.vid);
-      openTag(c, tag, postId, { who: p.handle, levels: ps.levels });
+      openTag(c, tag, postId, { who: p.handle, stack: ps, ready: p.leaving });
       return true;
     }
 
@@ -4878,8 +4881,8 @@
       dropDetail(c);
       const at = mapOf(c);
       if (at) xpro.closeDetail(at);
-      c.leaving = Promise.resolve(at && d.asked)
-        .then(async (r) => {
+      c.leaving = Promise.all([at && d.asked, c.leaving])
+        .then(async ([r]) => {
           if (!at) return;
           await xpro.unstacked(at);
           // One X Pro was still opening closes once it is there.
@@ -5159,16 +5162,17 @@
       if (pr) return pr;
       const hl = handle.toLowerCase();
       let found = null;
-      // The first copy that says more than a name.
+      // The first copy that says the most: counts, then a bio, then a name.
+      const says = (u) => (u.fans != null || u.followers != null ? 2 : u.about || u.bio ? 1 : 0);
       const see = (u) => {
-        if (u && u.handle && u.handle.toLowerCase() === hl && (!found || (found.fans == null && u.fans != null))) found = u;
+        if (u && u.handle && u.handle.toLowerCase() === hl && (!found || says(u) > says(found))) found = u;
       };
       eachPost((p) => {
         if (p.unavailable) return;
         see(p.author);
         see(p.repostedBy);
       });
-      if (found && found.fans != null) return found;
+      if (found && says(found) === 2) return found;
       // Who a notification names, and rows of people.
       const rows = (blocks) => {
         for (const b of blocks || []) {
@@ -5212,7 +5216,11 @@
       profScroll.focus({ preventScroll: true });
       const still = () => !!prof && prof.token === token;
       profOpening++;
-      xpro.openProfile({ handle, postId: prof.postId, mapping: mappingFor(prof.key), hint: prof.postId && prof.key ? hintFor(prof.postId, prof.key) : null, still }).then((r) => {
+      const p = prof;
+      // A conversation X Pro is still closing would take the profile with it.
+      Promise.all(Array.from(cols.values(), (c) => c.leaving))
+        .then(() => (still() ? xpro.openProfile({ handle, postId: p.postId, mapping: mappingFor(p.key), hint: p.postId && p.key ? hintFor(p.postId, p.key) : null, still }) : { ok: false, reason: 'closed' }))
+        .then((r) => {
         if (r.pushed) {
           if (profStack) profStack.levels++;
           else profStack = { handle, key: prof ? prof.key : f.key || null, col: r.col || null, levels: 1 };
@@ -5310,9 +5318,11 @@
       renderProfile();
       profScroll.scrollTop = p.top || 0;
       p.leaving = Promise.resolve(p.asked).then(async () => {
-        if (!p.pushed || prof !== p) return;
+        // p.stack: the levels a tag in the profile took over (tagFromProfile).
+        const stack = p.stack || (prof === p ? profStack : null);
+        if (!p.pushed || (prof !== p && !p.stack)) return;
         p.pushed = false;
-        if (profStack) profStack.levels--;
+        if (stack) stack.levels--;
         await xpro.backTo(profCol(p), 1);
       });
     }
@@ -5411,7 +5421,9 @@
       settleTimer = setTimeout(() => {
         if (prof) return;
         holds.delete('profile');
-        if (remap(true)) for (const cc of cols.values()) renderColumn(cc, false);
+        // A conversation or a search still open keeps the mapping (remap); the
+        // columns map again when it closes (closeDetail).
+        if (remap(!Array.from(cols.values()).some((c) => c.detail))) for (const cc of cols.values()) renderColumn(cc, false);
       }, 900);
     }
 

@@ -1811,9 +1811,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private static let partSize = 1_500_000
 
     private func endUpload() {
+        // What waits, a held post too, belongs to the draft that was open.
         afterBytes = []
+        afterChange = []
         savingToClose = false
-        // A post held for a photo belongs to the draft that was open.
         letGo()
         guard uploading else { return }
         uploadRun += 1
@@ -2023,16 +2024,6 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.changing = false
             let after = self.afterChange
             self.afterChange = []
-            // Another draft is open, or none: a close that waited is off too.
-            guard self.isOpen, self.key == key else {
-                self.savingToClose = false
-                // Post pressed in the draft that is open now, which waited too.
-                if self.isOpen, self.held {
-                    self.held = false
-                    self.post()
-                }
-                return
-            }
             // One at a time: the rest wait for the bytes a Save sends.
             let go = { (sends: Bool) in
                 if !sends { self.letGo() }
@@ -2040,6 +2031,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                     if self.uploading { self.afterBytes.append(next.then) } else { next.then() }
                 }
             }
+            // The photo's draft isn't open now. What waited is the open one's
+            // (endUpload), and goes on in its order.
+            guard self.isOpen, self.key == key else { return go(true) }
             guard let made else {
                 self.say("Sweeter couldn’t change this photo." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
                 return go(false)

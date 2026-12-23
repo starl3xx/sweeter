@@ -154,7 +154,7 @@ enum Accounts {
         settings["starClosed"] = 1
         settings["tips"] = false
         guard let data = try? JSONSerialization.data(withJSONObject: ["settings": settings]), let json = String(data: data, encoding: .utf8) else { return }
-        NativeStorage(folder: folder).set(json: json)
+        NativeStorage(folder: folder).set(json: json, immediate: true)
     }
 
     static func remove() {
@@ -181,6 +181,7 @@ enum Accounts {
         UserDefaults.standard.removeObject(forKey: "SweeterSecondHandle")
         UserDefaults.standard.removeObject(forKey: "SweeterSecondAvatar")
         notes[vc.account.id] = nil
+        told[vc.account.id] = nil
         if SettingsWindowController.made { SettingsWindowController.shared.forget(vc) }
         LiveVideoWindow.shared.close(for: vc.account)
         vc.shutDown()

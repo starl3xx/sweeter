@@ -29,16 +29,24 @@ enum GiphyImages {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieAcceptPolicy = .never
         c.httpShouldSetCookies = false
-        c.urlCache = URLCache(memoryCapacity: 40 << 20, diskCapacity: 0)
+        c.urlCache = URLCache(memoryCapacity: 8 << 20, diskCapacity: 0)
         c.timeoutIntervalForRequest = 15
+        c.timeoutIntervalForResource = 30
         return URLSession(configuration: c)
     }()
 
-    private static let cache = NSCache<NSString, NSImage>()
+    private static let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 100
+        c.totalCostLimit = 25 << 20
+        return c
+    }()
+
+    private static let hostRegex = try! NSRegularExpression(pattern: "^media[0-9]?\\.giphy\\.com$")
 
     static func allowed(_ s: String) -> URL? {
         guard let u = URL(string: s), u.scheme == "https", let host = u.host?.lowercased(),
-              host.range(of: "^media[0-9]?\\.giphy\\.com$", options: .regularExpression) != nil else { return nil }
+              hostRegex.firstMatch(in: host, range: NSRange(location: 0, length: (host as NSString).length)) != nil else { return nil }
         return u
     }
 
@@ -48,9 +56,10 @@ enum GiphyImages {
         session.dataTask(with: url) { data, response, _ in
             let ok = (response as? HTTPURLResponse).map { (200 ..< 300).contains($0.statusCode) } ?? false
             let img = ok ? data.flatMap { NSImage(data: $0) } : nil
+            let cost = img.map { max(1, Int($0.size.width * $0.size.height * 4)) } ?? 0
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if let img { cache.setObject(img, forKey: s as NSString) }
+                    if let img { cache.setObject(img, forKey: s as NSString, cost: cost) }
                     done(img)
                 }
             }

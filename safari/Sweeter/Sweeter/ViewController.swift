@@ -82,27 +82,68 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private(set) var pageState: [String: Any] = [:]
     /// Sweeter is drawn in the page and takes commands (App Intents wait for it).
     private(set) var mounted = false
+    private var mountedWaiters: [() -> Void] = []
+    nonisolated(unsafe) private var licenseObserver: NSObjectProtocol?
     let quickLook = QuickLookPhotos()
     /// The Share submenus' pickers, alive until the next context menu.
     private var sharePickers: [NSSharingServicePicker] = []
+
+    /// Shared ephemeral session for Sweeter's non-X public lookups and media
+    /// saves: no cookies, explicit timeouts.
+    nonisolated static let fetchSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieAcceptPolicy = .never
+        c.httpShouldSetCookies = false
+        c.timeoutIntervalForRequest = 15
+        c.timeoutIntervalForResource = 30
+        c.urlCache = URLCache(memoryCapacity: 8 << 20, diskCapacity: 0)
+        return URLSession(configuration: c)
+    }()
+
+    /// Weak bridge so WKUserContentController doesn't strongly retain ViewController.
+    private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+        weak var target: WKScriptMessageHandlerWithReply?
+        init(_ target: WKScriptMessageHandlerWithReply) { self.target = target }
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+            if let target {
+                target.userContentController(userContentController, didReceive: message, replyHandler: replyHandler)
+            } else {
+                replyHandler(nil, nil)
+            }
+        }
+    }
+
+    private static var cachedScripts: (version: String, entries: [(mainWorld: Bool, source: String)])?
 
     /// Runs `body` once Sweeter is drawn and takes commands (after a launch
     /// or a reload, that can take a few seconds); after 20 s the window
     /// comes forward instead, so the reader sees why nothing happened.
     func whenMounted(_ body: @escaping () -> Void) {
         if mounted { return body() }
-        var tries = 0
-        Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
-            tries += 1
-            guard let self else { return timer.invalidate() }
-            if self.mounted {
-                timer.invalidate()
-                body()
-            } else if tries >= 80 {
-                timer.invalidate()
-                self.showWindow()
-            }
+        let idx = mountedWaiters.count
+        var fired = false
+        let wrapped = {
+            guard !fired else { return }
+            fired = true
+            body()
         }
+        mountedWaiters.append(wrapped)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard let self, !fired else { return }
+            fired = true
+            if idx < self.mountedWaiters.count { self.mountedWaiters[idx] = {} }
+            self.showWindow()
+        }
+    }
+
+    private func flushMountedWaiters() {
+        let list = mountedWaiters
+        mountedWaiters = []
+        for fn in list { fn() }
+    }
+
+    deinit {
+        if let obs = licenseObserver { NotificationCenter.default.removeObserver(obs) }
     }
 
     override func viewDidLoad() {
@@ -201,7 +242,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // license, X Pro alone: Sweeter's scripts aren't even installed, so
         // nothing in the page can turn them on (Licensing.swift).
         if Licensing.entitlement().unlocked { installScripts() } else { lock() }
-        NotificationCenter.default.addObserver(forName: .sweeterLicense, object: nil, queue: .main) { [weak self] _ in
+        licenseObserver = NotificationCenter.default.addObserver(forName: .sweeterLicense, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.licenseChanged() }
         }
         webView.load(URLRequest(url: xProURL))
@@ -257,20 +298,15 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     // MARK: - Scripts
 
-    func installScripts() {
-        guard !scriptsInstalled else { return }
-        scriptsInstalled = true
-        let controller = webView.configuration.userContentController
+    private static func loadExtensionScripts() -> (version: String, entries: [(mainWorld: Bool, source: String)])? {
+        if let cached = cachedScripts { return cached }
         guard let resources = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Sweeter Extension.appex/Contents/Resources"),
               let data = try? Data(contentsOf: resources.appendingPathComponent("manifest.json")),
               let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let scripts = manifest["content_scripts"] as? [[String: Any]]
-        else {
-            Log.write("extension resources missing")
-            return
-        }
+        else { return nil }
         let version = manifest["version"] as? String ?? ""
-        for entry in scripts {
+        let entries: [(mainWorld: Bool, source: String)] = scripts.map { entry in
             let files = entry["js"] as? [String] ?? []
             let joined = files
                 .compactMap { try? String(contentsOf: resources.appendingPathComponent($0), encoding: .utf8) }
@@ -280,15 +316,31 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             // and out of its own pop-out windows (named sweeter-…), whose
             // page takes pro.x.com’s address once Sweeter writes into it.
             let source = "if (location.hostname === 'pro.x.com' && !/^sweeter-/.test(window.name)) {\n" + joined + "\n}"
-            if (entry["world"] as? String) == "MAIN" {
+            return ((entry["world"] as? String) == "MAIN", source)
+        }
+        let bundle = (version, entries)
+        cachedScripts = bundle
+        return bundle
+    }
+
+    func installScripts() {
+        guard !scriptsInstalled else { return }
+        scriptsInstalled = true
+        let controller = webView.configuration.userContentController
+        guard let loaded = Self.loadExtensionScripts() else {
+            Log.write("extension resources missing")
+            return
+        }
+        for entry in loaded.entries {
+            if entry.mainWorld {
                 // The recorder must run in X Pro’s own page, before X’s code.
-                controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+                controller.addUserScript(WKUserScript(source: entry.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
             } else {
-                controller.addUserScript(WKUserScript(source: Self.bridge(version: version, translucent: translucentSidebar, second: !account.isFirst) + "\n;\n" + source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+                controller.addUserScript(WKUserScript(source: Self.bridge(version: loaded.version, translucent: translucentSidebar, second: !account.isFirst) + "\n;\n" + entry.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
             }
         }
-        controller.addScriptMessageHandler(self, contentWorld: world, name: "sweeter")
-        Log.write("scripts installed, version \(version)")
+        controller.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: world, name: "sweeter")
+        Log.write("scripts installed, version \(loaded.version)")
     }
 
     /// Stands in for the WebExtension APIs Sweeter uses (storage, manifest) and
@@ -380,6 +432,7 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             Log.write(text)
             if text == "mounted" {
                 mounted = true
+                flushMountedWaiters()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.dismissCover() }
                 if SettingsWindowController.made { SettingsWindowController.shared.pageMounted(self) }
             }
@@ -453,12 +506,12 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 return
             }
             Task {
-                guard let (data, response) = try? await URLSession.shared.data(from: url),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    replyHandler(nil, "lookup failed")
-                    return
-                }
-                replyHandler(String(data: data, encoding: .utf8), nil)
+                let text: String? = await Task.detached(priority: .utility) {
+                    guard let (data, response) = try? await Self.fetchSession.data(from: url),
+                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+                    return String(data: data, encoding: .utf8)
+                }.value
+                if let text { replyHandler(text, nil) } else { replyHandler(nil, "lookup failed") }
             }
         // What an address is (lib/chain.js), asked of the chain itself:
         // only ChainProbe's fixed calls, only valid addresses.
@@ -468,12 +521,12 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 return
             }
             Task {
-                guard let (data, response) = try? await URLSession.shared.data(for: req),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    replyHandler(nil, "lookup failed")
-                    return
-                }
-                replyHandler(String(data: data, encoding: .utf8), nil)
+                let text: String? = await Task.detached(priority: .utility) {
+                    guard let (data, response) = try? await Self.fetchSession.data(for: req),
+                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+                    return String(data: data, encoding: .utf8)
+                }.value
+                if let text { replyHandler(text, nil) } else { replyHandler(nil, "lookup failed") }
             }
         // Updates are Sparkle's (Updater.swift): the page asks for a check,
         // changes the two settings, and reads what to show.
@@ -504,14 +557,14 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 return
             }
             Task {
-                guard let (data, response) = try? await URLSession.shared.data(from: url),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let type = http.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init),
-                      type.hasPrefix("image/"), data.count <= 200_000 else {
-                    replyHandler(nil, "logo failed")
-                    return
-                }
-                replyHandler("data:" + type + ";base64," + data.base64EncodedString(), nil)
+                let encoded: String? = await Task.detached(priority: .utility) {
+                    guard let (data, response) = try? await Self.fetchSession.data(from: url),
+                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                          let type = http.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init),
+                          type.hasPrefix("image/"), data.count <= 200_000 else { return nil }
+                    return "data:" + type + ";base64," + data.base64EncodedString()
+                }.value
+                if let encoded { replyHandler(encoded, nil) } else { replyHandler(nil, "logo failed") }
             }
         // macOS's Emoji & Symbols viewer, for the focused text (the compose
         // window's text box): the emoji picker's All Emoji & Symbols.
@@ -551,23 +604,23 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 return
             }
             Task {
-                var req = URLRequest(url: api)
-                req.setValue("application/json", forHTTPHeaderField: "Accept")
-                guard let (data, response) = try? await URLSession.shared.data(for: req),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let attrs = (j["data"] as? [String: Any])?["attributes"] as? [String: Any],
-                      let raw = attrs["image_url"] as? String,
-                      let found = URL(string: raw.replacingOccurrences(of: "/large/", with: "/small/")), found.scheme == "https",
-                      let host = found.host, host == "coin-images.coingecko.com" || host == "assets.coingecko.com",
-                      let (img, imgResponse) = try? await URLSession.shared.data(from: found),
-                      let imgHttp = imgResponse as? HTTPURLResponse, (200..<300).contains(imgHttp.statusCode),
-                      let type = imgHttp.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init),
-                      type.hasPrefix("image/"), img.count <= 200_000 else {
-                    replyHandler(nil, "no logo")
-                    return
-                }
-                replyHandler("data:" + type + ";base64," + img.base64EncodedString(), nil)
+                let encoded: String? = await Task.detached(priority: .utility) {
+                    var req = URLRequest(url: api)
+                    req.setValue("application/json", forHTTPHeaderField: "Accept")
+                    guard let (data, response) = try? await Self.fetchSession.data(for: req),
+                          let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                          let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let attrs = (j["data"] as? [String: Any])?["attributes"] as? [String: Any],
+                          let raw = attrs["image_url"] as? String,
+                          let found = URL(string: raw.replacingOccurrences(of: "/large/", with: "/small/")), found.scheme == "https",
+                          let host = found.host, host == "coin-images.coingecko.com" || host == "assets.coingecko.com",
+                          let (img, imgResponse) = try? await Self.fetchSession.data(from: found),
+                          let imgHttp = imgResponse as? HTTPURLResponse, (200..<300).contains(imgHttp.statusCode),
+                          let type = imgHttp.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init),
+                          type.hasPrefix("image/"), img.count <= 200_000 else { return nil }
+                    return "data:" + type + ";base64," + img.base64EncodedString()
+                }.value
+                if let encoded { replyHandler(encoded, nil) } else { replyHandler(nil, "no logo") }
             }
         // Notification permission, asked for when the reader turns alerts on
         // (never at launch, out of context): "on", "off" or "ask".
@@ -925,7 +978,11 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             done(.done)
         case "copyImage":
             Task {
-                guard let data = await Self.download(url), let image = NSImage(data: data) else { return done(.failed) }
+                let image: NSImage? = await Task.detached(priority: .userInitiated) {
+                    guard let data = await Self.download(url) else { return nil }
+                    return NSImage(data: data)
+                }.value
+                guard let image else { return done(.failed) }
                 NSPasteboard.general.clearContents()
                 done(NSPasteboard.general.writeObjects([image]) ? .done : .failed)
             }
@@ -937,13 +994,16 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             panel.beginSheetModal(for: window) { response in
                 guard response == .OK, let dest = panel.url else { return done(.cancelled) }
                 Task {
-                    guard let data = await Self.download(url) else { return done(.failed) }
-                    do {
-                        try data.write(to: dest, options: .atomic)
-                        done(.done)
-                    } catch {
-                        done(.failed)
-                    }
+                    let ok: Bool = await Task.detached(priority: .userInitiated) {
+                        guard let data = await Self.download(url) else { return false }
+                        do {
+                            try data.write(to: dest, options: .atomic)
+                            return true
+                        } catch {
+                            return false
+                        }
+                    }.value
+                    done(ok ? .done : .failed)
                 }
             }
         default:
@@ -954,9 +1014,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     /// A public image the reader asked for (pbs.twimg.com), as Safari’s own
     /// Save Image would fetch it. Not an X API request, and only from X’s
     /// public media servers.
-    static func download(_ url: URL) async -> Data? {
+    nonisolated static func download(_ url: URL) async -> Data? {
         guard url.scheme == "https", let host = url.host, host == "twimg.com" || host.hasSuffix(".twimg.com") else { return nil }
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        guard let (data, response) = try? await Self.fetchSession.data(from: url),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return data
     }
@@ -997,7 +1057,13 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     /// The account is being removed: its windows close and its page ends.
     func shutDown() {
         closePopouts()
+        composer = nil
         mounted = false
+        mountedWaiters = []
+        if let obs = licenseObserver {
+            NotificationCenter.default.removeObserver(obs)
+            licenseObserver = nil
+        }
         let controller = webView.configuration.userContentController
         controller.removeAllScriptMessageHandlers()
         controller.removeAllUserScripts()
@@ -1043,6 +1109,14 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         }
         sender.orderOut(nil)
         return false
+    }
+
+    /// Pause purely visual JS ticks and video loops while the window is occluded
+    /// (behind another full-screen app or hidden), keeping unread counts alive.
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard mounted, let win = notification.object as? NSWindow, win === view.window else { return }
+        let occluded = !win.occlusionState.contains(.visible)
+        run("Sweeter.native && Sweeter.native.occluded && Sweeter.native.occluded(\(occluded ? "true" : "false"))")
     }
 
     // MARK: - Notifications
@@ -1142,8 +1216,11 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             window.center()
             window.makeKeyAndOrderFront(nil)
             popoutWindows.append(window)
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] note in
-                self?.popoutWindows.removeAll { $0 === note.object as? NSWindow }
+            var obs: NSObjectProtocol?
+            obs = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] note in
+                if let obs { NotificationCenter.default.removeObserver(obs) }
+                obs = nil
+                MainActor.assumeIsolated { self?.popoutWindows.removeAll { $0 === note.object as? NSWindow } }
             }
             Log.write("pop-out window opened")
             return popup
@@ -1188,9 +1265,14 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         }
         popoutWindows.append(panel)
         composePanel = panel
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] note in
-            self?.popoutWindows.removeAll { $0 === note.object as? NSWindow }
-            self?.composeWindowClosed(note.object as? NSWindow)
+        var obs: NSObjectProtocol?
+        obs = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] note in
+            if let obs { NotificationCenter.default.removeObserver(obs) }
+            obs = nil
+            MainActor.assumeIsolated {
+                self?.popoutWindows.removeAll { $0 === note.object as? NSWindow }
+                self?.composeWindowClosed(note.object as? NSWindow)
+            }
         }
         panel.makeKeyAndOrderFront(nil)
         Log.write("compose window opened")
@@ -1323,19 +1405,24 @@ struct LaunchLook {
 
 struct LaunchCoverView: View {
     let look: LaunchLook
+    /// Loaded per cover instance so the 1.84 MB decoded sprite sheet is freed
+    /// as soon as `dismissCover()` removes the launch cover.
+    private let strip: CGImage?
     @State private var glide = false
     // Reduce Motion: the bird's first pose, and a still, faint, full bar (as
     // .boot draws them).
     private let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-    /// starl3xx's bird: extension/src/ui/loader.webp (the page's own copy is
-    /// loader.js), eight 240 px poses in a row.
-    private static let strip: CGImage? = {
-        guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Sweeter Extension.appex/Contents/Resources/src/ui/loader.webp"),
-              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let strip = CGImageSourceCreateImageAtIndex(src, 0, nil), strip.width == strip.height * 8 else { return nil }
-        return strip
-    }()
+    init(look: LaunchLook) {
+        self.look = look
+        if let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Sweeter Extension.appex/Contents/Resources/src/ui/loader.webp"),
+           let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let img = CGImageSourceCreateImageAtIndex(src, 0, nil), img.width == img.height * 8 {
+            self.strip = img
+        } else {
+            self.strip = nil
+        }
+    }
 
     // The icon's sky and the bird's pink, as in the About window.
     private let sky = Color(red: 0x7E / 255, green: 0xC0 / 255, blue: 0xFA / 255)
@@ -1351,7 +1438,7 @@ struct LaunchCoverView: View {
                 .frame(width: 440, height: 440)
                 .offset(x: 40, y: -40)
             VStack(spacing: 0) {
-                if let strip = Self.strip {
+                if let strip {
                     FlapView(strip: strip, still: still)
                         .frame(width: 120, height: 120)
                 } else {
@@ -1543,13 +1630,53 @@ final class NativeStorage {
         return out
     }
 
-    func set(json: String) {
+    private let writeQueue = DispatchQueue(label: "fun.starl3xx.Sweeter.storage", qos: .utility)
+    private var pendingWrite: DispatchWorkItem?
+    private var dirty = false
+
+    func set(json: String, immediate: Bool = false) {
         guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         for (k, v) in o { data[k] = v }
         guard writable else { return }
-        if let out = try? JSONSerialization.data(withJSONObject: data) {
-            try? out.write(to: url, options: .atomic)
+        if immediate {
+            flush()
+            return
         }
+        dirty = true
+        pendingWrite?.cancel()
+        // Snapshot JSON serialization off the main thread after a short coalesce window.
+        let snapshot = data
+        let targetURL = url
+        let item = DispatchWorkItem { [weak self] in
+            if let out = try? JSONSerialization.data(withJSONObject: snapshot) {
+                try? out.write(to: targetURL, options: .atomic)
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.dirty = false }
+            }
+        }
+        pendingWrite = item
+        writeQueue.asyncAfter(deadline: .now() + 0.2, execute: item)
+    }
+
+    /// Synchronously flushes any pending write (used on quit and account seeding).
+    func flush() {
+        pendingWrite?.cancel()
+        pendingWrite = nil
+        guard writable, dirty || !FileManager.default.fileExists(atPath: url.path) else { return }
+        dirty = false
+        let snapshot = data
+        let targetURL = url
+        writeQueue.sync {
+            if let out = try? JSONSerialization.data(withJSONObject: snapshot) {
+                try? out.write(to: targetURL, options: .atomic)
+            }
+        }
+    }
+
+    static func flushAll() {
+        shared.flush()
+        for vc in Accounts.all { vc.account.storage.flush() }
     }
 
     /// What to tell the person, once.
@@ -1733,21 +1860,38 @@ enum ChainProbe {
 
 /// A short diagnostic log (no post content) in the app’s container.
 enum Log {
-    static let url: URL = {
+    nonisolated static let url: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Sweeter", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("sweeter.log")
     }()
 
-    static func write(_ message: String) {
-        let line = ISO8601DateFormatter().string(from: Date()) + "  " + message + "\n"
-        if let h = try? FileHandle(forWritingTo: url) {
-            h.seekToEndOfFile()
-            h.write(line.data(using: .utf8)!)
-            try? h.close()
-        } else {
-            try? line.data(using: .utf8)!.write(to: url)
+    nonisolated private static let queue = DispatchQueue(label: "fun.starl3xx.Sweeter.log", qos: .background)
+    nonisolated private static let maxBytes: UInt64 = 512 * 1024
+
+    nonisolated static func write(_ message: String) {
+        let line = Date.now.ISO8601Format() + "  " + message + "\n"
+        guard let bytes = line.data(using: .utf8) else { return }
+        queue.async {
+            let fm = FileManager.default
+            if let attrs = try? fm.attributesOfItem(atPath: url.path),
+               let size = attrs[.size] as? UInt64, size > maxBytes {
+                let old = url.deletingLastPathComponent().appendingPathComponent("sweeter.log.old")
+                try? fm.removeItem(at: old)
+                try? fm.moveItem(at: url, to: old)
+            }
+            if let h = try? FileHandle(forWritingTo: url) {
+                h.seekToEndOfFile()
+                h.write(bytes)
+                try? h.close()
+            } else {
+                try? bytes.write(to: url)
+            }
         }
+    }
+
+    nonisolated static func flush() {
+        queue.sync {}
     }
 }
 
@@ -1846,8 +1990,12 @@ final class LiveVideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, W
     }
 
     func windowWillClose(_ notification: Notification) {
-        // The video stops with its window.
+        // Stop playback and tear down WebView cleanly so its media decoder exits.
         web?.pauseAllMediaPlayback()
+        web?.stopLoading()
+        web?.navigationDelegate = nil
+        web?.uiDelegate = nil
+        window?.contentView = nil
         web = nil
         window = nil
     }
@@ -1932,29 +2080,40 @@ final class QuickLookPhotos: NSObject, QLPreviewPanelDataSource {
         guard !urls.isEmpty else { return }
         token += 1
         let mine = token
+        let batch = Array(urls.prefix(4))
         Task {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Quick Look", isDirectory: true)
-            try? FileManager.default.removeItem(at: dir)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            var saved: [URL] = []
-            for (i, url) in urls.prefix(4).enumerated() {
-                guard let (data, response) = try? await URLSession.shared.data(from: url),
-                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let type = http.value(forHTTPHeaderField: "Content-Type"), type.hasPrefix("image/") else { continue }
-                let ext = UTType(mimeType: type.split(separator: ";").first.map(String.init) ?? "")?.preferredFilenameExtension ?? "jpg"
-                let file = dir.appendingPathComponent("Photo \(i + 1).\(ext)")
-                if (try? data.write(to: file)) != nil { saved.append(file) }
-            }
-            await MainActor.run {
-                guard mine == self.token, !saved.isEmpty, let panel = QLPreviewPanel.shared() else { return }
-                self.files = saved
-                self.start = min(max(0, index), saved.count - 1)
-                if panel.isVisible {
-                    panel.reloadData()
-                    panel.currentPreviewItemIndex = self.start
-                } else {
-                    panel.makeKeyAndOrderFront(nil)
+            let saved: [URL] = await Task.detached(priority: .userInitiated) {
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Quick Look", isDirectory: true)
+                try? FileManager.default.removeItem(at: dir)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let results: [(Int, URL)] = await withTaskGroup(of: (Int, URL)?.self) { group in
+                    for (i, url) in batch.enumerated() {
+                        group.addTask {
+                            guard let (data, response) = try? await ViewController.fetchSession.data(from: url),
+                                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                                  let type = http.value(forHTTPHeaderField: "Content-Type"), type.hasPrefix("image/") else { return nil }
+                            let ext = UTType(mimeType: type.split(separator: ";").first.map(String.init) ?? "")?.preferredFilenameExtension ?? "jpg"
+                            let file = dir.appendingPathComponent("Photo \(i + 1).\(ext)")
+                            guard (try? data.write(to: file)) != nil else { return nil }
+                            return (i, file)
+                        }
+                    }
+                    var list: [(Int, URL)] = []
+                    for await item in group {
+                        if let item { list.append(item) }
+                    }
+                    return list.sorted { $0.0 < $1.0 }
                 }
+                return results.map(\.1)
+            }.value
+            guard mine == self.token, !saved.isEmpty, let panel = QLPreviewPanel.shared() else { return }
+            self.files = saved
+            self.start = min(max(0, index), saved.count - 1)
+            if panel.isVisible {
+                panel.reloadData()
+                panel.currentPreviewItemIndex = self.start
+            } else {
+                panel.makeKeyAndOrderFront(nil)
             }
         }
     }

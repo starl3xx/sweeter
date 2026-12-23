@@ -3331,7 +3331,8 @@
     // anyway. Alerts and the Dock badge still follow the data through a
     // light pass without layout (dataTick); the first visible frame draws
     // what changed meanwhile.
-    const live = () => settings.visible && !document.hidden;
+    let macOccluded = false;
+    const live = () => settings.visible && !document.hidden && !macOccluded;
     const dataDirty = new Set();
     let dataT = 0;
     function schedule(key) {
@@ -9459,6 +9460,7 @@
     };
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => onLook());
     let macCard = null; // the link card the sheet shows
+    let macCardSent = undefined; // last link card sent to the Mac compose window
     let macMediaMsg = ''; // what the last add didn't take, while it shows
     let macMediaIds = ''; // the media that add left, until they change
     let macNote = ''; // the window's own note, while it shows
@@ -9590,13 +9592,15 @@
         replyHidden: c.kind === 'reply' || c.kind === 'edit',
         // A quote's own post takes no poll, but the posts after it can (the window says so).
         tools: c.kind === 'edit' ? ['emoji', 'bold', 'italic'] : ['photo', 'gif', 'emoji', 'bold', 'italic', 'poll', 'schedule', 'thread', 'xpro'],
-        state: macState(),
+        state: ((macCardSent = undefined), macState()),
       };
     }
     // What the sheet shows now. Progress ends in “…”; any other note but
     // the restored draft's is a problem.
     function macState() {
       const status = cmpStatus.textContent || '';
+      const sameCard = macCardSent !== undefined && macCard === macCardSent;
+      if (!sameCard) macCardSent = macCard;
       return {
         look: macLookNow || macLook(),
         // Saved drafts for the window's Drafts menu (not the open one).
@@ -9615,7 +9619,8 @@
         links: Sweeter.text.draftLinks(cmpText.value).map((l) => [l.start, l.end]),
         invalid: !!status && !/…$/.test(status) && status !== 'Your saved draft',
         ask: cmpAsk.hidden ? '' : 'alttext',
-        card: macCard,
+        card: sameCard ? undefined : macCard,
+        cardKeep: sameCard ? true : undefined,
         title: cmpTitle.textContent,
       };
     }
@@ -14262,6 +14267,15 @@
           }
           default:
         }
+      },
+      // Called by the Mac app on windowDidChangeOcclusionState so purely visual
+      // updates pause when occluded while background badge/alert tracking runs.
+      occluded(hidden) {
+        const next = !!hidden;
+        if (next === macOccluded) return;
+        macOccluded = next;
+        if (next) pauseLoops();
+        else if (settings.visible && !document.hidden) wake();
       },
       // For the local harness only.
       debug: {

@@ -224,7 +224,7 @@ img{display:block}
 /* Overlay scroll bar: drawn over the column so the posts keep the full
    width. It appears while scrolling or hovering, and the thumb drags. */
 .sbar{position:absolute;right:0;bottom:0;width:12px;z-index:3;opacity:0;pointer-events:none;transition:opacity .25s ease}
-.sbar.on{opacity:1;pointer-events:auto}
+.sbar.on,.app.always-sbar .sbar{opacity:1;pointer-events:auto}
 .sbar[hidden]{display:none}
 .sthumb{position:absolute;right:2px;top:0;width:6px;border-radius:3px;background:var(--thumb);transition:width .12s ease-out}
 .sbar.on .sthumb{will-change:transform}
@@ -1024,6 +1024,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 
 /* conversation pane, pushed into a column like Tweetbot’s details view */
 .dpane{position:absolute;inset:var(--chh) 0 0 0;z-index:2;background:var(--bg);display:flex;flex-direction:column;animation:sweeter-push .22s ease-out}
+.dpane.swiping,.prof.swiping,.rd.swiping{transition:none !important;will-change:transform}
+.dpane.swipe-snap,.prof.swipe-snap,.rd.swipe-snap{transition:transform .18s cubic-bezier(.2,.85,.25,1) !important}
 @keyframes sweeter-push{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
 .dhead{height:28px;flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--div);background:var(--sub);color:var(--t1);font-weight:600;font-size:13px}
 .dback{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;white-space:nowrap;border:0;background:none;color:var(--accent);font-weight:600;font-size:13px;cursor:pointer;padding:4px 6px;border-radius:6px}
@@ -1113,6 +1115,10 @@ button.pf-known:hover span:last-child{text-decoration:underline}
 .urlbar{position:fixed;left:84px;bottom:8px;z-index:9;max-width:min(460px,calc(100% - 104px));padding:3px 9px;border-radius:6px;background:var(--sheet);color:var(--t2);font-size:11.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 10px var(--shadow),0 0 0 1px var(--ring);pointer-events:none;opacity:1;transition:opacity .1s ease}
 .app.native-side .urlbar,.app.popout .urlbar{left:8px;max-width:min(460px,calc(100% - 16px))}
 .urlbar[hidden]{display:none}
+/* Instant delegated tooltips with keycap badges */
+.htip{position:fixed;z-index:11;max-width:280px;padding:4px 8px;border-radius:6px;background:var(--sheet);color:var(--t1);font-size:11.5px;font-weight:500;line-height:1.35;box-shadow:0 4px 16px var(--shadow),0 0 0 1px var(--ring);pointer-events:none;white-space:normal;text-wrap:pretty;display:inline-flex;align-items:center;gap:6px;animation:sweeter-in .1s ease-out}
+.htip[hidden]{display:none}
+.htip kbd{font-family:var(--font);font-size:10.5px;font-weight:600;padding:0 4px;border-radius:4px;background:var(--sub);color:var(--t2);border:1px solid var(--div);border-bottom-width:1px;line-height:1.45;white-space:nowrap;flex:none}
 .banner button[data-cmd="reload"]{background:var(--accent-solid);color:var(--on-accent);border:0;border-radius:6px;padding:5px 12px;font-weight:600;cursor:pointer}
 .banner .x{color:rgba(255,255,255,.6)}
 

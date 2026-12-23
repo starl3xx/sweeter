@@ -152,6 +152,7 @@
       return [a == null ? 0 : a, b == null ? 0 : b];
     }
     function onSelect() {
+      if (!el.isConnected || el.offsetParent === null) return;
       const s = live();
       if (s) saved = s;
     }

@@ -56,75 +56,181 @@
 
   // A keyword made of word characters matches whole words only, so “art”
   // does not mute “start”. Anything else matches as a substring.
-  function keywordTest(value) {
+  const WORD_KW_RE = /^[\p{L}\p{N}_](.*[\p{L}\p{N}_])?$/u;
+  function keywordSpec(value) {
     const v = String(value);
-    if (/^[\p{L}\p{N}_](.*[\p{L}\p{N}_])?$/u.test(v)) {
-      const re = new RegExp('(^|[^\\p{L}\\p{N}_])' + escapeRe(v) + '(?=$|[^\\p{L}\\p{N}_])', 'iu');
-      return (s) => re.test(s);
+    if (WORD_KW_RE.test(v)) {
+      const escaped = escapeRe(v);
+      const re = new RegExp('(^|[^\\p{L}\\p{N}_])' + escaped + '(?=$|[^\\p{L}\\p{N}_])', 'iu');
+      return { raw: true, word: escaped, test: (s) => re.test(s) };
     }
     const low = v.toLowerCase();
-    return (s) => s.toLowerCase().includes(low);
+    return { raw: false, word: null, test: (s) => s.includes(low) };
   }
 
   // Every text of a post a reader sees: its own words, each image's
   // description, its poll's choices, its link card's title and
   // description, its X Article's title, and the same for the post it
   // quotes. Each is tested on its own, so /^gm/ still means a start.
-  function seenText(p) {
-    const out = [];
+  // Cached per immutable post object so repeated filter/render passes and
+  // multiple mute rules avoid rebuilding the same array.
+  const seenCache = new WeakMap();
+  function seenEntry(p) {
+    let entry = seenCache.get(p);
+    if (entry) return entry;
+    const raw = [];
     const add = (q) => {
       if (!q || q.unavailable) return;
-      out.push(q.plain || '');
-      for (const m of q.media || []) if (m && m.alt) out.push(m.alt);
+      if (q.plain) raw.push(q.plain);
+      const media = q.media;
+      if (media) for (let i = 0; i < media.length; i++) if (media[i] && media[i].alt) raw.push(media[i].alt);
       const c = q.card;
-      if (c && c.kind === 'poll') for (const x of c.choices || []) out.push(x.label || '');
-      else if (c) out.push(c.title || '', c.description || '');
-      if (q.article && q.article.title) out.push(q.article.title);
+      if (c && c.kind === 'poll') {
+        const ch = c.choices;
+        if (ch) for (let i = 0; i < ch.length; i++) if (ch[i] && ch[i].label) raw.push(ch[i].label);
+      } else if (c) {
+        if (c.title) raw.push(c.title);
+        if (c.description) raw.push(c.description);
+      }
+      if (q.article && q.article.title) raw.push(q.article.title);
     };
     add(p);
     add(p.quote);
-    return out.filter(Boolean);
+    entry = { raw, low: null };
+    seenCache.set(p, entry);
+    return entry;
+  }
+  function seenText(p) {
+    return seenEntry(p).raw;
+  }
+  function seenLow(entry) {
+    if (!entry.low) entry.low = entry.raw.map((s) => s.toLowerCase());
+    return entry.low;
   }
   const quoted = (p) => (p.quote && !p.quote.unavailable ? p.quote : null);
 
-  // Returns a function post -> matching rule (or null).
+  // Returns a function post -> matching rule (or null). Preserves first-rule-
+  // wins ordering while evaluating user, hashtag, and client mutes in O(1)
+  // and reusing cached seenText across all text rules.
   function compile(rules, now) {
     const t = now || Date.now();
     const live = (rules || []).filter((r) => !r.expires || r.expires > t);
-    const tests = live.map((r) => {
+    if (!live.length) return () => null;
+    const userMap = new Map();
+    const hashMap = new Map();
+    const clientMap = new Map();
+    const textTests = [];
+    const wordPatterns = [];
+    for (let i = 0; i < live.length; i++) {
+      const r = live[i];
       switch (r.kind) {
+        case 'user':
+          if (!userMap.has(r.value)) userMap.set(r.value, i);
+          break;
+        case 'hashtag':
+          if (!hashMap.has(r.value)) hashMap.set(r.value, i);
+          break;
+        case 'client': {
+          const c = r.value.toLowerCase();
+          if (!clientMap.has(c)) clientMap.set(c, i);
+          break;
+        }
         case 'regex': {
           let re;
           try {
             re = new RegExp(r.value, r.flags || '');
           } catch {
-            return null;
+            break;
           }
-          return (p) => seenText(p).some((s) => {
-            re.lastIndex = 0;
-            return re.test(s);
+          textTests.push({
+            idx: i,
+            raw: true,
+            isWord: false,
+            test: (s) => {
+              re.lastIndex = 0;
+              return re.test(s);
+            },
           });
+          break;
         }
-        case 'client': {
-          const c = r.value.toLowerCase();
-          return (p) => String(p.source || '').toLowerCase() === c;
-        }
-        // The quoted post's author and hashtags count too: a quote of a
-        // muted account shows that account.
-        case 'user':
-          return (p) => p.author.handle.toLowerCase() === r.value || (p.repostedBy && p.repostedBy.handle.toLowerCase() === r.value) || (!!quoted(p) && String(quoted(p).author.handle).toLowerCase() === r.value);
-        case 'hashtag':
-          return (p) => (p.hashtags || []).includes(r.value) || (!!quoted(p) && (quoted(p).hashtags || []).includes(r.value));
         default: {
-          const kw = keywordTest(r.value);
-          return (p) => seenText(p).some(kw);
+          const spec = keywordSpec(r.value);
+          if (spec.word) wordPatterns.push(spec.word);
+          textTests.push({ idx: i, raw: spec.raw, isWord: !!spec.word, test: spec.test });
+          break;
         }
       }
-    });
+    }
+    const anyWordRe = wordPatterns.length > 1
+      ? new RegExp('(^|[^\\p{L}\\p{N}_])(?:' + wordPatterns.join('|') + ')(?=$|[^\\p{L}\\p{N}_])', 'iu')
+      : null;
+    const hasUsers = userMap.size > 0;
+    const hasHashes = hashMap.size > 0;
+    const hasClients = clientMap.size > 0;
+    const hasText = textTests.length > 0;
     return function match(p) {
       if (!p || p.unavailable) return null;
-      for (let i = 0; i < tests.length; i++) if (tests[i] && tests[i](p)) return live[i];
-      return null;
+      let best = Infinity;
+      const q = hasUsers || hasHashes ? quoted(p) : null;
+      if (hasUsers) {
+        let hit = userMap.get(p.author.handle.toLowerCase());
+        if (hit !== undefined && hit < best) best = hit;
+        if (p.repostedBy) {
+          hit = userMap.get(p.repostedBy.handle.toLowerCase());
+          if (hit !== undefined && hit < best) best = hit;
+        }
+        if (q) {
+          hit = userMap.get(String(q.author.handle).toLowerCase());
+          if (hit !== undefined && hit < best) best = hit;
+        }
+      }
+      if (hasHashes) {
+        const ph = p.hashtags;
+        if (ph) for (let i = 0; i < ph.length; i++) {
+          const hit = hashMap.get(ph[i]);
+          if (hit !== undefined && hit < best) best = hit;
+        }
+        if (q && q.hashtags) for (let i = 0; i < q.hashtags.length; i++) {
+          const hit = hashMap.get(q.hashtags[i]);
+          if (hit !== undefined && hit < best) best = hit;
+        }
+      }
+      if (hasClients && p.source) {
+        const hit = clientMap.get(String(p.source).toLowerCase());
+        if (hit !== undefined && hit < best) best = hit;
+      }
+      if (hasText && best > textTests[0].idx) {
+        const entry = seenEntry(p);
+        const raw = entry.raw;
+        if (raw.length) {
+          let low = null;
+          let wordHit = null;
+          for (let i = 0; i < textTests.length; i++) {
+            const tt = textTests[i];
+            if (tt.idx >= best) break;
+            if (tt.isWord && anyWordRe) {
+              if (wordHit === null) {
+                wordHit = false;
+                for (let j = 0; j < raw.length; j++) {
+                  if (anyWordRe.test(raw[j])) {
+                    wordHit = true;
+                    break;
+                  }
+                }
+              }
+              if (!wordHit) continue;
+            }
+            const arr = tt.raw ? raw : (low || (low = seenLow(entry)));
+            for (let j = 0; j < arr.length; j++) {
+              if (tt.test(arr[j])) {
+                best = tt.idx;
+                break;
+              }
+            }
+          }
+        }
+      }
+      return best < Infinity ? live[best] : null;
     };
   }
 

@@ -296,6 +296,7 @@
     let prevFocus = null;
     let downOnBack = false;
     let lastPoint = '';
+    let openCommands = null;
 
     function current() {
       try {
@@ -358,7 +359,7 @@
     }
 
     function refresh() {
-      results = rank(input.value, current(), recent).slice(0, MAX_ROWS);
+      results = rank(input.value, openCommands || current(), recent).slice(0, MAX_ROWS);
       sel = 0;
       render();
     }
@@ -452,6 +453,7 @@
       } else if (initialQuery != null) {
         input.value = String(initialQuery);
       }
+      openCommands = current();
       refresh();
       input.focus({ preventScroll: true });
       const end = input.value.length;
@@ -461,6 +463,7 @@
     function close() {
       if (!shown) return;
       shown = false;
+      openCommands = null;
       back.hidden = true;
       results = [];
       list.innerHTML = '';

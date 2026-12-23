@@ -36,11 +36,21 @@
   // makes the check white on any background, as X draws it.
   const SEAL_UNDER = '<circle cx="22" cy="22" r="11" fill="#fff"/>';
 
+  // Monochrome feed icons rendered via CSS mask-image (styles.js defines one
+  // shared SVG data URI per icon instead of inlining ~1 KB of <path> per post).
+  const MASK_ICONS = new Set(['reply', 'repost', 'repostOn', 'like', 'likeOn', 'chartbar', 'bookmark', 'bookmarkOn', 'more', 'link', 'open', 'pencil', 'lock']);
+  Sweeter.MASK_ICONS = MASK_ICONS;
+
   Sweeter.icon = function icon(name, cls) {
     const box = Sweeter.SYMBOL_BOX || 44;
     const d = Sweeter.SYMBOLS && Sweeter.SYMBOLS[name];
     const body = d ? (name === 'seal' ? SEAL_UNDER : '') + '<path d="' + d + '"/>' : '';
     return '<svg viewBox="0 0 ' + box + ' ' + box + '" fill="currentColor" aria-hidden="true"' + (cls ? ' class="' + cls + '"' : '') + '>' + body + '</svg>';
+  };
+
+  Sweeter.feedIcon = function feedIcon(name, cls) {
+    if (MASK_ICONS.has(name)) return '<i class="ic ic-' + name + (cls ? ' ' + cls : '') + '" aria-hidden="true"></i>';
+    return Sweeter.icon(name, cls);
   };
 
   Sweeter.composeIcon = (name) => '<svg viewBox="0 0 20 20" aria-hidden="true">' + (DRAWN[name] || LETTERS[name] || '') + '</svg>';

@@ -2,10 +2,10 @@
 //  Purchase.swift
 //  Sweeter
 //
-//  Buying Sweeter inside the app: Stripe Checkout in a window of its own,
-//  then the license key, which only this Mac can fetch. Nothing here runs
-//  while Sweeter is free (Licensing.enforced is false): its menu items
-//  aren't shown.
+//  Buying Sweeter: Stripe Checkout in the browser (Apple Pay doesn't work in
+//  an app's own web view), then the license key, which only this Mac can
+//  fetch. Nothing here runs while Sweeter is free (Licensing.enforced is
+//  false): its menu items aren't shown.
 //
 //  No accounts. The Mac makes a secret (the nonce) and gives the server
 //  only its SHA-256 (the claim), which rides through Checkout as the
@@ -16,13 +16,13 @@
 
 import AppKit
 import CryptoKit
-import WebKit
 
 @MainActor
-final class Purchase: NSObject, NSWindowDelegate {
+final class Purchase {
     static let shared = Purchase()
 
-    private var window: NSWindow?
+    /// The checkout open in the browser, while its key is awaited.
+    private var checkout: URL?
     private var polling: Task<Void, Never>?
     /// Asking the store for a checkout: a second Unlock waits, so two
     /// sessions (two charges) can't open for one purchase.
@@ -33,7 +33,11 @@ final class Purchase: NSObject, NSWindowDelegate {
     // MARK: - Buy
 
     func start() {
-        if let w = window { return w.makeKeyAndOrderFront(nil) }
+        // Unlock again goes back to the same checkout, never a second one.
+        if let url = checkout {
+            NSWorkspace.shared.open(url)
+            return
+        }
         guard !starting else { return }
         starting = true
         // A checkout from an earlier launch may still be paid for: keep its
@@ -44,7 +48,8 @@ final class Purchase: NSObject, NSWindowDelegate {
             defer { starting = false }
             do {
                 let url = try await checkoutURL(claim: Self.claim(nonce))
-                show(url)
+                checkout = url
+                NSWorkspace.shared.open(url)
                 poll(nonce, until: Date().addingTimeInterval(30 * 60))
             } catch {
                 Log.write("checkout failed: \(error.localizedDescription)")
@@ -53,9 +58,11 @@ final class Purchase: NSObject, NSWindowDelegate {
         }
     }
 
-    /// At launch: a checkout paid for after Sweeter quit gets its key.
+    /// At launch, and when Sweeter comes forward: a checkout paid for after
+    /// Sweeter quit, or after it stopped asking, gets its key.
     func resume() {
-        guard Licensing.enforced, let nonce = Licensing.Keychain.get(Licensing.Keychain.pending) else { return }
+        guard Licensing.enforced, polling == nil, let nonce = Licensing.Keychain.get(Licensing.Keychain.pending) else { return }
+        if case .licensed = Licensing.entitlement() { return }
         poll(nonce, until: Date().addingTimeInterval(5))
     }
 
@@ -67,45 +74,31 @@ final class Purchase: NSObject, NSWindowDelegate {
         let (data, response) = try await session.data(for: req)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               let o = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let s = o["url"] as? String, let url = URL(string: s), url.host?.hasSuffix("stripe.com") == true
+              let s = o["url"] as? String, let url = URL(string: s), Self.isCheckout(url)
         else { throw URLError(.badServerResponse) }
         return url
     }
 
-    private func show(_ url: URL) {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 520, height: 760), configuration: config)
-        let w = NSWindow(contentRect: web.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        w.title = "Unlock Sweeter"
-        w.contentView = web
-        w.isReleasedWhenClosed = false
-        w.delegate = self
-        w.center()
-        w.makeKeyAndOrderFront(nil)
-        web.load(URLRequest(url: url))
-        window = w
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === window else { return }
-        window = nil
-        // Paid just before closing: keep asking a little longer.
-        if let nonce = Licensing.Keychain.get(Licensing.Keychain.pending) {
-            poll(nonce, until: Date().addingTimeInterval(60))
-        }
+    /// Stripe's own pages (Link is Stripe's, and the seller there).
+    static func isCheckout(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
+        return ["stripe.com", "link.com"].contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
     private func poll(_ nonce: String, until: Date) {
         polling?.cancel()
         polling = Task { [weak self] in
             while !Task.isCancelled, Date() < until {
-                if let key = await self?.claim(nonce) {
+                if let key = await self?.claim(nonce), !Task.isCancelled {
                     self?.received(key)
                     return
                 }
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
+            // Replaced by a newer wait: that one owns these now.
+            guard !Task.isCancelled else { return }
+            self?.polling = nil
+            self?.checkout = nil
         }
     }
 
@@ -120,12 +113,15 @@ final class Purchase: NSObject, NSWindowDelegate {
     }
 
     private func received(_ key: String) {
+        polling = nil
+        checkout = nil
         guard Licensing.activate(key) != nil else {
             Log.write("claimed key did not verify")
             return
         }
         Licensing.Keychain.remove(Licensing.Keychain.pending)
-        window?.close()
+        // The buyer is in the browser: the thanks, and the key, come forward.
+        NSApp.activate(ignoringOtherApps: true)
         showKey(key, title: "Thank you! Sweeter is unlocked.",
                 text: "This is your license key. It’s saved on this Mac; keep a copy to unlock Sweeter on your other Macs.")
     }

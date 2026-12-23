@@ -1,7 +1,8 @@
 // Sweeter's license server: a Cloudflare Worker. Not deployed yet; Sweeter
 // is free while Licensing.enforced is false in the app.
 //
-// It sells Sweeter through Stripe Checkout and hands the buyer's Mac a
+// It sells Sweeter through Stripe Checkout, with Stripe as the seller
+// (Managed Payments: Stripe collects and files the sales tax), and hands the buyer's Mac a
 // signed license key. No accounts, and nothing personal kept here: Stripe
 // holds the buyer's email for the receipt; this keeps a random license key
 // per paid checkout.
@@ -31,6 +32,8 @@ const EDITION = 1;
 const HEX64 = /^[0-9a-f]{64}$/;
 const SESSION = /^cs_(test|live)_[A-Za-z0-9]{8,200}$/;
 const CLAIM_TTL = 7 * 86400;
+// The first API version with Managed Payments.
+const STRIPE_VERSION = '2025-03-31.basil';
 
 export default {
   async fetch(request, env) {
@@ -59,6 +62,7 @@ async function checkout(request, env, url) {
   if (!HEX64.test(c)) return json({ error: 'claim' }, 400);
   const form = new URLSearchParams({
     mode: 'payment',
+    'managed_payments[enabled]': 'true',
     'line_items[0][price]': env.STRIPE_PRICE_ID,
     'line_items[0][quantity]': '1',
     client_reference_id: c,
@@ -69,7 +73,7 @@ async function checkout(request, env, url) {
   });
   const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Stripe-Version': STRIPE_VERSION, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: form,
   });
   const s = await r.json();

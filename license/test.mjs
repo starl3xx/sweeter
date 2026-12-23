@@ -74,6 +74,10 @@ await test('checkout makes a Stripe session for the claim', async () => {
   eq(form.get('mode'), 'payment');
   eq(form.get('line_items[0][price]'), 'price_test');
   eq(form.get('metadata[product]'), 'sweeter');
+  // Stripe sells it and files the tax; it refuses these with that on.
+  eq(form.get('managed_payments[enabled]'), 'true');
+  eq(sent[0].init.headers['Stripe-Version'], '2025-03-31.basil');
+  for (const k of form.keys()) ok(!/^(automatic_tax|tax_id_collection|payment_method_types|adaptive_pricing|invoice_creation|payment_intent_data)/.test(k), k);
   ok(form.get('success_url').startsWith(BASE + '/thanks?session_id='));
 });
 

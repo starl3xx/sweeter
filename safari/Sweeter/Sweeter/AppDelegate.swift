@@ -42,6 +42,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     static let showHideHotKey: (key: Int, mods: Int, label: String) = (kVK_ANSI_X, controlKey | optionKey | cmdKey, "⌃⌥⌘X")
     static let newPostHotKey: (key: Int, mods: Int, label: String) = (kVK_ANSI_N, controlKey | optionKey | cmdKey, "⌃⌥⌘N")
 
+    /// Back from the browser: a checkout paid for there (inert while free).
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Purchase.shared.resume()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Permission is asked for when alerts are turned on (the page calls
         // notifyRequest), not here: a prompt at launch has no context.

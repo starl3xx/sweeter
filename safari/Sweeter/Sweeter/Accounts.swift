@@ -114,16 +114,24 @@ enum Accounts {
             firstWin.makeKeyAndOrderFront(nil)
         }
         guard let id = UserDefaults.standard.string(forKey: idKey).flatMap(UUID.init(uuidString:)) else { return }
+        let firstVisible = first?.view.window?.isVisible == true
         if second == nil {
-            _ = open(id, restored: false)
+            _ = open(id, restored: false, makeKey: !firstVisible)
             // Keep the first account in front on a fresh open, without pulling
             // a restored first window off its saved Space.
-            if !restoredIDs.contains(firstWindowID) {
+            if firstVisible, !restoredIDs.contains(firstWindowID) {
                 first?.view.window?.makeKeyAndOrderFront(nil)
             }
         } else {
             if let win = secondWindow, !win.isVisible, !win.isMiniaturized {
-                win.makeKeyAndOrderFront(nil)
+                if firstVisible {
+                    win.orderFront(nil)
+                    if !restoredIDs.contains(firstWindowID) {
+                        first?.view.window?.makeKeyAndOrderFront(nil)
+                    }
+                } else {
+                    win.makeKeyAndOrderFront(nil)
+                }
             }
             retitle()
         }
@@ -157,7 +165,7 @@ enum Accounts {
     // MARK: Adding and removing
 
     @discardableResult
-    private static func open(_ id: UUID, restored: Bool = false) -> NSWindow {
+    private static func open(_ id: UUID, restored: Bool = false, makeKey: Bool = true) -> NSWindow {
         if let existing = secondWindow { return existing }
         let vc = ViewController(account: Account(second: id))
         let window = SweeterWindow(contentViewController: vc)
@@ -181,7 +189,11 @@ enum Accounts {
         }
         vc.configureDeckWindow(window, restored: restored)
         if !restored {
-            window.makeKeyAndOrderFront(nil)
+            if makeKey {
+                window.makeKeyAndOrderFront(nil)
+            } else {
+                window.orderFront(nil)
+            }
         }
         retitle()
         return window

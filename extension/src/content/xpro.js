@@ -1112,6 +1112,252 @@
     return back ? { ok: true } : { ok: false, reason: 'noalt' };
   }
 
+  // ---------- what a post carries besides its text and media ----------
+  // Read in X Pro's code, 2026-12-23 (its composer, 327189 and 89438; its
+  // media editor, 282378 and 495606; its screens 716383, 529746, and 946145).
+  // X Pro's switches and checkboxes have no name in the page: each is found
+  // by the words beside it, or by its place in X Pro's own fixed order, and
+  // read back after it is pressed. Every step fails with nothing posted.
+  const isOff = (b) => !b || b.disabled || b.getAttribute('aria-disabled') === 'true';
+  const leaves = (root, test) => Array.from(root.querySelectorAll('span, div, a')).filter((e) => !e.children.length && test(norm(e.textContent)));
+  const checks = (root) => Array.from(root.querySelectorAll('input[type="checkbox"]'));
+  // The checkbox whose nearest words pass the test.
+  const checkBy = (root, test) =>
+    checks(root).find((c) => {
+      let x = c.parentElement;
+      while (x && x !== root && !norm(x.textContent)) x = x.parentElement;
+      return x && test(norm(x.textContent));
+    });
+  async function tick(find, on) {
+    const c = find();
+    if (!c || (c.disabled && c.checked !== on)) return false;
+    if (c.checked !== on) c.click();
+    return !!(await waitFor(() => find() && find().checked === on, 1500));
+  }
+  const screenOf = (el) => (el && el.closest('[role="dialog"]')) || null;
+  const doneIn = (root) => Array.from(root.querySelectorAll('[role="button"], button')).find((b) => /^(Done|Save)$/.test(norm(b.textContent)));
+  // Presses a screen's Done (or, done false, its close), and waits for it to go.
+  async function leaveScreen(root, done) {
+    const b = done ? doneIn(root) : root.querySelector('[data-testid="app-bar-close"], [data-testid="app-bar-back"]') || doneIn(root);
+    if (isOff(b)) return false;
+    b.click();
+    return !!(await waitFor(() => !root.isConnected || !doneIn(root), 3000)) && !!(await waitFor(composerRoot, 3000));
+  }
+
+  // “Made with AI” and “Paid partnership”: two switches on the screen the
+  // composer's Content disclosure button opens. An account X doesn't offer
+  // one to has no such switch.
+  async function setLabels(m) {
+    const want = [m.ai && /^Made with AI/, m.paid && /^Paid partnership/].filter(Boolean);
+    if (!want.length) return { ok: true };
+    const root = composerRoot();
+    const b = root && root.querySelector('[data-testid="contentDisclosureButton"]');
+    if (isOff(b)) return { ok: false, reason: 'nolabel' };
+    b.click();
+    const word = /^(Made with AI|Paid partnership)$/;
+    const at = await waitFor(() => leaves(document, (t) => word.test(t)).find((e) => screenOf(e) && checks(screenOf(e)).length), 4000);
+    if (!at) return { ok: false, reason: 'nolabel' };
+    const scr = screenOf(at);
+    let ok = true;
+    for (const re of want) ok = ok && (await tick(() => checkBy(scr, (t) => re.test(t)), true));
+    return (await leaveScreen(scr, true)) && ok ? { ok: true } : { ok: false, reason: 'nolabel' };
+  }
+
+  // The media editor, opened on a tab (by the tab's label). X Pro opens it
+  // from the images' ALT label or the video's captions label.
+  async function openMediaEditor(tab, reason) {
+    const b = await waitFor(() => {
+      const root = composerRoot();
+      return root && (root.querySelector('[data-testid="altTextWrapper"]') || root.querySelector('[data-testid="addSubtitlesLabel"]'));
+    }, 3000);
+    if (!b) return { ok: false, reason };
+    b.click();
+    const link = () => Array.from(document.querySelectorAll('[role="dialog"] [aria-label="' + tab + '"]')).pop();
+    const t = await waitFor(link, 4000);
+    if (!t) return { ok: false, reason };
+    // X's explainer over a first visit's ALT tab: its button only closes it.
+    const sure = document.querySelector('[data-testid="altTextEducationSheetPrimaryAction"]');
+    if (sure) {
+      sure.click();
+      await wait(150);
+    }
+    link().click();
+    // Looked up each time: it may be drawn anew.
+    return { ok: true, scr: () => screenOf(link()) || document.createElement('div') };
+  }
+
+  // A content warning, on every photo and video of the post: three
+  // checkboxes (nudity, violence, sensitive, in that order) on the media
+  // editor's Content warning tab, drawn anew for each one.
+  const WARN_ORDER = ['adult_content', 'graphic_violence', 'other'];
+  async function setWarnings(n, warn) {
+    if (!n || !warn || !warn.length) return { ok: true };
+    const ed = await openMediaEditor('Content warning', 'nowarn');
+    if (!ed.ok) return ed;
+    const three = () => {
+      const g = Array.from(ed.scr().querySelectorAll('[role="group"]')).map(checks).find((c) => c.length === 3);
+      return g || null;
+    };
+    const fail = async () => {
+      await leaveScreen(ed.scr(), false);
+      return { ok: false, reason: 'nowarn' };
+    };
+    for (let i = 0; i < n; i++) {
+      if (i > 0) {
+        const was = three();
+        const next = ed.scr().querySelector('[aria-label="Next image"], [aria-label="Next video"]');
+        if (isOff(next) || !was) return fail();
+        next.click();
+        if (!(await waitFor(() => three() && three()[0] !== was[0], 2500)) && !(three() && three().every((c) => !c.checked))) return fail();
+      }
+      if (!(await waitFor(three, 3000))) return fail();
+      for (let k = 0; k < 3; k++) if (!(await tick(() => (three() || [])[k], warn.includes(WARN_ORDER[k])))) return fail();
+    }
+    return (await leaveScreen(ed.scr(), true)) ? { ok: true } : { ok: false, reason: 'nowarn' };
+  }
+
+  // A video's captions: an .srt file, through the media editor's Captions
+  // tab, whose button becomes “Remove captions” once X has the file.
+  async function setCaptions(srt) {
+    if (!srt) return { ok: true };
+    const ed = await openMediaEditor('Captions', 'nocaptions');
+    if (!ed.ok) return ed;
+    const input = await waitFor(() => ed.scr().querySelector('input[type="file"]'), 3000);
+    let ok = false;
+    if (input) {
+      const dt = new DataTransfer();
+      dt.items.add(srt);
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      ok = !!(await waitFor(() => !ed.scr().querySelector('input[type="file"]'), 20000));
+    }
+    return (await leaveScreen(ed.scr(), ok)) && ok ? { ok: true } : { ok: false, reason: 'nocaptions' };
+  }
+
+  // The people tagged in the photos: X Pro's people search (searchPeople),
+  // which empties once someone is chosen. A person X doesn't let you tag
+  // can't be chosen there: the answer names them.
+  async function setTags(tags) {
+    if (!tags || !tags.length) return { ok: true };
+    const b = await waitFor(() => composerRoot() && composerRoot().querySelector('[data-testid="tagPeopleLabel"]'), 3000);
+    if (!b) return { ok: false, reason: 'notag' };
+    b.click();
+    const field = () => {
+      const x = document.querySelector('[role="dialog"] [data-testid="searchPeople"]');
+      return x && x.tagName !== 'INPUT' ? x.querySelector('input') : x;
+    };
+    if (!(await waitFor(field, 6000))) return { ok: false, reason: 'notag' };
+    const scr = screenOf(field());
+    for (const t of tags) {
+      const h = '@' + t.handle.toLowerCase();
+      setField(field(), t.handle, 'input');
+      const row = await waitFor(() => leaves(scr, (x) => x.toLowerCase() === h)[0], 6000);
+      if (row) row.click();
+      if (!row || !(await waitFor(() => field() && !field().value, 2000))) {
+        await leaveScreen(scr, false);
+        return { ok: false, reason: 'notag', who: '@' + t.handle };
+      }
+    }
+    return (await leaveScreen(scr, true)) ? { ok: true } : { ok: false, reason: 'notag' };
+  }
+
+  // Who a reply goes to: the line over it (“Replying to @a and 2 others”)
+  // opens everyone in the conversation, each with a checkbox; the author's
+  // can't be cleared. Someone X Pro doesn't list isn't told anyway.
+  async function setRecipients(out) {
+    if (!out || !out.length) return { ok: true };
+    const e = editor();
+    const box = e && (screenOf(e) || e.closest('[data-testid="drawerAnimatedDiv"]') || document);
+    const line = box && Array.from(box.querySelectorAll('[role="button"]')).find((b) => /^Replying to\b/.test(norm(b.textContent)) && !b.closest('[data-testid="tweet"]'));
+    if (!line) return { ok: false, reason: 'norecipients' };
+    line.click();
+    const cells = () => Array.from(document.querySelectorAll('[role="dialog"] [data-testid="UserCell"]')).filter((c) => checks(c).length);
+    const cell = (h) => cells().find((c) => leaves(c, (t) => t.toLowerCase() === '@' + h.toLowerCase()).length);
+    if (!(await waitFor(() => cells().length, 5000))) return { ok: false, reason: 'norecipients' };
+    await waitFor(() => out.every(cell), 2500);
+    const scr = screenOf(cells()[0]);
+    let ok = true;
+    for (const h of out) if (cell(h)) ok = (await tick(() => cell(h) && checks(cell(h))[0], false)) && ok;
+    return (await leaveScreen(scr, true)) && ok ? { ok: true } : { ok: false, reason: 'norecipients' };
+  }
+
+  // Where a post goes: everyone, or one of the person's Communities, in the
+  // menu of the composer's audience button. X Pro has the button only for a
+  // person in a Community (or with subscribers).
+  const audienceButton = () => {
+    let x = editor();
+    for (let i = 0; i < 40 && x; i++, x = x.parentElement) {
+      const b = x.querySelector('[aria-label="Choose audience"]');
+      if (b) return b;
+    }
+    return null;
+  };
+  // The menu's Communities: the items under “My Communities”.
+  const communityItems = () => {
+    const head = leaves(document, (t) => t === 'My Communities').pop();
+    if (!head) return [];
+    return Array.from(document.querySelectorAll('[role="menuitem"]'))
+      .filter((m) => head.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .map((m) => ({ el: m, name: norm((leaves(m, (t) => t)[0] || m).textContent) }));
+  };
+  async function closeAudience(b) {
+    if (!document.querySelector('[role="menuitem"]')) return;
+    b.click();
+    await waitFor(() => !document.querySelector('[role="menuitem"]'), 1000);
+  }
+  async function setCommunity(name) {
+    if (!name) return { ok: true };
+    const b = audienceButton();
+    if (isOff(b)) return { ok: false, reason: 'nocommunity' };
+    if (norm(b.textContent) === norm(name)) return { ok: true };
+    b.click();
+    const it = await waitFor(() => communityItems().find((c) => c.name === norm(name)), 5000);
+    if (!it) {
+      await closeAudience(b);
+      return { ok: false, reason: 'nocommunity' };
+    }
+    it.el.click();
+    return (await waitFor(() => audienceButton() && norm(audienceButton().textContent) === norm(name), 2500)) ? { ok: true } : { ok: false, reason: 'nocommunity' };
+  }
+  // The names, for Sweeter's own menu: the composer opens (when it isn't
+  // open yet) under Sweeter, its menu is read, and both close again.
+  async function readCommunities() {
+    let opened = false;
+    if (!editor()) {
+      const b = document.querySelector('[role="button"][aria-label="Compose post"], [data-testid="SideNav_NewTweet_Button"]');
+      if (!b) return { ok: false };
+      b.click();
+      opened = true;
+      if (!(await waitFor(editor, 5000))) return { ok: false };
+    }
+    const b = await waitFor(audienceButton, 2500);
+    let names = [];
+    if (b) {
+      b.click();
+      await waitFor(() => communityItems().length, 4000);
+      // The list grows as X answers.
+      await wait(400);
+      names = communityItems().map((c) => c.name);
+      await closeAudience(b);
+    }
+    if (opened) await gifClose(true);
+    return { ok: true, names: Array.from(new Set(names)) };
+  }
+
+  // The parts of one post, after its media and descriptions.
+  async function carry(p) {
+    const files = p.files || [];
+    const srt = files.map((f) => f && f.__srt).find((f) => f instanceof File);
+    const c = await setCaptions(srt);
+    if (!c.ok) return c;
+    const m = p.marks;
+    if (!m) return { ok: true };
+    const w = await setWarnings(p.gif ? 0 : files.length, m.warn);
+    if (!w.ok) return w;
+    const t = await setTags(m.tags);
+    return t.ok ? setLabels(m) : t;
+  }
+
   // ---------- a scheduled post ----------
   // X Pro's schedule dialog (module 331158), opened by the active post's
   // scheduleOption: a date (Month, Day, and Year selects, and the hidden
@@ -1248,6 +1494,11 @@
   async function fillAndPost(text, opts) {
     const o = opts || {};
     await waitFor(editor, 3000);
+    // Where and to whom first: a Community clears a time set before it.
+    for (const step of [() => setCommunity(o.community), () => setRecipients(o.leaveOut)]) {
+      const r = await step();
+      if (!r.ok) return r;
+    }
     const media = o.gif ? await attachGif(o.gif) : await attach(o.files);
     if (!media.ok) {
       clearEditor();
@@ -1257,6 +1508,11 @@
     if (!alt.ok) {
       clearEditor();
       return alt;
+    }
+    const carried = await carry(o);
+    if (!carried.ok) {
+      clearEditor();
+      return carried;
     }
     if (text && text.trim() && !(await paste(text))) {
       clearEditor();
@@ -1274,7 +1530,8 @@
         return st;
       }
     }
-    const rs = await setReplySetting(o.reply);
+    // A Community's members reply; X Pro has no other choice there.
+    const rs = o.community ? { ok: true } : await setReplySetting(o.reply);
     if (!rs.ok) return rs;
     // After who can reply: X Pro's poll may change what the box holds.
     if (o.poll) {
@@ -1376,6 +1633,8 @@
     if (!media.ok) return media;
     const alt = await setAltTexts(altsOf(p.files));
     if (!alt.ok) return alt;
+    const carried = await carry(p);
+    if (!carried.ok) return carried;
     if (p.text && p.text.trim() && !(await paste(p.text))) return { ok: false, reason: 'mismatch' };
     if (p.styles && p.text && p.text.trim()) {
       const st = await applyStyles(p.text, p.styles);
@@ -1592,10 +1851,17 @@
     return att ? { ok: true } : { ok: false, reason: 'gifgone' };
   }
 
-  async function prefill(text, files, tool, gif, styles, poll, more, when) {
+  async function prefill(text, files, tool, gif, styles, poll, more, when, o) {
     await waitFor(editor, 3000);
+    const x = o || {};
+    // What X Pro doesn't take is left for the person to set there; Sweeter says which.
+    const missed = [];
+    const need = (r) => r.ok || missed.push(r.reason);
+    need(await setCommunity(x.community));
+    need(await setRecipients(x.leaveOut));
     if (files && files.length && (await attach(files)).ok) await setAltTexts(altsOf(files));
     if (gif) await attachGif(gif);
+    need(await carry({ files, gif, marks: x.marks }));
     let styled = null;
     if (text && text.trim() && (await paste(text)) && styles) styled = (await applyStyles(text, styles)).ok;
     // A poll written in Sweeter goes over filled in. If that fails, X Pro's
@@ -1624,7 +1890,7 @@
     } finally {
       item = 0;
     }
-    return { ok: true, styled, posts: 1 + added, of: 1 + (more || []).length };
+    return { ok: true, styled, missed, posts: 1 + added, of: 1 + (more || []).length };
   }
 
   // The compose drawer closes with “Done”; a reply or quote opens X Pro’s
@@ -3181,5 +3447,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate };
+  Sweeter.xpro = { canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

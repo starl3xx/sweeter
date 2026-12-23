@@ -238,3 +238,16 @@ test('editable text: full links back in, a quoted post’s link left out, bold a
   eq(m.text, 'x & y');
   eq(m.text.slice(m.bold[0][0], m.bold[0][1]), 'y');
 });
+
+test('what a post carries: labels, warnings, and tagged people', () => {
+  const T = Sweeter.text;
+  eq([T.marksOf(null), T.marksOf({}), T.marksOf({ ai: 'yes', warn: ['x'], tags: [{ handle: 'not ok' }] })], [null, null, null]);
+  const m = T.marksOf({ ai: true, warn: ['other', 'adult_content', 'nope'], tags: [{ handle: '@amy', name: 'Amy' }, { handle: 'AMY' }, { handle: 'bob' }] });
+  eq(m, { ai: true, paid: false, warn: ['adult_content', 'other'], tags: [{ handle: 'amy', name: 'Amy' }, { handle: 'bob', name: '' }] });
+  eq(T.marksOf({ tags: Array.from({ length: 14 }, (_, i) => ({ handle: 'u' + i })) }).tags.length, 10);
+  // Only what X takes with this media and time.
+  eq(T.marksFor(m, { media: false }), { ai: true, paid: false, warn: [], tags: [] });
+  eq(T.marksFor(m, { media: true, photo: true, when: true }).tags, []);
+  eq(T.marksFor({ warn: ['other'] }, { media: false }), null);
+  eq(T.marksFor(m, { media: true, photo: true }), m);
+});

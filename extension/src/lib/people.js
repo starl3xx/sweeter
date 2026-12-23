@@ -120,6 +120,58 @@
     return out;
   }
 
+  // ---------- #hashtags and $cashtags ----------
+  // Where a post being written holds one, as X will link it: a hashtag has a
+  // letter in it and nothing joined on before it; a cashtag is one to six
+  // letters (and .X or _X), on its own.
+  function tagRanges(text, links) {
+    const out = [];
+    const t = String(text || '');
+    const add = (start, end) => {
+      if (!(links || []).some((l) => start < l.end && end > l.start)) out.push({ start, end });
+    };
+    for (const m of t.matchAll(/(^|[^&\p{L}\p{M}\p{N}_/#＃])([#＃](?=[\p{N}_]*\p{L})[\p{L}\p{M}\p{N}_]+)(?![#＃]|:\/\/)/gu)) add(m.index + m[1].length, m.index + m[0].length);
+    for (const m of t.matchAll(/(^|\s)(\$[a-z]{1,6}(?:[._][a-z]{1,2})?)(?=$|\s|[.,;:!?)"'’”](?![a-z0-9]))/gi)) add(m.index + m[1].length, m.index + m[0].length);
+    return out.sort((a, b) => a.start - b.start);
+  }
+
+  // The tag the caret is in, as handleAt: null until a letter follows the #
+  // or $ (a price is no cashtag).
+  function tagAt(text, caret) {
+    const m = /(^|[^&\p{L}\p{M}\p{N}_/#＃$])([#＃][\p{L}\p{M}\p{N}_]{1,50}|\$[a-z]{1,6})$/iu.exec(text.slice(Math.max(0, caret - 53), caret));
+    if (!m || (m[2][0] !== '$' && !/\p{L}/u.test(m[2]))) return null;
+    const rest = (m[2][0] === '$' ? /^[a-z]*/i : /^[\p{L}\p{M}\p{N}_]*/u).exec(text.slice(caret))[0].length;
+    return { start: caret - m[2].length, end: caret + rest, q: m[2].replace('＃', '#') };
+  }
+
+  // The tags in texts, most used first: [{ tag, n }], each as it is written
+  // most often.
+  function countTags(texts) {
+    const all = new Map();
+    for (const t of texts) {
+      const s = String(t || '');
+      if (!/[#＃$]/.test(s)) continue;
+      const once = new Set();
+      for (const r of tagRanges(s)) {
+        const tag = s.slice(r.start, r.end).replace('＃', '#');
+        const k = tag.toLowerCase();
+        if (once.has(k)) continue;
+        once.add(k);
+        const e = all.get(k) || { n: 0, as: new Map() };
+        e.n++;
+        e.as.set(tag, (e.as.get(tag) || 0) + 1);
+        all.set(k, e);
+      }
+    }
+    return Array.from(all.values(), (e) => ({ tag: Array.from(e.as).sort((a, b) => b[1] - a[1])[0][0], n: e.n })).sort((a, b) => b.n - a.n);
+  }
+
+  // Up to five that go on from what is typed; the tag typed whole isn't one.
+  function suggestTags(tags, q) {
+    const k = q.toLowerCase();
+    return tags.filter((t) => t.tag.length > q.length && t.tag.toLowerCase().startsWith(k)).slice(0, 5);
+  }
+
   // ---------- the people the reader follows, as saved ----------
   // { account: { next, at, list: Map(handle -> person) } }, per signed-in
   // account, both keys lowercase. Saved as one string of short rows, as
@@ -163,6 +215,6 @@
     return all;
   }
 
-  Sweeter.people = { handleAt, suggest, handlesIn, mentionRanges, followed, packFollows, unpackFollows, FOLLOWS_MAX };
+  Sweeter.people = { handleAt, suggest, handlesIn, mentionRanges, tagRanges, tagAt, countTags, suggestTags, followed, packFollows, unpackFollows, FOLLOWS_MAX };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.people;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

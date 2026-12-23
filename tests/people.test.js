@@ -76,3 +76,18 @@ test('mentions in a post being written, as X links them', () => {
   const u = 'HTTPS://medium.com/@me see:medium.com/@me index.html/@amy @you';
   eq(at(u, globalThis.Sweeter.text.draftLinks(u)), ['@amy', '@you']);
 });
+
+test('#hashtags and $cashtags in a post being written', () => {
+  const at = (s, links) => P.tagRanges(s, links).map((r) => s.slice(r.start, r.end));
+  eq(at('#Sweeter is out, #été too (#2026goals) $AAPL $brk.b, and $TSLA!'), ['#Sweeter', '#été', '#2026goals', '$AAPL', '$brk.b', '$TSLA']);
+  eq(at('#2026 a#b x/#y &#39; ##no $5 $100k US$AAPL $TOOLONGG #'), []);
+  eq(at('see https://a.com/#top now', [{ start: 4, end: 21 }]), []);
+  eq(P.tagAt('go #swe', 7), { start: 3, end: 7, q: '#swe' });
+  eq(P.tagAt('go #sweeter', 7), { start: 3, end: 11, q: '#swe' });
+  eq(P.tagAt('buy $AA', 7), { start: 4, end: 7, q: '$AA' });
+  eq([P.tagAt('go #', 4), P.tagAt('$5', 2), P.tagAt('#1', 2), P.tagAt('a#b', 3), P.tagAt('plain', 5)], [null, null, null, null, null]);
+  const tags = P.countTags(['#Sweeter #sweeter', 'I like #Sweeter', '#sweets $SWE', '#Sweeter $swe', '#sweeter']);
+  eq(tags.map((t) => t.tag + ' ' + t.n), ['#Sweeter 4', '$SWE 2', '#sweets 1']);
+  eq(P.suggestTags(tags, '#swe').map((t) => t.tag), ['#Sweeter', '#sweets']);
+  eq(P.suggestTags(tags, '#sweeter'), []);
+});

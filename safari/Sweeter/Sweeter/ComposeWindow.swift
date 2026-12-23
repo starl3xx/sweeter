@@ -69,8 +69,14 @@ struct ComposeSnapshot: Decodable {
         let files: [FileRef]
         let gif: ComposeGif?
         let poll: PollRef?
+        let marks: ComposeMarks?
     }
 
+    /// Who a reply goes to besides its author, and who is left out (lowercase).
+    let others: [ComposeMarks.Person]?
+    let leaveOut: [String]?
+    /// The Community a post goes to, by name; empty: everyone.
+    let community: String?
     let thread: [PostRef]?
     let at: Int?
     let reply: String
@@ -135,8 +141,10 @@ final class ComposePost {
     var media: [ComposeMedia]
     var gif: ComposeGif?
     var poll: ComposePoll?
+    var marks: ComposeMarks
 
-    init(text: NSAttributedString = NSAttributedString(), media: [ComposeMedia] = [], gif: ComposeGif? = nil, poll: ComposePoll? = nil) {
+    init(text: NSAttributedString = NSAttributedString(), media: [ComposeMedia] = [], gif: ComposeGif? = nil, poll: ComposePoll? = nil, marks: ComposeMarks = ComposeMarks()) {
+        self.marks = marks
         self.text = text
         self.media = media
         self.gif = gif
@@ -385,7 +393,7 @@ enum ComposeStyle {
 
 // MARK: - The window
 
-final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTextViewDelegate {
+final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTextViewDelegate, NSMenuDelegate {
     /// The account it writes for: everything here goes to its page, and only
     /// there, whichever window is in front.
     private weak var deck: ViewController?
@@ -436,6 +444,20 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var gif: ComposeGif?
     private var poll: ComposePoll?
     private var when: ComposeWhen?
+    /// What the open post carries: labels, warnings, tagged people.
+    private var marks = ComposeMarks()
+    private let marksLabel = NSTextField(wrappingLabelWithString: "")
+    /// Who a reply goes to besides its author, and who is left out.
+    private var others: [ComposeMarks.Person] = []
+    private var leaveOut: Set<String> = []
+    private let recipientsPill = ComposePill("", tone: .sky)
+    /// The Community a new post goes to; empty: everyone.
+    private var community = ""
+    private let communityPill = ComposePill("", tone: .pink, symbol: "person.3")
+    private var askingCommunities = false
+    /// The crop or trim sheet while it is up.
+    private var mediaSheet: NSWindowController?
+    private var captionsFor: (ComposeMedia, ComposeMediaTile)?
     /// Every post of the window; the open one (at) is live in the text
     /// view and the media, GIF and poll above, and stash() copies it back.
     private var thread: [ComposePost] = [ComposePost()]
@@ -495,10 +517,15 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// The floating bar: the tools, X Pro's, the count and Post.
     private let dock = ComposeCapsule()
     private var dockButtons: [Tool: ComposeDockButton] = [:]
-    private let moreButton = ComposeDockButton(symbol: "ellipsis", label: "X Pro", tip: "Finish in X Pro’s own composer")
+    private let moreButton = ComposeDockButton(symbol: "ellipsis", label: "More", tip: "Tags, labels, warnings, and X Pro’s own composer")
     private let moreMenu = NSMenu()
     /// Split into a Thread: shown while the page says a lone long post can split.
     private let splitItem = NSMenuItem(title: "Split into a Thread", action: nil, keyEquivalent: "")
+    private let tagItem = NSMenuItem(title: "Tag People…", action: nil, keyEquivalent: "")
+    private let warnItem = NSMenuItem(title: "Content Warning", action: nil, keyEquivalent: "")
+    private let aiItem = NSMenuItem(title: "Made with AI", action: nil, keyEquivalent: "")
+    private let paidItem = NSMenuItem(title: "Paid Partnership", action: nil, keyEquivalent: "")
+    private let communityItem = NSMenuItem(title: "Post to a Community…", action: nil, keyEquivalent: "")
 
     init(deck: ViewController) {
         self.deck = deck
@@ -675,6 +702,19 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         replyPill.action = #selector(replyPressed)
         replyPill.toolTip = "Who can reply"
         replyRow.addArrangedSubview(replyPill)
+        communityPill.trailingSymbol = "chevron.down"
+        communityPill.target = self
+        communityPill.action = #selector(communityPressed)
+        communityPill.toolTip = "Where this goes"
+        communityPill.isHidden = true
+        replyRow.addArrangedSubview(communityPill)
+        replyRow.spacing = 6
+        recipientsPill.trailingSymbol = "chevron.down"
+        recipientsPill.target = self
+        recipientsPill.action = #selector(recipientsPressed)
+        recipientsPill.toolTip = "Who this reply goes to"
+        marksLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        marksLabel.textColor = SweeterColor.secondary
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
@@ -741,12 +781,12 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
         // The body: the thread's rows, the text, media, a poll, a card and
         // Add another post, scrolling as one when it outgrows the window.
-        let body = NSStackView(views: [prevRows, textView, mediaScroll, pollView, cardBox, cardBig, addRow, nextRows])
+        let body = NSStackView(views: [prevRows, textView, mediaScroll, marksLabel, pollView, cardBox, cardBig, addRow, nextRows])
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 10
         body.translatesAutoresizingMaskIntoConstraints = false
-        for v in [prevRows, textView, pollView, cardBox, cardBig, addRow, nextRows] as [NSView] {
+        for v in [prevRows, textView, marksLabel, pollView, cardBox, cardBig, addRow, nextRows] as [NSView] {
             v.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         }
         let page = ComposeFlippedView()
@@ -765,7 +805,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         bodyStack = body
 
         // The post: its column beside the picture.
-        let column = NSStackView(views: [nameRow, replyRow, noteLabel, contextLabel, quoteBox, scroll, whenRow, statusRow])
+        let column = NSStackView(views: [nameRow, replyRow, noteLabel, contextLabel, recipientsPill, quoteBox, scroll, whenRow, statusRow])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -815,6 +855,23 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         splitItem.action = #selector(splitPressed)
         splitItem.isHidden = true
         moreMenu.addItem(splitItem)
+        moreMenu.autoenablesItems = false
+        moreMenu.delegate = self
+        for m in [tagItem, warnItem, aiItem, paidItem, communityItem] { moreMenu.addItem(m) }
+        for (m, action) in [(tagItem, #selector(tagPressed)), (aiItem, #selector(labelPressed(_:))), (paidItem, #selector(labelPressed(_:))), (communityItem, #selector(communityPressed))] {
+            m.target = self
+            m.action = action
+        }
+        let warnings = NSMenu()
+        warnings.autoenablesItems = false
+        for (id, name) in ComposeMarks.warnings {
+            let m = NSMenuItem(title: name, action: #selector(warnPressed(_:)), keyEquivalent: "")
+            m.target = self
+            m.representedObject = id
+            warnings.addItem(m)
+        }
+        warnItem.submenu = warnings
+        moreMenu.addItem(.separator())
         for (title, tool) in [("Open in X Pro", "xpro"), ("Tag a Location in X Pro", "location"), ("Make an Image with Grok in X Pro", "grok")] {
             let m = NSMenuItem(title: title, action: #selector(xpro(_:)), keyEquivalent: "")
             m.target = self
@@ -935,8 +992,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             contextLabel.isHidden = true
             quoteBox.isHidden = true
         }
+        others = snap.others ?? []
+        leaveOut = Set((snap.leaveOut ?? []).map { $0.lowercased() })
+        // X Pro schedules nothing for a Community (communityPicked, schedule).
+        community = snap.when == nil ? snap.community ?? "" : ""
+        showRecipients()
         let known = mediaByKey[snap.key] ?? []
-        let post = { (text: String, bold: [[Int]], italic: [[Int]], files: [ComposeSnapshot.FileRef], gif: ComposeGif?, poll: ComposeSnapshot.PollRef?) -> ComposePost in
+        let post = { (text: String, bold: [[Int]], italic: [[Int]], files: [ComposeSnapshot.FileRef], gif: ComposeGif?, poll: ComposeSnapshot.PollRef?, marks: ComposeMarks?) -> ComposePost in
             ComposePost(
                 text: Self.styled(text, bold: bold, italic: italic),
                 media: files.compactMap { f in
@@ -945,14 +1007,15 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                     return m
                 },
                 gif: gif,
-                poll: poll.map { ComposePoll(choices: $0.choices, days: $0.days, hours: $0.hours, minutes: $0.minutes) }
+                poll: poll.map { ComposePoll(choices: $0.choices, days: $0.days, hours: $0.hours, minutes: $0.minutes) },
+                marks: marks ?? ComposeMarks()
             )
         }
         if let list = snap.thread, !list.isEmpty {
-            thread = list.prefix(Self.threadMax).map { post($0.text, $0.bold, $0.italic, $0.files, $0.gif, $0.poll) }
+            thread = list.prefix(Self.threadMax).map { post($0.text, $0.bold, $0.italic, $0.files, $0.gif, $0.poll, $0.marks) }
             at = max(0, min(thread.count - 1, snap.at ?? 0))
         } else {
-            thread = [post(snap.text, snap.bold, snap.italic, snap.files, snap.gif, snap.poll)]
+            thread = [post(snap.text, snap.bold, snap.italic, snap.files, snap.gif, snap.poll, nil)]
             at = 0
         }
         mediaByKey[snap.key] = thread.flatMap(\.media)
@@ -963,6 +1026,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         reply = snap.replyOptions.contains(snap.reply) ? snap.reply : snap.replyOptions.first ?? "Everyone"
         replyPill.title = reply + " can reply"
         replyRow.isHidden = snap.replyHidden
+        showCommunity()
         addRow.isHidden = !snap.tools.contains("thread")
         let handle = snap.account
         nameLabel.stringValue = (snap.name ?? "").isEmpty ? String(handle.drop { $0 == "@" }) : snap.name ?? ""
@@ -1063,6 +1127,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         draftsPill.isEnabled = !busy
         textView.isEditable = !busy
         replyPill.isEnabled = !busy
+        recipientsPill.isEnabled = !busy
+        communityPill.isEnabled = !busy
         addRow.isEnabled = !busy
         whenRow.arrangedSubviews.forEach { ($0 as? NSControl)?.isEnabled = !busy }
         // Past 280 the slot shows the length alone; the tooltip has it all.
@@ -1286,12 +1352,16 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             if on { links.append(r) }
             i = max(i + 1, NSMaxRange(r))
         }
-        let handles = (Self.mention?.matches(in: text, range: all).map(\.range) ?? []).filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } }
+        let handles = [Self.mention, Self.hashtag, Self.cashtag].flatMap { $0?.matches(in: text, range: all).map(\.range) ?? [] }.filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } }
         for r in links + handles { lm.addTemporaryAttribute(.foregroundColor, value: SweeterColor.link, forCharacterRange: r) }
     }
     /// The page's rule for a mention (people.js mentionRanges): not after a
     /// letter, unless that is a repost's “RT”.
     private static let mention = try? NSRegularExpression(pattern: "(?:(?<![A-Za-z0-9_!#$%&*@＠])|(?<=(?:^|[^A-Za-z0-9_+~.-])[Rr][Tt]))[@＠][A-Za-z0-9_]{1,15}(?![A-Za-z0-9_@＠À-ÖØ-öø-ɏ]|://)")
+
+    /// And for a #hashtag and a $cashtag (people.js tagRanges).
+    private static let hashtag = try? NSRegularExpression(pattern: "(?<![&\\p{L}\\p{M}\\p{N}_/#＃])[#＃](?=[\\p{N}_]*\\p{L})[\\p{L}\\p{M}\\p{N}_]+(?![#＃\\p{L}\\p{M}\\p{N}_]|://)")
+    private static let cashtag = try? NSRegularExpression(pattern: "(?<!\\S)\\$[A-Za-z]{1,6}(?:[._][A-Za-z]{1,2})?(?=$|\\s|[.,;:!?)\"'’”](?![A-Za-z0-9]))")
 
     private var lastCard: ComposeState.Card?
     private var cardToken = 0
@@ -1402,11 +1472,12 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         let run = peopleRun
         let caret = textView.selectedRange()
         let text = textView.string as NSString
-        let from = max(0, caret.location - 16)
-        // An @ close enough before the caret, or there is nothing to ask.
+        let from = max(0, caret.location - 52)
+        // An @, #, or $ close enough before the caret, or there is nothing to ask.
         let near = text.substring(with: NSRange(location: from, length: caret.location - from))
-        guard isOpen, !busy, !uploading, let deck, caret.length == 0, !textView.hasMarkedText(), near.contains("@") else {
-            if !near.contains("@") { peopleOff = nil }
+        guard isOpen, !busy, !uploading, let deck, caret.length == 0, !textView.hasMarkedText(), near.contains(where: { "@#＃$".contains($0) }) else {
+            // Escape's choice stays while its word is still there.
+            if caret.length == 0, !near.contains(where: { "@#＃$".contains($0) }) { peopleOff = nil }
             return hidePeople()
         }
         let asked = textView.string
@@ -1447,10 +1518,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         window?.makeFirstResponder(textView)
         // One step to undo, apart from the typing around it.
         textView.breakUndoCoalescing()
-        peopleOff = (list.start, p.handle)
-        textView.insertText("@" + p.handle + (follows ? "" : " "), replacementRange: NSRange(location: list.start, length: list.end - list.start))
+        let word = p.tag ?? "@" + p.handle
+        peopleOff = (list.start, String(word.dropFirst()))
+        textView.insertText(word + (follows ? "" : " "), replacementRange: NSRange(location: list.start, length: list.end - list.start))
         textView.breakUndoCoalescing()
-        deck?.composeOp("people", ["picked": p.handle]) { _ in }
+        if p.tag == nil { deck?.composeOp("people", ["picked": p.handle]) { _ in } }
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -1613,7 +1685,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             "text": textView.string,
             "bold": s.bold,
             "italic": s.italic,
-            "files": media.map { ["id": $0.id, "name": $0.name, "type": $0.type, "size": $0.size, "alt": $0.alt] as [String: Any] },
+            "files": media.map(Self.dict),
+            "marks": marks.dict,
+            "leaveOut": leaveOut.sorted(),
+            "community": community,
             "gif": gif?.dict ?? NSNull(),
             "poll": poll?.dict ?? NSNull(),
             "when": when?.dict ?? NSNull(),
@@ -1637,13 +1712,18 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
     }
 
+    private static func dict(_ m: ComposeMedia) -> [String: Any] {
+        ["id": m.id, "name": m.name, "type": m.type, "size": m.size, "alt": m.alt, "srt": m.captions != nil]
+    }
+
     private static func dict(_ p: ComposePost) -> [String: Any] {
         let s = styles(p.text)
         return [
             "text": p.text.string,
             "bold": s.bold,
             "italic": s.italic,
-            "files": p.media.map { ["id": $0.id, "name": $0.name, "type": $0.type, "size": $0.size, "alt": $0.alt] as [String: Any] },
+            "files": p.media.map { dict($0) },
+            "marks": p.marks.dict,
             "gif": p.gif?.dict ?? NSNull(),
             "poll": p.poll?.dict ?? NSNull(),
         ]
@@ -1659,6 +1739,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         p.media = media
         p.gif = gif
         p.poll = poll
+        p.marks = marks
     }
 
     /// Post i into the text view, the media row and the poll.
@@ -1670,6 +1751,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         media = p.media
         gif = p.gif
         poll = p.poll
+        marks = p.marks
         rebuildMediaRow()
         if let poll { pollView.show(poll) }
         pollView.isHidden = poll == nil
@@ -1778,6 +1860,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         textView.isEditable = false
         replyPill.isEnabled = false
+        recipientsPill.isEnabled = false
+        communityPill.isEnabled = false
         addRow.isEnabled = false
         for b in dockButtons.values { b.isEnabled = false }
         moreButton.isEnabled = false
@@ -1802,6 +1886,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.postButton.isEnabled = true
             self.textView.isEditable = true
             self.replyPill.isEnabled = true
+            self.recipientsPill.isEnabled = true
+            self.communityPill.isEnabled = true
             self.addRow.isEnabled = true
             for b in self.dockButtons.values { b.isEnabled = true }
             self.moreButton.isEnabled = true
@@ -1839,7 +1925,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// encodes chunks off the main thread so large videos don't stall typing/UI.
     private func upload(_ items: [ComposeMedia], run: Int, done: @escaping (String?) -> Void) {
         guard let vc = deck else { return done("X Pro’s page isn’t open. Nothing was posted.") }
-        let specs = items.map { (id: $0.id, name: $0.name, type: $0.type, src: $0.byteSource) }
+        // A video's captions go with it as a file of their own (X takes them
+        // only as plain text).
+        let specs: [(id: String, name: String, type: String, src: (data: Data?, url: URL?))] = items.flatMap { m in
+            [(m.id, m.name, m.type, m.byteSource)] + (m.captions.map { [(m.id + ".srt", $0.name, "text/plain", ($0.data as Data?, nil as URL?))] } ?? [])
+        }
         let chunkSize = Self.partSize
         Task { [weak self] in
             var loaded: [(id: String, name: String, type: String, data: Data)] = []
@@ -1953,6 +2043,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             }
             tile.onChange = { [weak self, weak tile] fit in tile.map { self?.change($0, fit: fit) } }
             tile.onUndo = { [weak self] in self?.undoChange(m) }
+            tile.onCrop = { [weak self] in self?.crop(m) }
+            tile.onTrim = { [weak self] in self?.trim(m) }
+            tile.onCaptions = { [weak self, weak tile] anchor in tile.map { self?.captions(m, $0, from: anchor) } }
             tiles.append(tile)
         }
         if let gif {
@@ -1972,6 +2065,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         if had { window?.makeFirstResponder(textView) }
         for t in tiles { t.onAspect = { [weak self] in self?.askRow() } }
         mediaScroll.isHidden = tiles.isEmpty
+        showMarks()
         askRow()
     }
 
@@ -2017,8 +2111,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         let shape = fit && x.fits.indices.contains(i) ? x.fits[i] : nil
         let parts = !fit && x.splits.indices.contains(i) ? x.splits[i] : nil
         guard shape != nil || parts != nil else { return }
-        // One fitted before, and cropped again in a new order: from the original.
-        let source = m.from ?? m
+        // One fitted before, and cut by X again in a new order: from the
+        // original, or from the part of it the person kept.
+        let source = m.crop != nil ? m : m.from ?? m
         let png = source.type == "image/png", webp = source.type == "image/webp"
         let dark = window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let key = self.key
@@ -2077,6 +2172,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func undoChange(_ m: ComposeMedia) {
         guard !busy, !uploading, !changing, let from = m.from, let at = media.firstIndex(where: { $0.from === from }) else { return }
         if m.piece == nil { from.alt = m.alt }
+        if m.isVideo { from.captions = m.captions }
         media.removeAll { $0.from === from }
         media.insert(from, at: at)
         mediaChanged()
@@ -2107,6 +2203,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     private func schedule(from view: NSView) {
         if poll != nil { return say("X Pro can’t schedule a post with a poll. Remove the poll first.") }
+        if !community.isEmpty { return say("X doesn’t schedule posts to a Community. Choose Everyone first.") }
         // X Pro's own first choice, an hour from now, on the next 5 minutes.
         let hour = (Date.now.timeIntervalSince1970 + 3600) / 300
         let picker = ComposeSchedulePicker(start: when?.date ?? Date(timeIntervalSince1970: hour.rounded(.up) * 300), had: when != nil)
@@ -2123,6 +2220,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func showWhen() {
         whenPill.title = when.map { "Sends " + $0.label } ?? ""
         whenRow.isHidden = when == nil
+        showMarks()
         refreshDock()
         fitSoon()
         showPostTitle()
@@ -2433,6 +2531,311 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             schedule(from: sender)
         case .thread:
             addPost()
+        }
+    }
+
+    // MARK: What the post carries
+
+    /// X tags people in photos, not in a GIF.
+    private var hasPhoto: Bool { media.contains(where: \.isStill) }
+
+    /// The line under the media, and who can reply or where it goes above.
+    private func showMarks() {
+        // X Pro's Edit keeps the post's own labels, and changes none.
+        marksLabel.stringValue = kind == "edit" ? "" : marks.line(media: !media.isEmpty, photo: hasPhoto, scheduled: when != nil)
+        marksLabel.isHidden = marksLabel.stringValue.isEmpty
+        fitSoon()
+    }
+
+    private func marksChanged() {
+        showMarks()
+        sync()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === moreMenu else { return }
+        for i in menu.items { i.isEnabled = true }
+        for i in [tagItem, warnItem, aiItem, paidItem] { i.isHidden = kind == "edit" }
+        aiItem.state = marks.ai ? .on : .off
+        paidItem.state = marks.paid ? .on : .off
+        tagItem.isEnabled = hasPhoto && when == nil
+        tagItem.toolTip = tagItem.isEnabled ? nil : when != nil ? "X doesn’t tag people in a scheduled post." : "Add a photo first."
+        tagItem.state = tagItem.isEnabled && !marks.tags.isEmpty ? .on : .off
+        warnItem.isEnabled = !media.isEmpty
+        warnItem.toolTip = media.isEmpty ? "Add a photo or video first." : nil
+        warnItem.state = !media.isEmpty && !marks.warn.isEmpty ? .on : .off
+        for i in warnItem.submenu?.items ?? [] { i.state = marks.warn.contains(i.representedObject as? String ?? "") ? .on : .off }
+        communityItem.isHidden = kind != "new"
+        communityItem.state = community.isEmpty ? .off : .on
+    }
+
+    @objc private func labelPressed(_ sender: NSMenuItem) {
+        guard isOpen, !busy else { return }
+        if sender === aiItem { marks.ai.toggle() } else { marks.paid.toggle() }
+        marksChanged()
+    }
+
+    @objc private func warnPressed(_ sender: NSMenuItem) {
+        guard isOpen, !busy, let id = sender.representedObject as? String else { return }
+        if marks.warn.contains(id) { marks.warn.removeAll { $0 == id } } else { marks.warn.append(id) }
+        marksChanged()
+    }
+
+    @objc private func tagPressed() {
+        guard isOpen, !busy, hasPhoto, when == nil else { return }
+        stash()
+        let post = thread[at]
+        let c = ComposeTagController(tags: marks.tags)
+        c.search = { [weak deck] q, done in
+            deck?.composeOp("tagged", ["q": q]) { reply in
+                guard let json = (reply as? String)?.data(using: .utf8), let list = try? JSONDecoder().decode([ComposePeople.Person].self, from: json) else { return done([]) }
+                done(list)
+            }
+        }
+        c.onDone = { [weak self] tags in
+            guard let self, self.isOpen, !self.busy, self.thread.contains(where: { $0 === post }) else { return }
+            // Its own post, which need not be the open one by now.
+            self.stash()
+            post.marks.tags = tags
+            self.marks = self.thread[self.at].marks
+            self.marksChanged()
+        }
+        inOwnColors { c.show(from: mediaScroll) }
+    }
+
+    /// “Replying to @a, @b, and 2 others”: a menu of who the reply goes to.
+    private func showRecipients() {
+        let some = kind == "reply" && !others.isEmpty
+        recipientsPill.isHidden = !some
+        if some { contextLabel.isHidden = true }
+        guard some else { return }
+        let left = [contextHandle] + others.filter { !leaveOut.contains($0.handle.lowercased()) }.map { "@" + $0.handle }
+        let shown = left.count > 3 ? Array(left.prefix(2)) + ["\(left.count - 2) others"] : left
+        recipientsPill.title = "Replying to " + shown.formatted(.list(type: .and))
+        recipientsPill.toolTip = "Goes to " + left.formatted(.list(type: .and))
+    }
+
+    @objc private func recipientsPressed() {
+        guard isOpen, !busy else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let author = NSMenuItem(title: contextHandle, action: nil, keyEquivalent: "")
+        author.state = .on
+        author.isEnabled = false
+        menu.addItem(author)
+        menu.addItem(.sectionHeader(title: "Others in This Conversation"))
+        for p in others {
+            let m = NSMenuItem(title: p.name.isEmpty || p.name == p.handle ? "@" + p.handle : p.name + "  @" + p.handle, action: #selector(recipientPicked(_:)), keyEquivalent: "")
+            m.target = self
+            m.representedObject = [p.handle.lowercased()]
+            m.state = leaveOut.contains(p.handle.lowercased()) ? .off : .on
+            menu.addItem(m)
+        }
+        if others.count > 1 {
+            menu.addItem(.separator())
+            let all = NSMenuItem(title: leaveOut.isEmpty ? "Only \(contextHandle)" : "Everyone", action: #selector(recipientPicked(_:)), keyEquivalent: "")
+            all.target = self
+            all.representedObject = [String]()
+            menu.addItem(all)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: recipientsPill.isFlipped ? recipientsPill.bounds.height + 4 : -4), in: recipientsPill)
+    }
+
+    @objc private func recipientPicked(_ sender: NSMenuItem) {
+        guard isOpen, !busy, let who = sender.representedObject as? [String] else { return }
+        if let h = who.first {
+            if leaveOut.contains(h) { leaveOut.remove(h) } else { leaveOut.insert(h) }
+        } else {
+            leaveOut = leaveOut.isEmpty ? Set(others.map { $0.handle.lowercased() }) : []
+        }
+        showRecipients()
+        sync()
+    }
+
+    /// A Community takes the place of who can reply: its members do.
+    private func showCommunity() {
+        communityPill.isHidden = community.isEmpty
+        communityPill.title = community
+        replyPill.isHidden = !community.isEmpty
+        fitSoon()
+    }
+
+    /// The person's Communities, from X Pro's own composer, as a menu.
+    @objc private func communityPressed() {
+        guard isOpen, !busy, !askingCommunities, let deck else { return }
+        let key = self.key
+        askingCommunities = true
+        statusLabel.stringValue = "Asking X Pro for your Communities…"
+        statusLabel.textColor = SweeterColor.secondary
+        statusRow.isHidden = false
+        spinner.startAnimation(nil)
+        fitSoon()
+        deck.composeOp("communities", [:]) { [weak self] reply in
+            guard let self else { return }
+            self.askingCommunities = false
+            guard self.isOpen, self.key == key, !self.busy else { return }
+            self.spinner.stopAnimation(nil)
+            self.statusLabel.stringValue = ""
+            self.statusRow.isHidden = true
+            self.fitSoon()
+            let o = (reply as? String)?.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let names = (o?["names"] as? [String]) ?? []
+            if names.isEmpty, self.community.isEmpty {
+                return self.say(o?["failed"] as? Bool == false ? "X Pro lists no Communities you can post to." : "X Pro didn’t show your Communities. Try again.")
+            }
+            let menu = NSMenu()
+            for name in [""] + names {
+                let m = NSMenuItem(title: name.isEmpty ? "Everyone" : name, action: #selector(self.communityPicked(_:)), keyEquivalent: "")
+                m.target = self
+                m.representedObject = name
+                m.state = name == self.community ? .on : .off
+                menu.addItem(m)
+                if name.isEmpty { menu.addItem(.sectionHeader(title: "My Communities")) }
+            }
+            let from: NSView = self.communityPill.isHidden ? self.replyPill : self.communityPill
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: from.isFlipped ? from.bounds.height + 4 : -4), in: from)
+        }
+    }
+
+    @objc private func communityPicked(_ sender: NSMenuItem) {
+        guard isOpen, !busy, let name = sender.representedObject as? String else { return }
+        // X Pro schedules nothing for a Community.
+        let had = !name.isEmpty && when != nil
+        community = name
+        if had {
+            when = nil
+            showWhen()
+        }
+        showCommunity()
+        if had { say("X doesn’t schedule posts to a Community, so the time was removed.") } else { sync() }
+    }
+
+    // MARK: Crop, trim, and captions
+
+    /// The photo's new version takes its place, wherever its post is by now.
+    private func replace(_ m: ComposeMedia, with new: ComposeMedia) {
+        stash()
+        guard let post = thread.first(where: { $0.media.contains { $0 === m } }), let i = post.media.firstIndex(where: { $0 === m }) else { return }
+        new.alt = m.alt
+        post.media[i] = new
+        media = thread[at].media
+        rebuildRows()
+        mediaChanged()
+    }
+
+    private func crop(_ m: ComposeMedia) {
+        guard isOpen, !busy, !uploading, !adding, !changing, mediaSheet == nil, let window else { return }
+        // Cropped before: from what it was cut from, with the frame where it
+        // was. A fitted photo, or a piece of a split one, is cropped as shown.
+        let source = m.crop != nil ? m.from ?? m : m
+        let src = source.byteSource, key = self.key
+        guard let data = try? ComposeMedia.readBytes(data: src.data, url: src.url), let image = Self.upright(data) else { return say("Sweeter couldn’t open this photo.") }
+        let sheet = ComposeCropSheet(image: image, part: m.crop) { [weak self] part in
+            guard let self else { return }
+            self.mediaSheet = nil
+            guard self.isOpen, self.key == key, !self.busy else { return }
+            guard let part else { return }
+            // The whole photo is no crop: an earlier one is undone.
+            if part.width > 0.995, part.height > 0.995 {
+                if m.crop != nil { self.undoChange(m) }
+                return
+            }
+            self.changing = true
+            let png = source.type == "image/png", webp = source.type == "image/webp"
+            Task { [weak self] in
+                let made = await Task.detached(priority: .userInitiated) { ComposePicture.cropped(data, png: png, webp: webp, part: part) }.value
+                guard let self else { return }
+                let ok = made != nil && self.isOpen && self.key == key
+                if let made, ok { self.replace(m, with: ComposeMedia(made: made, from: source, tag: "crop", crop: part)) }
+                self.changed(ok || self.key != key, "Sweeter couldn’t crop this photo.")
+            }
+        }
+        mediaSheet = sheet
+        if let w = sheet.window { window.beginSheet(w) }
+    }
+
+    private static func upright(_ data: Data) -> NSImage? {
+        guard let s = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1600] as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    private func trim(_ m: ComposeMedia) {
+        guard isOpen, !busy, !uploading, !adding, !changing, mediaSheet == nil, let window else { return }
+        let source = m.from ?? m, key = self.key
+        guard let url = source.file else { return }
+        changing = true
+        let sheet = ComposeTrimSheet(url: url, at: m.cut) { [weak self] result in
+            guard let self else { return }
+            self.mediaSheet = nil
+            var ok = true
+            switch result {
+            case .success(let made):
+                if let made, self.isOpen, self.key == key, let new = ComposeMedia(trimmed: made.url, from: source, cut: made.range) {
+                    new.captions = m.captions
+                    self.replace(m, with: new)
+                }
+            case .failure:
+                ok = false
+            }
+            self.changed(ok || self.key != key, "Sweeter couldn’t trim this video.")
+        }
+        mediaSheet = sheet
+        if let w = sheet.window { window.beginSheet(w) }
+        sheet.begin()
+    }
+
+    /// A crop or a trim is over: what waited for it goes on (as after Fit),
+    /// or, when it failed, is let go.
+    private func changed(_ ok: Bool, _ problem: String) {
+        changing = false
+        let after = afterChange
+        afterChange = []
+        if !ok {
+            letGo()
+            say(problem + (after.contains { $0.sends } ? " Nothing was sent." : ""))
+        }
+        for next in after where ok || !next.sends {
+            if uploading { afterBytes.append(next.then) } else { next.then() }
+        }
+    }
+
+    /// Captions: an .srt file to pick, or, when there is one, to change or remove.
+    private func captions(_ m: ComposeMedia, _ tile: ComposeMediaTile, from anchor: NSView) {
+        guard isOpen, !busy, !uploading else { return }
+        guard m.captions != nil else { return chooseCaptions(m, tile) }
+        let menu = NSMenu()
+        captionsFor = (m, tile)
+        for (title, action) in [("Choose Another File…", #selector(captionsAgain)), ("Remove Captions", #selector(captionsRemoved))] {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            i.target = self
+            menu.addItem(i)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.isFlipped ? anchor.bounds.height + 4 : -4), in: anchor)
+    }
+
+    @objc private func captionsAgain() {
+        if let (m, tile) = captionsFor { chooseCaptions(m, tile) }
+    }
+
+    @objc private func captionsRemoved() {
+        guard let (m, tile) = captionsFor, !busy else { return }
+        m.captions = nil
+        tile.refresh()
+        sync()
+    }
+
+    private func chooseCaptions(_ m: ComposeMedia, _ tile: ComposeMediaTile) {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [ComposeCaptions.type]
+        panel.message = "Captions for this video, as an .srt file."
+        panel.beginSheetModal(for: window) { [weak self, weak tile] response in
+            guard response == .OK, let self, self.isOpen, !self.busy, let url = panel.url else { return }
+            guard let data = ComposeCaptions.read(url) else { return self.say("“\(url.lastPathComponent)” doesn’t read as captions. X takes .srt files.") }
+            m.captions = (url.lastPathComponent, data)
+            tile?.refresh()
+            self.sync()
         }
     }
 

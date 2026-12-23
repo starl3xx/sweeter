@@ -4524,6 +4524,7 @@
     let profStack = null; // { handle, key, col, levels } while X Pro has profile stacks open for Sweeter
     let profToken = 0;
     let settleTimer = 0; // settleAfterProfile
+    let profOpening = 0; // how many profiles X Pro is still opening
 
     // The best copy of the person Sweeter has: X Pro’s profile, or the
     // author record of any loaded post.
@@ -4562,6 +4563,7 @@
       renderProfile();
       profScroll.focus({ preventScroll: true });
       const still = () => !!prof && prof.token === token;
+      profOpening++;
       xpro.openProfile({ handle, postId: prof.postId, mapping: mappingFor(prof.key), hint: prof.postId && prof.key ? hintFor(prof.postId, prof.key) : null, still }).then((r) => {
         if (r.pushed) {
           if (profStack) profStack.levels++;
@@ -4585,7 +4587,7 @@
           prof.addAfter = false;
           addProfileColumn();
         }
-      });
+      }).finally(() => profOpening--);
     }
 
     // Add as Column: X Pro’s profile stack becomes a column next to the
@@ -4709,7 +4711,8 @@
     function returnToReader(back) {
       if (!back) return;
       if (!rd) {
-        setReader(back.rd);
+        // A new token: a load still queued for it would start too soon.
+        setReader(Object.assign(back.rd, { token: ++rdToken }));
         // The body may have come while the profile was in front.
         const full = rd.state === 'ready' ? null : articleOf(rd.id);
         if (full) Object.assign(rd, { post: full, state: 'ready' });
@@ -4718,7 +4721,7 @@
         renderReader(false);
         rdScroll.scrollTop = back.top;
         rdScroll.focus({ preventScroll: true });
-        if (rd.state !== 'failed' && !rd.find) loadReader(rd, 900);
+        if (rd.state !== 'failed' && !rd.find) loadReader(rd, true);
       }
       dropReader(back);
     }
@@ -4736,13 +4739,13 @@
       applyReaderStyle();
       renderReader(true);
       rdScroll.focus({ preventScroll: true });
-      loadReader(rd, 0);
+      loadReader(rd, false);
     }
 
-    // What the open reader still needs from X Pro. `rest`: ms to leave X Pro
-    // first, while it closes a profile (settleAfterProfile): both open and
-    // close levels of a stack.
-    function loadReader({ post, key, token }, rest) {
+    // What the open reader still needs from X Pro. `settle`: first let X Pro
+    // finish opening and closing the profile that was in front, however long
+    // it takes (settleAfterProfile): both open and close levels of a stack.
+    function loadReader({ post, key, token }, settle) {
       const full = articleOf(post.id);
       // The body and every embedded post: nothing to load.
       if (full && embedsLoaded(full)) return;
@@ -4756,7 +4759,7 @@
       if (full && Array.from(cols.values()).some((c) => c.detail && c.detail.id === post.id)) return;
       if (full && rdTried.has(post.id)) return;
       rdLoads = rdLoads.then(async () => {
-        if (rest) await new Promise((done) => setTimeout(done, rest));
+        while (settle && rd && rd.token === token && (profOpening || holds.has('profile'))) await new Promise((done) => setTimeout(done, 100));
         // Closed, or another article, while it waited; or all there now.
         if (!rd || rd.token !== token) return;
         const now = articleOf(post.id);

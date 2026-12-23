@@ -23,57 +23,49 @@
   // letters, so Chinese or Japanese text right after it is not taken in.
   const URL_AT = /https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%\u00C0-\u024F\u0400-\u04FF]+/iy;
   const BR = /<br\s*\/?>/iy;
-  const MARKS = [['***', 'em', 'strong'], ['**', 'strong'], ['__', 'strong'], ['~~', 's'], ['*', 'em'], ['_', 'em']];
 
   const at = (re, s, i) => {
     re.lastIndex = i;
     return re.exec(s);
   };
 
-  // Where the stars that open at i close, or -1. Stars come in runs, read
-  // whole: one after a space opens emphasis inside this one, and a later
-  // run closes the inner ones first (**a ***b*** c**, **g *h***).
-  function closingStars(s, i, n) {
-    const inner = [];
-    let j = i + n;
-    if (j >= s.length || /\s/.test(s[j])) return -1;
-    while ((j = s.indexOf('*', j)) >= 0) {
-      if (s[j - 1] === '\\') {
-        j++;
-        continue;
-      }
-      let end = j;
-      while (s[end] === '*') end++;
-      const before = /\s/.test(s[j - 1]);
-      const after = end >= s.length || /\s/.test(s[end]);
-      let left = end - j;
-      if (before && !after) inner.push(left);
-      else if (!before) {
-        while (inner.length && left >= inner[inner.length - 1]) left -= inner.pop();
-        // Two stars never close one: they are a pair of their own.
-        if (!inner.length && left >= n && !(n === 1 && left === 2)) return end - left;
-      }
-      j = end;
+  // Bold, italic and strikethrough, by CommonMark's own method ("process
+  // emphasis"): `parts` holds HTML strings and runs of markers { c, n, open,
+  // close }. Each run that can close takes a run before it that can open;
+  // what is left over is text. One difference: a run of its own length comes
+  // before a nearer one, so a stray star inside bold stays a star.
+  function opener(parts, j) {
+    const b = parts[j];
+    let near = -1;
+    for (let i = j - 1; i >= 0; i--) {
+      const a = parts[i];
+      if (!a.open || a.c !== b.c || !a.n || (b.c === '~' && a.n < 2)) continue;
+      if (a.n === b.n) return i;
+      // A run that both opens and closes doesn't pair up to three with
+      // another (*a**b* is one italic, not two).
+      const odd = (a.close || b.open) && (a.n + b.n) % 3 === 0 && (a.n % 3 || b.n % 3);
+      if (near < 0 && (!odd || b.c === '~')) near = i;
     }
-    return -1;
+    return near;
   }
-
-  // Where the marker that opens at i closes, or -1.
-  function closing(s, i, mark) {
-    if (mark[0] === '*') return closingStars(s, i, mark.length);
-    const n = mark.length;
-    const from = i + n;
-    if (from >= s.length || /\s/.test(s[from])) return -1;
-    // An underscore inside a word is part of it (snake_case).
-    if (mark[0] === '_' && i > 0 && WORD.test(s[i - 1])) return -1;
-    for (let j = s.indexOf(mark, from + 1); j >= 0; j = s.indexOf(mark, j + 1)) {
-      if (/\s/.test(s[j - 1]) || s[j - 1] === '\\') continue;
-      // One underscore inside a pair of them is the pair's.
-      if (n === 1 && (s[j + 1] === mark || s[j - 1] === mark)) continue;
-      if (mark[0] === '_' && j + n < s.length && WORD.test(s[j + n])) continue;
-      return j;
+  function emphasis(parts) {
+    for (let j = 0; j < parts.length; j++) {
+      const b = parts[j];
+      while (b.close && b.n >= (b.c === '~' ? 2 : 1)) {
+        const i = opener(parts, j);
+        if (i < 0) break;
+        const a = parts[i];
+        const two = a.n > 1 && b.n > 1;
+        const tag = b.c === '~' ? 's' : two ? 'strong' : 'em';
+        a.after = '<' + tag + '>' + (a.after || '');
+        b.before = (b.before || '') + '</' + tag + '>';
+        a.n -= two ? 2 : 1;
+        b.n -= two ? 2 : 1;
+        // Runs between the two can't pair with anything outside them.
+        for (let k = i + 1; k < j; k++) if (parts[k].c) parts[k].open = false;
+      }
     }
-    return -1;
+    return parts.map((p) => (typeof p === 'string' ? p : (p.before || '') + p.c.repeat(p.n) + (p.after || ''))).join('');
   }
 
   // An address without the sentence's own punctuation after it: a closing
@@ -93,10 +85,10 @@
     const s = String(src == null ? '' : src);
     const level = depth || 0;
     if (s.length > INLINE_MAX || level > 5) return escapeHtml(s);
-    let out = '';
+    const parts = [];
     let text = '';
     const flush = () => {
-      out += escapeHtml(text);
+      if (text) parts.push(escapeHtml(text));
       text = '';
     };
     for (let i = 0; i < s.length; ) {
@@ -119,7 +111,7 @@
         if (j >= 0) {
           flush();
           const code = s.slice(i + n, j);
-          out += '<code>' + escapeHtml(/^ .*\S.* $/.test(code) ? code.slice(1, -1) : code) + '</code>';
+          parts.push('<code>' + escapeHtml(/^ .*\S.* $/.test(code) ? code.slice(1, -1) : code) + '</code>');
           i = j + n;
         } else {
           text += ticks;
@@ -132,7 +124,7 @@
         if (m) {
           flush();
           // No link inside a link.
-          out += link(m[2], inline(m[1], level + 1).replace(/<\/?a\b[^>]*>/g, ''));
+          parts.push(link(m[2], inline(m[1], level + 1).replace(/<\/?a\b[^>]*>/g, '')));
           i += m[0].length;
           continue;
         }
@@ -141,7 +133,7 @@
         const m = at(BR, s, i);
         if (m) {
           flush();
-          out += '<br>';
+          parts.push('<br>');
           i += m[0].length;
           continue;
         }
@@ -150,7 +142,7 @@
         const url = e > 0 ? s.slice(i + 1, e) : '';
         if (/^https?:\/\/[^\s<]+$/i.test(url)) {
           flush();
-          out += link(url, escapeHtml(url));
+          parts.push(link(url, escapeHtml(url)));
           i = e + 1;
           continue;
         }
@@ -161,31 +153,29 @@
           const url = trimUrl(m[0]);
           if (/^https?:\/\/[^/?#]/i.test(url)) {
             flush();
-            out += link(url, escapeHtml(url));
+            parts.push(link(url, escapeHtml(url)));
             i += url.length;
             continue;
           }
         }
       }
-      const mark = MARKS.find((m) => s.startsWith(m[0], i));
-      if (mark) {
-        const j = closing(s, i, mark[0]);
-        if (j > 0) {
-          flush();
-          const tags = mark.slice(1);
-          out += tags.map((t) => '<' + t + '>').join('') + inline(s.slice(i + mark[0].length, j), level + 1) + tags.reverse().map((t) => '</' + t + '>').join('');
-          i = j + mark[0].length;
-        } else {
-          text += mark[0];
-          i += mark[0].length;
-        }
+      if (c === '*' || c === '_' || c === '~') {
+        let n = 1;
+        while (s[i + n] === c) n++;
+        const prev = s[i - 1] || ' ';
+        const next = s[i + n] || ' ';
+        // An underscore inside a word is part of it (snake_case).
+        const inWord = c === '_' && WORD.test(prev) && WORD.test(next);
+        flush();
+        parts.push({ c, n, open: !inWord && !/\s/.test(next), close: !inWord && !/\s/.test(prev) });
+        i += n;
         continue;
       }
       text += c;
       i++;
     }
     flush();
-    return out;
+    return emphasis(parts);
   }
 
   // ---------- tables ----------
@@ -266,7 +256,7 @@
       if (!rule && /^ *(?:[-*+]|\d{1,9}[.)])[ \t]/.test(line)) {
         if (item >= 0 && pad >= item + 2) return null; // a list in a list
         item = pad;
-      } else if (!open) item = -1;
+      } else if (rule || /^ {0,3}(#{1,6}[ \t]|>)/.test(line) || (!open && pad < 2)) item = -1; // the list ended
       if (rule) {
         out.push({ t: 'hr' });
         open = null;

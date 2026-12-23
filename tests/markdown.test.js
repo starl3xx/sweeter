@@ -28,7 +28,8 @@ test('markdown: plain blocks are read; what it doesn’t know stays as written',
     { t: 'ul', html: 'a' }, { t: 'ul', html: 'b' }, { t: 'ol', html: 'c' }, { t: 'quote', html: 'q<br>r' }, { t: 'hr' },
   ]);
   eq(M.blocks(' - a\n - b\n\ntext\n\n  - c').map((b) => b.t), ['ul', 'ul', 'p', 'ul']);
-  for (const src of ['- a\n    - nested', '- a\n  - nested', '- a\n\n  - nested', '1. a\n   - nested\n2. b', '<div>hi</div>', '![pic](https://example.com/p.png)', '| a | b |\n|---|']) eq(M.blocks(src), [{ t: 'code', text: src, lang: '' }]);
+  eq(M.blocks('- a\n\n# H\n\n  - c\n\n---\n   - d').map((b) => b.t), ['ul', 'h1', 'ul', 'hr', 'ul']);
+  for (const src of ['- a\n\n  more of a\n\n  - nested', '- a\n    - nested', '- a\n  - nested', '- a\n\n  - nested', '1. a\n   - nested\n2. b', '<div>hi</div>', '![pic](https://example.com/p.png)', '| a | b |\n|---|']) eq(M.blocks(src), [{ t: 'code', text: src, lang: '' }]);
   eq(M.blocks(''), []);
   eq(M.blocks(null), []);
   eq(M.blocks('\n \n'), []);
@@ -39,6 +40,9 @@ test('markdown: text styles, and no markup from the author', () => {
   eq(M.inline('**a** __b__ *c* _d_ ~~e~~ ***f*** **g *h***'), '<strong>a</strong> <strong>b</strong> <em>c</em> <em>d</em> <s>e</s> <em><strong>f</strong></em> <strong>g <em>h</em></strong>');
   eq(M.inline('**a ***b*** c** *d **e** f* **g*h**'), '<strong>a <em><strong>b</strong></em> c</strong> <em>d <strong>e</strong> f</em> <strong>g*h</strong>');
   eq(M.inline('**a** ** b ** *c\\*d* **e'), '<strong>a</strong> ** b ** <em>c*d</em> **e');
+  eq(M.inline('**a *b c** d'), '<strong>a *b c</strong> d'); // a stray star inside
+  eq(M.inline('**a中*文***'), '<strong>a中<em>文</em></strong>');
+  eq(M.inline('*a**b* **a**b** ~a~ ~~~~ __init__ _a_b ~~*x*~~'), '<em>a**b</em> <strong>a</strong>b** ~a~ ~~~~ <strong>init</strong> _a_b <s><em>x</em></s>');
   eq(M.inline('snake_case_name 5 * 3 * 2 \\*no\\* **open'), 'snake_case_name 5 * 3 * 2 *no* **open');
   eq(M.inline('中**文**字'), '中<strong>文</strong>字');
   eq(M.inline('``a ` b`` `x'), '<code>a ` b</code> `x');

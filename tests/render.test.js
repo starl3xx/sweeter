@@ -212,3 +212,22 @@ test('action bar stamps narrow-column drop breakpoints instead of relying on :ha
   const four = R.acts(p, ctx({ settings: Object.assign({}, ctx().settings, { barOpen: false, barCopy: false, barMore: false, barBookmark: false }) }));
   ok(!four.includes('data-drop='), '4 items: nothing drops');
 });
+
+test('an article’s tables and code (render.js)', () => {
+  const post = (body) => Object.assign(N.post(F.tweet({ text: 'x' }), 0), { article: { title: 'T', preview: '', image: null, body } });
+  const long = 'A longer remark that wraps';
+  const html = R.articlePage(post([
+    { t: 'h3', html: 'Small' },
+    { t: 'table', align: ['', 'right', ''], head: ['A', 'B', 'C'], rows: [['1', '&amp;', long], ['日本語日本語日本', '2', '']] },
+    { t: 'code', text: 'if a < 1: pass', lang: 'py' },
+    { t: 'code', text: '<b>', lang: '"><i>' },
+  ]), ctx());
+  ok(html.includes('<h4>Small</h4>'), html);
+  ok(html.includes('<thead><tr><th scope="col">A</th><th class="right short" scope="col">B</th><th scope="col">C</th></tr></thead><tbody><tr><td>1</td><td class="right short">&amp;</td><td>' + long + '</td></tr>'), html);
+  ok(html.includes('<span>Python</span><button type="button" data-cmd="rd-copy"'), html);
+  ok(html.includes('<code><span class="kk">if</span> a &lt; <span class="kn">1</span>: <span class="kk">pass</span></code>'), html);
+  ok(html.includes('<span>&quot;&gt;&lt;i&gt;</span>') && html.includes('<code>&lt;b&gt;</code>') && !html.includes('<i>'), html);
+  // A table's words count in the reading time; no header row, no thead.
+  const words = R.articlePage(post([{ t: 'table', align: [''], head: null, rows: [['word '.repeat(460)]] }]), ctx());
+  ok(words.includes('2 min read') && !words.includes('<thead>'), 'reading time');
+});

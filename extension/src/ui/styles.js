@@ -18,6 +18,7 @@
     --pill:rgba(0,0,0,.56); --pill-fg:#FFFFFF; --sheet:#FFFFFF; --field:#F5F5F5; --shadow:rgba(0,0,0,.25);
     --accent-solid:#4590E6; --accent-solid-press:#3D80CC; --on-accent:#FFFFFF; --img-ring:rgba(0,0,0,.08); --ring:rgba(0,0,0,.08); --thumb:rgba(0,0,0,.34);
     --thread:#CFD3D8;
+    --ck:#0B5CAD; --cs:#19693A; --cn:#9A4600; --cc:#5F6368;
     --glow-sky:rgba(126,192,250,.30); --glow-pink:rgba(238,90,142,.20); --glow-shadow:rgba(238,90,142,.22);`;
   const DARK = `
     --bg:#262626; --sub:#1A1A1A; --tint:#45484C; --div:#404040; --sep:#333333;
@@ -26,6 +27,7 @@
     --fav-on:#EB6C6C; --rt-on:var(--rt); --pill:rgba(0,0,0,.3); --side:#1C1C1E; --sheet:#2E2E30; --field:#1A1A1A; --shadow:rgba(0,0,0,.6);
     --img-ring:rgba(255,255,255,.08); --ring:rgba(255,255,255,.1); --thumb:rgba(255,255,255,.38);
     --thread:#4A4D52;
+    --ck:#9CCBFF; --cs:#9BE0AE; --cn:#FFC48A; --cc:#BDBDBD;
     --glow-sky:rgba(126,192,250,.22); --glow-pink:rgba(238,90,142,.18); --glow-shadow:rgba(238,90,142,.35);`;
 
   // Accent color, contrast and pure black (from Ivory’s theme options).
@@ -603,7 +605,34 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .rd-body blockquote{margin:0 0 1em;padding:.1em 0 .1em 1em;border-left:3px solid var(--accent);color:var(--t2);font-style:italic}
 .rd-body a{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
 .rd-body hr{border:0;height:1px;background:var(--sep);margin:2em 0}
-.rd-body pre{margin:0 0 1em;padding:12px 14px;border-radius:8px;background:var(--quote);overflow-x:auto;white-space:pre;font:.8em/1.55 ui-monospace,"SF Mono",Menlo,monospace}
+.rd-body h4{font-size:1em;line-height:1.35;font-weight:700;margin:1.2em 0 .3em}
+/* Code: its language and Copy above it. --ck, --cs, --cn and --cc color
+   keywords, strings, numbers and comments (4.5:1 on --quote in every theme,
+   tests/themes.test.js). */
+.rd-code{margin:0 0 1.3em;border-radius:8px;background:var(--quote);overflow:hidden}
+.rd-ch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 0 14px;color:var(--t2);font:12px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+.rd-ch span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-ch button{flex:none;height:24px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--t2);font:500 12px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;cursor:pointer}
+.rd-ch button:hover{background:var(--bg);color:var(--t1)}
+.rd-body pre{margin:0;padding:6px 14px 12px;border-radius:0 0 8px 8px;overflow-x:auto;white-space:pre;overflow-wrap:normal;font:.8em/1.55 ui-monospace,"SF Mono",Menlo,monospace;tab-size:4}
+.app.native .rd-body pre,.app.native .rd-tbl{-webkit-user-select:text;user-select:text;cursor:auto}
+.kk{color:var(--ck)}
+.ks{color:var(--cs)}
+.kn{color:var(--cn)}
+.kc{color:var(--cc)}
+/* A table wider than the page scrolls in its own box. */
+.rd-tbl{margin:0 0 1.3em;border:1px solid var(--div);border-radius:8px;overflow-x:auto;overscroll-behavior-x:contain}
+.rd-tbl table{width:100%;border-collapse:collapse;font-size:.83em;line-height:1.45;font-variant-numeric:tabular-nums}
+.rd-tbl :is(th,td){min-width:6.5em;padding:.55em .8em;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.rd-tbl :is(th,td) + :is(th,td){border-left:1px solid var(--sep)}
+.rd-tbl th{background:var(--quote);font-weight:600}
+.rd-tbl tr + tr td,.rd-tbl thead + tbody td{border-top:1px solid var(--sep)}
+.rd-tbl .short{min-width:0;white-space:nowrap}
+.rd-tbl .right{text-align:right}
+.rd-tbl .center{text-align:center}
+.rd-body :not(pre) > code{padding:.1em .3em;border-radius:4px;background:var(--quote);font:.88em ui-monospace,"SF Mono",Menlo,monospace}
+.rd-tbl th code{background:var(--bg)}
+.rd-tbl:focus-visible,.rd-body pre:focus-visible{outline:2px solid var(--accent-hl);outline-offset:-2px}
 .rd-fig{margin:0 0 1.3em}
 .rd-fig.multi{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .rd-fig.multi figcaption{grid-column:1/-1}

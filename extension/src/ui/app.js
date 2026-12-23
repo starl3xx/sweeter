@@ -559,6 +559,7 @@
     // Here, because persist() runs from the start.
     let prefsWatch = false;
     let prefsPush = 0;
+    let persistTimer = 0; // persistSoon
 
     // Anonymous usage counts (Mac app only, through TelemetryDeck): a name
     // and a few short values Sweeter chooses, never anything from X.
@@ -1004,7 +1005,6 @@
     window.addEventListener('resize', () => fitWidth());
     if ('ResizeObserver' in window) new ResizeObserver(() => fitWidth()).observe(colsEl);
 
-    let persistTimer = 0;
     function persist() {
       if (persistTimer) {
         clearTimeout(persistTimer);
@@ -4574,10 +4574,11 @@
       ['photos', 'Photos', ['UserPhotoTimeline', 'UserMedia']],
       ['videos', 'Videos', ['UserVideoTimeline']],
     ];
-    let prof = null; // { handle, id, key, postId, tab, status, xpro, confirm, token }
+    let prof = null; // { handle, id, key, postId, tab, status, xpro, confirm, token, back }
     let profStack = null; // { handle, key, col, levels } while X Pro has profile stacks open for Sweeter
     let profToken = 0;
     let settleTimer = 0; // settleAfterProfile
+    let profOpening = 0; // how many profiles X Pro is still opening
 
     // The best copy of the person Sweeter has: X Pro’s profile, or the
     // author record of any loaded post.
@@ -4598,7 +4599,17 @@
       const f = from || {};
       const u = personOf(handle);
       const token = ++profToken;
-      prof = { handle, id: (u && u.id) || null, key: f.key || (profStack && profStack.key) || null, postId: f.postId || null, tab: 'posts', status: 'loading', xpro: !!profStack, confirm: null, token };
+      // The profile shows under the reader, so the reader goes first, and
+      // comes back at the same line when the profile closes. One person’s
+      // profile after another keeps the way back.
+      let back = (prof && prof.back) || null;
+      if (rd) {
+        dropReader(back);
+        back = { rd, top: rdScroll.scrollTop };
+        store.pinDetail(rd.id);
+        closeReader();
+      }
+      prof = { handle, id: (u && u.id) || null, key: f.key || (profStack && profStack.key) || null, postId: f.postId || null, tab: 'posts', status: 'loading', xpro: !!profStack, confirm: null, token, back };
       store.watch(handle, prof.id);
       holds.add('profile');
       profBack.hidden = false;
@@ -4606,6 +4617,7 @@
       renderProfile();
       profScroll.focus({ preventScroll: true });
       const still = () => !!prof && prof.token === token;
+      profOpening++;
       xpro.openProfile({ handle, postId: prof.postId, mapping: mappingFor(prof.key), hint: prof.postId && prof.key ? hintFor(prof.postId, prof.key) : null, still }).then((r) => {
         if (r.pushed) {
           if (profStack) profStack.levels++;
@@ -4629,7 +4641,7 @@
           prof.addAfter = false;
           addProfileColumn();
         }
-      });
+      }).finally(() => profOpening--);
     }
 
     // Add as Column: X Pro’s profile stack becomes a column next to the
@@ -4654,7 +4666,7 @@
       // X Pro closed that stack level itself (a profile X Pro already
       // showed was not one Sweeter opened, so it is not counted).
       if (profStack && --profStack.levels <= 0) profStack = null;
-      if (prof === p0) closeProfile();
+      if (prof === p0) closeProfile(true);
       toast('@' + p0.handle + ' is a column now');
     }
 
@@ -4664,7 +4676,9 @@
       if (prof) prof.addAfter = true;
     }
 
-    function closeProfile() {
+    // stay: the columns are what to look at next, not the article the
+    // profile was opened from.
+    function closeProfile(stay) {
       if (!prof) return;
       const p = prof;
       prof = null;
@@ -4674,6 +4688,8 @@
       closeProfileStack();
       settleAfterProfile();
       app.focus({ preventScroll: true });
+      if (stay) dropReader(p.back);
+      else returnToReader(p.back);
       resumeWelcome();
     }
 
@@ -4743,6 +4759,29 @@
       if (rd) store.pinDetail(rd.id);
     }
 
+    // The reader a profile was opened from: its own state, kept as it was
+    // (a thread’s page can’t be made again from the store). What it still
+    // waited for (the body, or posts it embeds) goes on loading.
+    function returnToReader(back) {
+      if (!back) return;
+      if (!rd) {
+        setReader(back.rd);
+        // The body may have come while the profile was in front.
+        const full = rd.state === 'ready' ? null : articleOf(rd.id);
+        if (full) Object.assign(rd, { post: full, state: 'ready' });
+        rdBack.hidden = false;
+        applyReaderStyle();
+        renderReader(false);
+        rdScroll.scrollTop = back.top;
+        rdScroll.focus({ preventScroll: true });
+        if (rd.state !== 'failed' && !rd.find) loadReader(rd, true);
+      }
+      dropReader(back);
+    }
+    function dropReader(back) {
+      if (back) store.unpinDetail(back.rd.id);
+    }
+
     function openReader(post, key) {
       if (!post || !post.article) return;
       closePop();
@@ -4753,6 +4792,14 @@
       applyReaderStyle();
       renderReader(true);
       rdScroll.focus({ preventScroll: true });
+      loadReader(rd, false);
+    }
+
+    // What the open reader still needs from X Pro. `settle`: first let X Pro
+    // finish opening and closing the profile that was in front, however long
+    // it takes (settleAfterProfile): both open and close levels of a stack.
+    function loadReader({ post, key, token }, settle) {
+      const full = articleOf(post.id);
       // The body and every embedded post: nothing to load.
       if (full && embedsLoaded(full)) return;
       // X Pro loaded this conversation without the body: asking again won’t
@@ -4764,23 +4811,42 @@
       // and a level opened and closed over it would close the pane’s too.
       if (full && Array.from(cols.values()).some((c) => c.detail && c.detail.id === post.id)) return;
       if (full && rdTried.has(post.id)) return;
+      // Only the last load asked for counts: one queued before a profile
+      // came in front would start too soon after it.
+      const load = (rd.load = (rd.load || 0) + 1);
+      const current = () => !!rd && rd.token === token && rd.load === load;
       rdLoads = rdLoads.then(async () => {
+        while (settle && current() && (profOpening || holds.has('profile'))) await new Promise((done) => setTimeout(done, 100));
         // Closed, or another article, while it waited; or all there now.
-        if (!rd || rd.token !== token) return;
+        if (!current()) return;
         const now = articleOf(post.id);
-        if (now && embedsLoaded(now)) return rd.state === 'ready' ? renderReader(false) : readerDetail(post.id);
-        const hold = 'article:' + token;
+        if (now && (embedsLoaded(now) || rdTried.has(post.id))) return rd.state === 'ready' ? renderReader(false) : readerDetail(post.id);
+        const hold = 'article:' + token + ':' + load; // its own: an earlier load lets go of its hold late
         holds.add(hold);
         try {
           const r = await xpro.loadArticle({ id: post.id, handle: post.author.handle, mapping: target(key).m, hint: hintFor(post.id, key), ready: () => !!articleOf(post.id), settled: () => embedsLoaded(articleOf(post.id)) });
           if (r.ok) rdTried.add(post.id);
-          else readerFailed(token, r.reason);
+          else if (current()) readerFailed(token, r.reason);
         } catch (e) {
-          readerFailed(token, 'error');
+          if (current()) readerFailed(token, 'error');
         } finally {
           setTimeout(() => holds.delete(hold), 900);
         }
       });
+    }
+
+    // Once nothing loads for this reader and no profile opened from it is in
+    // front (nor another article opened from that profile), opening or
+    // closing: an action of its bar can act in X Pro.
+    async function readerIdle(token) {
+      const saved = () => !!prof && !!prof.back && prof.back.rd.token === token;
+      const settling = () => !!rd && rd.token === token && !prof && (profOpening > 0 || holds.has('profile'));
+      const away = () => saved() || settling();
+      for (let seen = null; seen !== rdLoads; ) {
+        seen = rdLoads;
+        await seen;
+        while (away()) await new Promise((done) => setTimeout(done, 100));
+      }
     }
 
     // ---------- a thread as an article ----------
@@ -11554,6 +11620,9 @@
         case 'rd-close':
           closeReader();
           break;
+        case 'rd-copy':
+          copyText(el.closest('.rd-code').querySelector('code').textContent, 'Code copied');
+          break;
         case 'rd-smaller':
           readerSize(-1);
           break;
@@ -11905,17 +11974,17 @@
       }
       // A person (avatar, name, handle, @mention, a notification’s faces)
       // opens their profile sheet; ⌘-click still opens x.com.
-      const who = t.closest('a.avl, a.nm, a.hd, .tx a.m, .minis a, a.who, .rtop a');
+      const who = t.closest('a.avl, a.nm, a.hd, .tx a.m, .rd-body a.m, .minis a, a.who, .rtop a');
       if (who && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         const handle = who.dataset.user || handleOf(who.getAttribute('href'));
+        // Someone only an article names: X Pro has no link to open them by,
+        // and Sweeter nothing to show, so theirs is a link to x.com.
+        if (handle && who.closest('.rd-body') && !personOf(handle) && !xpro.linksTo(handle)) return;
         if (handle) {
           e.preventDefault();
           const pc = who.closest('.cell[data-id]');
           const pcol = who.closest('.col');
           if (pc) selectCell(pc, false);
-          // The author of an article: the profile sheet shows under the
-          // reader, so the reader goes first.
-          if (who.closest('.rd')) closeReader();
           openProfile(handle, { postId: pc ? pc.dataset.id : null, key: pcol ? pcol.dataset.key : null });
           return;
         }
@@ -11999,13 +12068,14 @@
         };
         const name = act.dataset.act;
         if (inReader && name !== 'copy' && name !== 'open') {
-          // Once that load is done, and only while this reader is open; a
-          // redrawn bar acts through its current button.
+          // Once that load is done, and only while this reader is open (or
+          // comes back from a profile); a redrawn bar acts through its
+          // current button.
           const tok = rd && rd.token;
           const slot = tok + ':' + name; // per reader: a closed one blocks nothing
           if (rdQueued.has(slot)) return;
           rdQueued.add(slot);
-          rdLoads.then(() => {
+          readerIdle(tok).then(() => {
             rdQueued.delete(slot);
             if (!rd || rd.token !== tok) return;
             if (act.isConnected) return runAct();

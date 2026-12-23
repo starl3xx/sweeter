@@ -270,6 +270,54 @@
     return out;
   }
 
+  // X's own translation of a post. It arrives inside the post when X
+  // translates it by itself, so Sweeter asks for nothing. Read as X Pro
+  // reads it (its bundles, 2026-12-23): the text is escaped, the indices
+  // count code points, preview_translation is the start of a long one, and
+  // no media link is in it. An entity whose place doesn't hold its own words
+  // is left out: drawn there, it would replace others. hide: links to drop
+  // (the quoted post's, the article's, the media's); tags: the original's
+  // smart tags, which the translation doesn't list. Its text on success, or
+  // the field names X sent (odd), for the app's log.
+  const UNNAMED_LANG = new Set(['mis', 'mul', 'qam', 'und', 'zxx']);
+  let langNames = null;
+  function langName(code) {
+    if (!code || UNNAMED_LANG.has(code)) return '';
+    try {
+      langNames = langNames || new Intl.DisplayNames(['en'], { type: 'language' });
+      const name = langNames.of(code);
+      return name && name !== code && name.toLowerCase() !== 'root' ? name : '';
+    } catch (e) {
+      return '';
+    }
+  }
+  function translation(r, original, hide, tags) {
+    const g = r.grok_translated_post_with_availability;
+    if (g && !g.is_available) return null;
+    const d = g ? g.data : r.grok_translated_post;
+    if (!g && !d) return null;
+    const text = d && (d.translation || d.preview_translation);
+    if (typeof text !== 'string' || !text.trim()) return { odd: Object.keys(g || {}).concat(Object.keys(d || {})).join(',').slice(0, 200) };
+    if (text.trim() === String(original || '').trim()) return null;
+    const cps = Array.from(text);
+    const holds = (e, words) => !!(e && e.indices && words) && cps.slice(e.indices[0], e.indices[1]).join('').toLowerCase().endsWith(String(words).toLowerCase());
+    const es = d.entities || {};
+    const entities = {
+      hashtags: (es.hashtags || []).filter((e) => holds(e, e && e.text)),
+      symbols: (es.symbols || []).filter((e) => holds(e, e && e.text)),
+      urls: (es.urls || []).filter((e) => holds(e, e && e.url)),
+      user_mentions: (es.user_mentions || []).filter((e) => holds(e, e && e.screen_name)),
+      media: noteMedia(text, hide.map((url) => ({ url }))),
+      smarttags: noteMedia(text, (tags || []).map((t) => Object.assign({}, t, { url: t.text }))),
+    };
+    return {
+      html: richText(text, entities, null, { hideUrls: hide }),
+      plain: plainText(text, null, entities),
+      from: String(d.localized_source_language || langName(d.source_language || (r.legacy || {}).lang) || ''),
+      lang: String(d.destination_language || ''),
+    };
+  }
+
   // Real bold and italic in a long post (note_tweet richtext, written with
   // X's composer formatting). Its tags count UTF-16 units, unlike the
   // entities beside them, which count code points: X's composer measures
@@ -609,6 +657,7 @@
     const quoted = !depth && r.quoted_status_result ? post(r.quoted_status_result.result, 1) : null;
     const id = r.rest_id || legacy.id_str;
     const createdMs = snowflakeMs(id);
+    const tr = translation(r, text, hideUrls.concat(((legacy.entities || {}).media || []).map((m) => m.url).filter(Boolean)), entities.smarttags);
 
     return {
       id,
@@ -620,6 +669,10 @@
       // For an edit: the text as written, with its bold and italic.
       editable: editableText(text, range, entities, hideUrls, styles),
       lang: legacy.lang || '',
+      // X's translation { html, plain, from, lang }, or null. html, plain, and
+      // lang above stay the author's own.
+      tr: tr && !tr.odd ? tr : null,
+      trOdd: (tr && tr.odd) || '',
       source: sourceName(r.source),
       replyTo: legacy.in_reply_to_screen_name || null,
       replyToId: legacy.in_reply_to_status_id_str || null,

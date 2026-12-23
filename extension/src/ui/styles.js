@@ -265,6 +265,16 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .tx a.m,.tx a.u{color:var(--accent)}
 .tx a.m{font-weight:600}
 .tx a.h{color:var(--t3)}
+/* X's translation: its line, then the words (one element, so they swap) */
+.wds{display:contents}
+.trl{display:flex;align-items:center;gap:4px;white-space:nowrap;margin-top:2px;color:var(--t3);font-size:.86em;line-height:1.35}
+.trl svg{width:1.05em;height:1.05em;flex:none}
+.trl span:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.trl button{position:relative;flex:none;border:0;background:none;padding:0;color:var(--accent);font:inherit;cursor:pointer}
+.trl button::after{content:"";position:absolute;inset:-5px -6px}
+.trl button:hover{text-decoration:underline}
+.trl+.tx{margin-top:1px}
+.rd-title+.trl{margin:0 0 14px;font-size:14px}
 /* long posts fold to a few lines until opened */
 .tx.long:not(.open){display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .more{display:block;justify-self:start;text-align:left;border:0;background:none;padding:3px 0 0;color:var(--accent);font:inherit;font-size:.9em;font-weight:600;cursor:pointer}
@@ -309,7 +319,7 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .quote .tx{-webkit-line-clamp:6;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
 .quote .qm{float:right;width:calc(var(--fs) * 3.6);height:calc(var(--fs) * 3.6);object-fit:cover;border-radius:4px;margin:3px 0 4px 8px;background:var(--sub)}
 .quote::after{content:"";display:block;clear:both}
-.quote .tx+.qart{margin-top:4px}
+.quote .tx+.qart,.quote .wds+.qart{margin-top:4px}
 .qal{display:flex;align-items:center;gap:4px;color:var(--t3);font-size:.88em;font-weight:600}
 .qal svg{width:12px;height:12px}
 .qat{color:var(--t1);font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

@@ -23,6 +23,7 @@
     quoteMedia: true,
     badges: true,
     longPosts: 'collapsed',
+    translations: true, // a post X translated shows the translation, with “Show original”
     repostLabel: 'above',
     actions: 'hover',
     // The action bar's items (Settings ▸ General ▸ Action bar).
@@ -401,6 +402,7 @@
       { k: 'select', key: 'dateFormat', label: 'Date format', opts: [['relative', 'Relative'], ['absolute', 'Absolute']] },
       { k: 'select', key: 'repostLabel', label: 'Reposts', opts: [['above', '“Name reposted” above, like X Pro'], ['below', '“Reposted by” below, like Tweetbot']] },
       { k: 'select', key: 'longPosts', label: 'Long posts', opts: [['collapsed', 'Fold after a few lines'], ['expanded', 'Show in full']], note: 'Posts longer than 280 characters. “Show more” opens one.' },
+      { k: 'check', key: 'translations', label: 'Translations', text: 'Show X’s translations of posts', note: 'X sends some posts already translated into your language, by your settings on X. “Show original” above one switches it back.' },
       { k: 'select', key: 'actions', label: 'Post action buttons', opts: [['always', 'Show always'], ['hover', 'Show on mouseover']] },
       { k: 'sep' },
       { k: 'check', key: 'round', label: 'Avatars', text: 'Round avatars' },
@@ -492,7 +494,7 @@
   ];
   // What a layout holds: Sweeter’s own arrangement, never X Pro’s decks.
   const LAYOUT_KEYS = ['colDigest', 'colFilters', 'colWidths', 'colTitles', 'colIcons', 'colTints', 'colModes', 'colAlerts', 'colMedia', 'colGrid', 'views', 'merges', 'groups', 'group', 'fit', 'snap', 'density'];
-  const REBUILD = new Set(['density', 'barReply', 'barRepost', 'barLike', 'barViews', 'barBookmark', 'barMore', 'barCopy', 'barOpen', 'actions', 'tickerPrices', 'muteNotes', 'dedupe', 'repostLabel', 'longPosts', 'badges', 'dateFormat', 'counts', 'obscureSensitive', 'media', 'autoplayVideo', 'autoplayGifs', 'cards', 'quoteMedia']);
+  const REBUILD = new Set(['density', 'barReply', 'barRepost', 'barLike', 'barViews', 'barBookmark', 'barMore', 'barCopy', 'barOpen', 'actions', 'tickerPrices', 'muteNotes', 'dedupe', 'repostLabel', 'longPosts', 'translations', 'badges', 'dateFormat', 'counts', 'obscureSensitive', 'media', 'autoplayVideo', 'autoplayGifs', 'cards', 'quoteMedia']);
   const REPLY_OPTIONS = ['Everyone', 'Accounts you follow', 'Accounts you follow and who they follow', 'Only accounts you mention', 'Verified accounts'];
   // The picker’s categories (emoji-test.txt’s groups), each with its symbol.
   const EMO_TABS = [['recent', 'clock', 'Frequently used'], ['Smileys & Emotion', 'emoji'], ['People & Body', 'people'], ['Animals & Nature', 'paw'], ['Food & Drink', 'fork'], ['Travel & Places', 'plane'], ['Activities', 'football'], ['Objects', 'bulb'], ['Symbols', 'hash'], ['Flags', 'flag']];
@@ -851,6 +853,9 @@
     let toastTimer = 0;
     // Long posts the reader opened (they stay open across redraws).
     const expanded = new Set();
+    // Translated posts the reader switched back to the author’s own words.
+    const originals = new Set();
+    const wordsOf = (p) => R.words(p, { settings, originals });
     // True while X Pro’s own composer is on screen: keys and clicks go to X Pro.
     let passthrough = false;
     // True while Sweeter has a conversation open in X Pro for a moment (to
@@ -2612,6 +2617,7 @@
     function build(b, posts, ctx) {
       tplEl.innerHTML = R.block(b, ctx, posts || (b.kind === 'thread' ? b.posts : null));
       const node = tplEl.content.firstElementChild;
+      if (b.kind === 'post') noteTranslation(b.post);
       node.dataset.key = b.key;
       node.dataset.sort = b.sortIndex;
       node.__b = b;
@@ -2753,7 +2759,7 @@
       // The post that was on top before this refresh; new posts land above it.
       const prevFirst = pinned && dataChanged && c.rendered ? firstNode(c) : null;
 
-      const ctx = { settings: colSettings(c), now: Date.now(), viewer, expanded };
+      const ctx = { settings: colSettings(c), now: Date.now(), viewer, expanded, originals };
       const wanted = new Set();
       let prev = null;
       let boundary = null;
@@ -2917,7 +2923,7 @@
           for (const [host, m, i] of own) {
             const vid = m.type !== 'photo';
             const attr = vid ? ' data-video="' + h(safeUrl(m.videoUrl || '')) + '" data-i="' + i + '"' : ' data-photo="' + h(sized(m.url, 'orig')) + '" data-i="' + i + '"';
-            html += '<div class="cell gt" data-id="' + h(host.id) + '" data-sort="' + h(b.sortIndex) + '" data-url="' + h(safeUrl(host.url)) + '" title="' + h(host.author.name + ': ' + (host.plain || '').slice(0, 140)) + '">' +
+            html += '<div class="cell gt" data-id="' + h(host.id) + '" data-sort="' + h(b.sortIndex) + '" data-url="' + h(safeUrl(host.url)) + '" title="' + h(host.author.name + ': ' + (wordsOf(host).plain || '').slice(0, 140)) + '">' +
               '<div class="gph' + (vid ? ' gv' : '') + '"' + attr + '><img src="' + h(sized(m.url, 'small')) + '" alt="' + h(m.alt || '') + '" loading="lazy" decoding="async">' + (vid ? icon('play') : '') + '</div></div>';
             n++;
           }
@@ -3151,9 +3157,9 @@
       const base = { subtitle: titleOf(c.vid), thread: c.vid, sound: mode === 'sound' };
       const at = (b) => Object.assign({ key: b.key }, base);
       for (const b of fresh) {
-        if (b.kind === 'notification') native.notify(Object.assign({ title: b.n.plain, body: b.n.target ? b.n.target.plain : '', url: b.n.target ? b.n.target.url : b.n.url }, at(b)));
-        else if (b.kind === 'post') native.notify(Object.assign({ title: b.post.author.name + ' (@' + b.post.author.handle + ')', body: b.post.plain, url: b.post.url, post: true }, at(b)));
-        else if (b.kind === 'thread' && b.posts[0]) native.notify(Object.assign({ title: b.posts[0].author.name + ' (@' + b.posts[0].author.handle + ')', body: b.posts[0].plain, url: b.posts[0].url, post: true }, at(b)));
+        if (b.kind === 'notification') native.notify(Object.assign({ title: b.n.plain, body: b.n.target && !b.n.target.unavailable ? wordsOf(b.n.target).plain : '', url: b.n.target ? b.n.target.url : b.n.url }, at(b)));
+        else if (b.kind === 'post') native.notify(Object.assign({ title: b.post.author.name + ' (@' + b.post.author.handle + ')', body: wordsOf(b.post).plain, url: b.post.url, post: true }, at(b)));
+        else if (b.kind === 'thread' && b.posts[0]) native.notify(Object.assign({ title: b.posts[0].author.name + ' (@' + b.posts[0].author.handle + ')', body: wordsOf(b.posts[0]).plain, url: b.posts[0].url, post: true }, at(b)));
       }
     }
 
@@ -3680,6 +3686,69 @@
       true,
     );
 
+    // “Show original” or “Show translation” on a post, a quoted post, or a
+    // thread in the reader: every copy on screen changes, in place, and the
+    // columns keep the reader's place.
+    function switchWords(btn) {
+      const id = btn.dataset.tr;
+      const whole = id === 'thread' && rd && rd.chain;
+      const ids = whole ? rd.chain.filter((p) => p.tr).map((p) => p.id) : [id];
+      const own = !ids.every((x) => originals.has(x));
+      for (const x of ids) {
+        if (own) originals.add(x);
+        else originals.delete(x);
+      }
+      // Focused only from the keyboard: a click leaves the keys with the app.
+      const focused = btn.getRootNode().activeElement === btn;
+      const places = readingPlaces();
+      const wanted = new Set(ids);
+      const roots = [app, ...[...popouts.values()].filter((rec) => !rec.w.closed).map((rec) => rec.root)];
+      for (const root of roots) {
+        for (const el of root.querySelectorAll('.wds[data-w]')) {
+          if (!wanted.has(el.dataset.w)) continue;
+          const cell = el.closest('.cell[data-id]');
+          const inQuote = !!el.closest('.quote');
+          const host = cell && findPost(cell.dataset.id);
+          const p = [host, host && host.quote, findPost(el.dataset.w), rd && rd.find && rd.find(el.dataset.w)].find((x) => x && x.id === el.dataset.w && x.tr);
+          if (!p) continue;
+          const had = focused && el.contains(btn);
+          const ctx = { settings, originals, expanded, focal: !inQuote && !!cell && cell.classList.contains('focal') };
+          const t = el.ownerDocument.createElement('template');
+          t.innerHTML = inQuote ? R.quoteText(p, ctx) : R.text(p, ctx);
+          const fresh = t.content.firstElementChild;
+          if (!fresh) continue;
+          el.replaceWith(fresh);
+          if (had) fresh.querySelector('[data-act="tr"]').focus({ preventScroll: true });
+        }
+      }
+      if (whole) {
+        remakeThread();
+        const again = rdPage.querySelector('[data-tr="thread"]');
+        if (focused && again) again.focus({ preventScroll: true });
+      }
+      places();
+      highlightFinds();
+    }
+    // The open thread's page again, in the words that show now.
+    function remakeThread() {
+      if (!rd || !rd.chain) return;
+      rd.post = threadArticle(rd.chain).post;
+      renderReader(false);
+    }
+
+    // For the app's log, once each: that a translation came, or that X sent
+    // one in fields Sweeter doesn't read (their names only).
+    const trSeen = new Set();
+    function noteTranslation(p) {
+      if (!p || p.unavailable) return;
+      const what = p.tr ? 'shown' : p.trOdd ? 'not read: ' + p.trOdd : '';
+      if (what && !trSeen.has(what) && native && native.log) {
+        trSeen.add(what);
+        native.log('translation ' + what);
+      }
+      if (p.quote) noteTranslation(p.quote);
+    }
+
     function rebuildAll() {
       postMutVer++;
       for (const c of cols.values()) {
@@ -3882,7 +3951,7 @@
       const colEl = cell.closest('.col');
       const c = colEl && colEl.dataset.vid ? cols.get(colEl.dataset.vid) : null;
       const t = cell.ownerDocument.createElement('template');
-      t.innerHTML = R.acts(p, { settings: c ? colSettings(c) : settings, now: Date.now(), viewer, expanded });
+      t.innerHTML = R.acts(p, { settings: c ? colSettings(c) : settings, now: Date.now(), viewer, expanded, originals });
       box.replaceWith(t.content.firstElementChild);
     }
     let lastOverRow = null;
@@ -4057,7 +4126,8 @@
         const token = ++lbSeq;
         lbToken = token;
         nativeLbOpen = true;
-        const text = post.plain.length > 280 ? post.plain.slice(0, 280) + '…' : post.plain;
+        const said = wordsOf(post).plain;
+        const text = said.length > 280 ? said.slice(0, 280) + '…' : said;
         native.openLightbox({
           token,
           items: items.map((m) => ({
@@ -4240,7 +4310,8 @@
       shadow.querySelector('.lb-next').hidden = !many;
       shadow.querySelector('.lb-orig').href = m.type === 'photo' ? sized(m.url, 'orig') : safeUrl(m.videoUrl);
       const p = lb.post;
-      const text = p.plain.length > 280 ? p.plain.slice(0, 280) + '…' : p.plain;
+      const said = wordsOf(p).plain;
+      const text = said.length > 280 ? said.slice(0, 280) + '…' : said;
       shadow.querySelector('.lb-cap').innerHTML =
         '<b>' + h(p.author.name) + '</b> @' + h(p.author.handle) + (text ? ' · ' + h(text) : '') +
         (m.alt ? '<span class="alt">ALT  ' + h(m.alt) + '</span>' : '') +
@@ -4368,7 +4439,7 @@
       const d = c.detail;
       if (!d || !c.dpane) return;
       const data = store.detail(d.id);
-      const ctx = { settings, now: Date.now(), viewer, expanded };
+      const ctx = { settings, now: Date.now(), viewer, expanded, originals };
       const focalCtx = Object.assign({}, ctx, { focal: true });
       let html = '';
       let focalSeen = false;
@@ -5021,7 +5092,7 @@
     // every post's paragraphs, pictures and videos, quoted post, or link.
     function threadArticle(chain) {
       const first = chain[0];
-      const line = String(first.plain || '').trim().split('\n')[0];
+      const line = String(wordsOf(first).plain || '').trim().split('\n')[0];
       const title = !line ? 'A thread by ' + first.author.name : line.length > 100 ? line.slice(0, 100).replace(/\s+\S*$/, '') + '…' : line;
       const body = [];
       const quotes = new Map();
@@ -5029,7 +5100,7 @@
       const plainOf = (html) => { const el = document.createElement('div'); el.innerHTML = html; return el.textContent.trim(); };
       let skip = title === line;
       for (const p of chain) {
-        for (const para of String(p.html || '').split(/(?:<br>\s*){2,}/)) {
+        for (const para of String(wordsOf(p).html || '').split(/(?:<br>\s*){2,}/)) {
           if (!para.replace(/<br>/g, '').trim()) continue;
           if (skip && plainOf(para) === title) {
             skip = false;
@@ -5045,7 +5116,10 @@
           body.push({ t: 'post', id: p.quote.id });
         } else if (p.card && p.card.url) body.push({ t: 'link', url: p.card.url });
       }
-      return { post: Object.assign({}, first, { article: { title, body, image: null, preview: '' } }), quotes };
+      // One line under the title switches the whole thread.
+      const abroad = settings.translations ? chain.filter((p) => p.tr) : [];
+      const tr = abroad.length ? R.trLine('thread', abroad[0].tr.from, abroad.every((p) => originals.has(p.id))) : '';
+      return { post: Object.assign({}, first, { article: { title, body, image: null, preview: '', line: tr } }), quotes };
     }
     function openThreadReader(c) {
       const d = c && c.detail;
@@ -5053,7 +5127,7 @@
       if (chain.length < 2) return;
       closePop();
       const t = threadArticle(chain);
-      setReader({ id: chain[0].id, post: t.post, key: c.vid, state: 'ready', token: ++rdToken, find: (id) => t.quotes.get(id) || embedded(id) });
+      setReader({ id: chain[0].id, post: t.post, key: c.vid, state: 'ready', token: ++rdToken, chain, find: (id) => t.quotes.get(id) || embedded(id) });
       rdBack.hidden = false;
       applyReaderStyle();
       renderReader(true);
@@ -5079,7 +5153,7 @@
 
     function renderReader(first) {
       if (!rd) return;
-      const ctx = { settings, now: Date.now(), viewer, expanded };
+      const ctx = { settings, now: Date.now(), viewer, expanded, originals };
       // A detached element of this document, not a template: a template's
       // content is another document, and moving a loading picture there
       // and back could restart it.
@@ -5272,7 +5346,7 @@
         const msg = p.status === 'failed' ? '' : p.xpro ? 'Loading ' + tab[1].toLowerCase() + ' from X Pro…' : '';
         return { html: '', foot: msg };
       }
-      const ctx = { settings, now: Date.now(), viewer, expanded };
+      const ctx = { settings, now: Date.now(), viewer, expanded, originals };
       return { html: t.sorted.map((b) => R.block(b, ctx, b.kind === 'thread' ? b.posts : null)).join(''), foot: '' };
     }
 
@@ -8123,7 +8197,7 @@
     // The column's list and foot, for the column or its own window.
     function scheduledView(c) {
       const list = store.xScheduled();
-      const ctx = { settings: colSettings(c), now: Date.now(), viewer, expanded };
+      const ctx = { settings: colSettings(c), now: Date.now(), viewer, expanded, originals };
       const shown = (list || []).filter((d) => !schedGoing.has(d.id));
       return {
         html: shown.map((d) => R.scheduled(d, ctx)).join(''),
@@ -9309,7 +9383,7 @@
     }
 
     function contextHTML(kind, p) {
-      const box = '<div class="qbox"><span class="nm">' + h(p.author.name) + '</span> <span class="hd">@' + h(p.author.handle) + '</span><div>' + (p.html || '') + '</div></div>';
+      const box = '<div class="qbox"><span class="nm">' + h(p.author.name) + '</span> <span class="hd">@' + h(p.author.handle) + '</span><div>' + (wordsOf(p).html || '') + '</div></div>';
       return kind === 'reply' ? '<div class="rto">Replying to <b>@' + h(p.author.handle) + '</b></div>' + box : box;
     }
 
@@ -9906,7 +9980,7 @@
         account: viewer && viewer.handle ? '@' + viewer.handle : '',
         name: (viewer && viewer.handle && (personOf(viewer.handle) || {}).name) || '',
         placeholder: c.kind === 'reply' ? 'Post your reply' : c.kind === 'quote' ? 'Add a comment' : c.kind === 'edit' ? 'Edit your post' : 'What’s happening?',
-        context: quoted ? { label: (c.kind === 'reply' ? 'Replying to @' : 'Quoting @') + p.author.handle, name: p.author.name || '', handle: '@' + p.author.handle, text: p.plain || '' } : null,
+        context: quoted ? { label: (c.kind === 'reply' ? 'Replying to @' : 'Quoting @') + p.author.handle, name: p.author.name || '', handle: '@' + p.author.handle, text: wordsOf(p).plain || '' } : null,
         note: c.kind === 'edit' ? cmpCtx.textContent.trim() : '',
         text: cmpText.value,
         bold: c.styles.bold,
@@ -12169,6 +12243,7 @@
       const prof = t.closest('[data-profile]');
       if (prof) return openUrl('https://x.com/' + encodeURIComponent(prof.dataset.profile));
       const act = t.closest('[data-act]');
+      if (act && act.dataset.act === 'tr') return switchWords(act);
       if (act) {
         const cell = act.closest('.cell[data-id]');
         if (!cell) return;
@@ -12436,7 +12511,7 @@
           },
           link: () => openUrl(link.getAttribute('href')),
           copyLink: () => copyText(p.url, 'Link copied'),
-          copyText: () => copyText(p.plain, 'Text copied'),
+          copyText: () => copyText(wordsOf(p).plain, 'Text copied'),
           browser: () => openUrl(p.url),
           later: () => nativeAct({ action: 'readingList', url: p.url }, 'Added to Reading List', 'Reading List is not available'),
           xmenu: () => showPostXMenu(p.id, ref),
@@ -13003,7 +13078,7 @@
           }
         }
       }
-      const ctx = { settings: colSettings(c), now: Date.now(), viewer, expanded };
+      const ctx = { settings: colSettings(c), now: Date.now(), viewer, expanded, originals };
       // The main column’s Find is not the pop-out’s (and its Unread only
       // state is the column’s own, kept off the main column).
       const vis = visibleBlocks(s, Object.assign(Object.create(c), { findPred: null, findNote: null }));
@@ -13115,6 +13190,10 @@
       }
       const cell = t.closest('.cell[data-id]');
       const act = t.closest('[data-act]');
+      if (act && act.dataset.act === 'tr') {
+        e.preventDefault();
+        return switchWords(act);
+      }
       if (act && cell) {
         e.preventDefault();
         const id = cell.dataset.id;
@@ -13399,6 +13478,7 @@
       if (deferPersist) persistSoon();
       else persist();
       if (REBUILD.has(key) || R.avatarSmall(settings) !== avBefore) rebuildAll();
+      if (key === 'translations') remakeThread();
       if (key === 'fit' || key === 'snap' || key === 'alertsMuted') reportState();
       if (key === 'tips' && !val) signal('tipsOff');
       if (key === 'telemetry' && native && native.telemetry) native.telemetry(!!val);

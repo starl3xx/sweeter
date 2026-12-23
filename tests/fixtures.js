@@ -60,6 +60,8 @@ function tweet(opts) {
   }
   if (o.note) r.note_tweet = { note_tweet_results: { result: { id: 'n1', text: o.note.text, entity_set: o.note.entities || {} } } };
   if (o.card) r.card = { legacy: { name: o.card.name, url: o.card.url, binding_values: o.card.values } };
+  // As X Pro's own code reads it (2026-12-23); no real one is captured yet.
+  if (o.tr) r.grok_translated_post_with_availability = { is_available: true, data: Object.assign({ localized_source_language: 'Chinese', source_language: 'zh', entities: {} }, o.tr) };
   if (o.visibility) return { __typename: 'TweetWithVisibilityResults', tweet: r };
   return r;
 }

@@ -4293,6 +4293,14 @@
       native.act({ action: 'xPage', url }).then((r) => r || openUrl(url), () => openUrl(url));
     }
 
+    // Someone tagged in a photo, or whose video it is. X Pro links only to
+    // its list of them, whose links open nothing (seen 2026-12-23), so who
+    // it doesn't name elsewhere opens as x.com's own page.
+    function openTagged(handle) {
+      if (xpro.linksTo(handle)) openProfile(handle);
+      else xPage('https://x.com/' + handle);
+    }
+
     // An image's description over the image itself, as X's ALT badge shows it.
     function showAlt(btn) {
       const tile = btn.closest('.m');
@@ -4333,6 +4341,9 @@
             hls: (m.hls && safeUrl(m.hls)) || '',
             w: m.w || 0,
             h: m.h || 0,
+            // Who is in it, and whose video it is (render.js mediaNotes).
+            tags: (m.tags || []).map((t) => ({ name: t.name, handle: t.handle })),
+            from: m.from ? { name: m.from.name, handle: m.from.handle } : null,
           })),
           index: startIndex,
           at: at0 || 0,
@@ -13054,7 +13065,7 @@
           showAbout();
           break;
         case 'prof-web':
-          if (prof) openUrl('https://x.com/' + prof.handle);
+          if (prof) xPage('https://x.com/' + prof.handle);
           break;
         default:
           break;
@@ -13186,6 +13197,7 @@
           const pc = who.closest('.cell[data-id]');
           const pcol = who.closest('.col');
           if (pc) selectCell(pc, false);
+          if (who.closest('.mnote')) return openTagged(handle);
           openProfile(handle, { postId: pc ? pc.dataset.id : null, key: pcol ? pcol.dataset.key : null });
           return;
         }
@@ -15527,6 +15539,9 @@
             if (col && target && !col.view && !col.merge && !target.view && !target.merge) return moveTo(col, target);
             return;
           }
+          // A name in the photo viewer.
+          case 'lbPerson':
+            return /^\w{1,15}$/.test(arg || '') ? openTagged(arg) : undefined;
           case 'nativeClosed': {
             const [kind, tok] = String(arg || '').split('\n');
             const n = Number(tok);

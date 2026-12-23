@@ -457,6 +457,10 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             let lb = mediaLightbox ?? {
                 let w = MediaLightboxController()
                 w.onClose = { [weak self] token in self?.command("nativeClosed:lightbox\n\(token)") }
+                w.onPerson = { [weak self] handle in
+                    self?.view.window?.makeKeyAndOrderFront(nil)
+                    self?.command("lbPerson:\(handle)")
+                }
                 mediaLightbox = w
                 return w
             }()
@@ -2214,11 +2218,13 @@ final class LiveVideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, W
 
     /// x.com's navigation rail (Home, Search, Notifications…) would only
     /// wander off the video, so it is hidden and the player takes its width
-    /// (834 → 922 pt at a 1280 pt window; the chat keeps its own).
+    /// (834 → 922 pt at a 1280 pt window; the chat keeps its own). It was a
+    /// banner; in X's new site (seen 2026-12-23) it is the block beside the
+    /// page that holds the navigation with Home.
     static let railScript = """
     (() => {
       const style = document.createElement('style');
-      style.textContent = 'header[role="banner"]{display:none!important}';
+      style.textContent = 'header[role="banner"],body:has(main) div:has(nav a[href="/home"]):not(:has(main)){display:none!important}';
       (document.head || document.documentElement).appendChild(style);
     })();
     """

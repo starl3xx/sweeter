@@ -2302,20 +2302,27 @@
     return m ? m[1].toLowerCase() : null;
   }
 
+  // A link X Pro opens a person by. Those in a dialog (its list of tagged
+  // people) only close it (seen 2026-12-23).
+  const opens = (a, h) => hrefHandle(a) === h && allowed(a) && !a.closest('[role="dialog"]');
+
   // Whether X Pro shows this person, or a link to them, anywhere now:
   // without one, openProfile has no way in.
   function linksTo(handle) {
     const h = String(handle).toLowerCase();
-    return !!profileName(h) || Array.from(document.querySelectorAll('a[href]')).some((a) => hrefHandle(a) === h && allowed(a));
+    return !!profileName(h) || Array.from(document.querySelectorAll('a[href]')).some((a) => opens(a, h));
   }
 
   // The person’s name block in an open profile stack, and the stack itself
   // (the nearest ancestor holding a Close stack button).
   // Exact handle match (a name can contain “@other”; one handle can be the
-  // start of another), and never inside a delegated column.
+  // start of another), and never inside a delegated column. The handle is a
+  // text of its own, the last one that looks like one: “Follows you” comes
+  // right after it, with no space (seen 2026-12-23).
   function profileName(h) {
-    const re = new RegExp('@' + String(h).replace(/[^A-Za-z0-9_]/g, '') + '(?![A-Za-z0-9_])', 'i');
-    return Array.from(document.querySelectorAll('[data-testid="UserName"]')).find((n) => re.test(n.textContent || '') && allowed(n)) || null;
+    const at = '@' + String(h).toLowerCase();
+    const said = (n) => (leaves(n, (t) => /^@\w{1,15}$/.test(t)).pop() || { textContent: '' }).textContent.trim().toLowerCase();
+    return Array.from(document.querySelectorAll('[data-testid="UserName"]')).find((n) => said(n) === at && allowed(n)) || null;
   }
 
   function profileStack(h) {
@@ -2333,7 +2340,7 @@
   function knownFollowers(handle) {
     const h = String(handle).toLowerCase();
     const stack = profileStack(h);
-    const link = stack && Array.from(stack.querySelectorAll('a[href$="/followers_you_follow"]')).find((a) => (a.getAttribute('href') || '').toLowerCase() === '/' + h + '/followers_you_follow');
+    const link = stack && Array.from(stack.querySelectorAll('a[href$="/followers_you_follow"]')).find((a) => ((hrefPath(a) || {}).pathname || '').toLowerCase() === '/' + h + '/followers_you_follow');
     const text = link ? (link.textContent || '').replace(/\s+/g, ' ').trim() : '';
     if (!text) return null;
     return { text, pics: Array.from(link.querySelectorAll('img')).map((i) => i.src).filter((s) => /^https:\/\/pbs\.twimg\.com\//.test(s)).slice(0, 3) };
@@ -2356,7 +2363,7 @@
     const h = String(o.handle).toLowerCase();
     if (profileName(h)) return { ok: true, already: true };
     const pick = (root) => {
-      const links = Array.from(root.querySelectorAll('a[href]')).filter((a) => hrefHandle(a) === h && allowed(a));
+      const links = Array.from(root.querySelectorAll('a[href]')).filter((a) => opens(a, h));
       return links.find((a) => a.closest('[data-testid="Tweet-User-Avatar"]')) || links[0] || null;
     };
     let link = null;

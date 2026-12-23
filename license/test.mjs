@@ -39,11 +39,47 @@ const env = {
     put: async (k, v, o) => void store.set(k, { v, o }),
   },
 };
+// A stand-in for Stripe: sessions by id, one per idempotency key.
 const sent = [];
+const sessions = new Map();
+const byKey = new Map();
+let down = false;
+let failing = false; // Stripe answers, with an error it then keeps
+const busy = new Set();
+const failed500 = new Set();
+const mismatch = new Set();
+let made = 0;
 globalThis.fetch = async (u, init) => {
+  const url = new URL(u);
   sent.push({ u: String(u), init });
-  return new Response(JSON.stringify({ id: 'cs_test_abc12345', url: 'https://checkout.stripe.com/c/pay/cs_test_abc12345' }), { status: 200 });
+  if (down) return new Response('{}', { status: 503 });
+  const answer = (o, status = 200) => new Response(JSON.stringify(o), { status });
+  if (init.method === 'GET') {
+    const s = sessions.get(url.pathname.split('/').pop());
+    return s ? answer(s) : answer({ error: { code: 'resource_missing' } }, 404);
+  }
+  const idem = init.headers['Idempotency-Key'];
+  // As Stripe does: the same request while the first is under way is a 409.
+  if (busy.has(idem)) return answer({ error: { code: 'idempotency_key_in_use' } }, 409);
+  if (mismatch.has(idem)) return answer({ error: { type: 'idempotency_error' } }, 400);
+  if (failed500.has(idem)) return new Response('{}', { status: 500, headers: { 'Idempotent-Replayed': 'true' } });
+  if (failing) {
+    failed500.add(idem);
+    return answer({}, 500);
+  }
+  if (!byKey.has(idem)) {
+    busy.add(idem);
+    await new Promise((go) => setTimeout(go, 50));
+    busy.delete(idem);
+    const f = new URLSearchParams(init.body);
+    const id = 'cs_test_made' + String(++made).padStart(6, '0');
+    const s = { id, url: 'https://checkout.stripe.com/c/pay/' + id, status: 'open', payment_status: 'unpaid', created: Math.floor(Date.now() / 1000), client_reference_id: f.get('client_reference_id'), metadata: { product: f.get('metadata[product]'), edition: f.get('metadata[edition]') } };
+    sessions.set(id, s);
+    byKey.set(idem, s);
+  }
+  return answer(byKey.get(idem));
 };
+const pay = (id) => Object.assign(sessions.get(id), { status: 'complete', payment_status: 'paid', url: null });
 
 const BASE = 'https://starl3xx.fun/sweeter/license';
 const call = (path, init) => worker.fetch(new Request(BASE + path, init), env);
@@ -54,10 +90,13 @@ const signedEvent = (event, secret = env.STRIPE_WEBHOOK_SECRET, t = Math.floor(D
   const mac = crypto.createHmac('sha256', secret).update(t + '.' + raw).digest('hex');
   return { method: 'POST', body: raw, headers: { 'Stripe-Signature': 't=' + t + ',v1=' + mac } };
 };
-const paid = (over) => ({
-  type: 'checkout.session.completed',
-  data: { object: Object.assign({ id: 'cs_test_abc12345', client_reference_id: claim, payment_status: 'paid', metadata: { product: 'sweeter' } }, over) },
-});
+const event = (id, type = 'checkout.session.completed') => ({ type, data: { object: { id, payment_status: 'paid', metadata: { product: 'sweeter' } } } });
+const checkout = async (c) => (await call('/checkout', { method: 'POST', body: JSON.stringify({ claim: c }) })).json();
+const newClaim = () => {
+  const n = crypto.randomBytes(32).toString('hex');
+  return { nonce: n, claim: crypto.createHash('sha256').update(n).digest('hex') };
+};
+const first = 'cs_test_made000001';
 const parse = (key) => {
   const [p, s] = key.slice('SWEETER-'.length).split('.');
   const b = (x) => Buffer.from(x.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
@@ -74,6 +113,10 @@ await test('checkout makes a Stripe session for the claim', async () => {
   eq(form.get('mode'), 'payment');
   eq(form.get('line_items[0][price]'), 'price_test');
   eq(form.get('metadata[product]'), 'sweeter');
+  // Stripe sells it and files the tax; it refuses these with that on.
+  eq(form.get('managed_payments[enabled]'), 'true');
+  eq(sent[0].init.headers['Stripe-Version'], '2026-12-16.endive');
+  for (const k of form.keys()) ok(!/^(automatic_tax|tax_id_collection|payment_method_types|adaptive_pricing|invoice_creation|payment_intent_data)/.test(k), k);
   ok(form.get('success_url').startsWith(BASE + '/thanks?session_id='));
 });
 
@@ -89,21 +132,43 @@ await test('nothing to claim before the payment', async () => {
 });
 
 await test('a webhook with a wrong or old signature is refused', async () => {
-  eq((await call('/webhook', signedEvent(paid(), 'whsec_other'))).status, 400);
-  eq((await call('/webhook', signedEvent(paid(), undefined, Math.floor(Date.now() / 1000) - 600))).status, 400);
-  eq((await call('/webhook', { method: 'POST', body: JSON.stringify(paid()) })).status, 400);
+  eq((await call('/webhook', signedEvent(event(first), 'whsec_other'))).status, 400);
+  eq((await call('/webhook', signedEvent(event(first), undefined, Math.floor(Date.now() / 1000) - 600))).status, 400);
+  eq((await call('/webhook', { method: 'POST', body: JSON.stringify(event(first)) })).status, 400);
   eq((await call('/claim?nonce=' + nonce)).status, 404);
 });
 
-await test('an unpaid or foreign checkout signs nothing', async () => {
-  eq((await call('/webhook', signedEvent(paid({ id: 'cs_test_unpaid0001', payment_status: 'unpaid' })))).status, 200);
-  eq((await call('/webhook', signedEvent(paid({ id: 'cs_test_other00001', metadata: { product: 'griddle' } })))).status, 200);
-  ok(!store.has('session:cs_test_unpaid0001') && !store.has('session:cs_test_other00001'));
+await test('asking again gives the same open checkout, never a second one', async () => {
+  const a = await checkout(claim);
+  const [b, c] = await Promise.all([checkout(claim), checkout(claim)]);
+  eq([a.url, b.url, c.url], Array(3).fill(sessions.get(first).url));
+  const o = newClaim();
+  const [d, e] = await Promise.all([checkout(o.claim), checkout(o.claim)]);
+  ok(d.url && d.url === e.url, 'two first requests at once');
+  eq(made, 2);
+});
+
+await test('the event is not believed: an unpaid, foreign or unknown session signs nothing', async () => {
+  // The event says paid; Stripe says it isn't.
+  eq((await call('/webhook', signedEvent(event(first)))).status, 200);
+  sessions.set('cs_test_other00001', { id: 'cs_test_other00001', status: 'complete', payment_status: 'paid', created: 1, metadata: { product: 'griddle' } });
+  eq((await call('/webhook', signedEvent(event('cs_test_other00001')))).status, 200);
+  eq((await call('/webhook', signedEvent(event('cs_test_nobody0001')))).status, 200);
+  ok(![...store.keys()].some((k) => k.startsWith('session:') || k.startsWith('claim:')));
+});
+
+await test('Stripe out of reach: an error, so it is tried again', async () => {
+  down = true;
+  eq((await call('/webhook', signedEvent(event(first)))).status, 500);
+  eq((await call('/checkout', { method: 'POST', body: JSON.stringify({ claim }) })).status, 500);
+  down = false;
+  eq(made, 2, 'no new session');
 });
 
 let key = '';
 await test('a paid checkout: the Mac with the nonce claims a valid key', async () => {
-  eq((await call('/webhook', signedEvent(paid()))).status, 200);
+  pay(first);
+  eq((await call('/webhook', signedEvent(event(first)))).status, 200);
   const r = await call('/claim?nonce=' + nonce);
   eq(r.status, 200);
   key = (await r.json()).key;
@@ -117,9 +182,36 @@ await test('a paid checkout: the Mac with the nonce claims a valid key', async (
   eq(store.get('claim:' + claim).o, { expirationTtl: 604800 });
 });
 
-await test('a repeated webhook keeps the same key', async () => {
-  await call('/webhook', signedEvent(paid()));
+await test('a repeated webhook keeps the same key, even with nothing stored', async () => {
+  await call('/webhook', signedEvent(event(first)));
   eq((await (await call('/claim?nonce=' + nonce)).json()).key, key);
+  store.delete('session:' + first);
+  store.delete('claim:' + claim);
+  await Promise.all([call('/webhook', signedEvent(event(first))), call('/webhook', signedEvent(event(first, 'checkout.session.async_payment_succeeded')))]);
+  eq((await (await call('/claim?nonce=' + nonce)).json()).key, key);
+});
+
+await test('a paid checkout asked for again gives its key, not another charge', async () => {
+  store.delete('claim:' + claim);
+  eq(await checkout(claim), { paid: true });
+  eq((await (await call('/claim?nonce=' + nonce)).json()).key, key);
+  eq(made, 2);
+});
+
+await test('a slow payment waits; a failed or expired one can be tried again', async () => {
+  const o = newClaim();
+  const u = (await checkout(o.claim)).url;
+  const id = u.split('/').pop();
+  Object.assign(sessions.get(id), { status: 'complete', url: null, payment_intent: { status: 'processing' } });
+  eq(await checkout(o.claim), { processing: true });
+  ok((await (await call('/thanks?session_id=' + id)).text()).includes('still confirming'));
+  sessions.get(id).payment_intent.status = 'requires_payment_method';
+  ok((await (await call('/thanks?session_id=' + id)).text()).includes('didn’t go through'));
+  const second = (await checkout(o.claim)).url;
+  ok(second && second !== u);
+  sessions.get(second.split('/').pop()).status = 'expired';
+  const third = (await checkout(o.claim)).url;
+  ok(third && third !== second && third !== u);
 });
 
 await test('another nonce claims nothing', async () => {
@@ -128,14 +220,27 @@ await test('another nonce claims nothing', async () => {
   eq((await call('/claim?nonce=xyz')).status, 400);
 });
 
-await test('the thanks page shows the key; an unknown session waits up to the retry cap', async () => {
-  const r = await call('/thanks?session_id=cs_test_abc12345');
-  ok((await r.text()).includes(key));
-  const w = await (await call('/thanks?session_id=cs_test_zzzzzzzzzz')).text();
-  ok(w.includes('refresh') && w.includes('n=1') && !w.includes('SWEETER-'));
-  const stopped = await (await call('/thanks?session_id=cs_test_zzzzzzzzzz&n=20')).text();
-  ok(!stopped.includes('http-equiv="refresh"') && stopped.includes('Refresh'), 'stops meta refresh after retry cap');
-  eq((await call('/thanks?session_id=<script>')).status, 404);
+await test('the thanks page shows the key, before the webhook too', async () => {
+  ok((await (await call('/thanks?session_id=' + first)).text()).includes(key));
+  store.delete('session:' + first);
+  ok((await (await call('/thanks?session_id=' + first)).text()).includes(key));
+  for (const id of ['cs_test_zzzzzzzzzz', 'cs_test_other00001', 'cs_test_made000002', '<script>']) eq((await call('/thanks?session_id=' + id)).status, 404, id);
+});
+
+await test('an error Stripe keeps does not block the next try', async () => {
+  const o = newClaim();
+  const go = () => call('/checkout', { method: 'POST', body: JSON.stringify({ claim: o.claim }) });
+  failing = true;
+  eq([(await go()).status, (await go()).status], [500, 500]);
+  failing = false;
+  const before = made;
+  const [a, b] = await Promise.all([checkout(o.claim), checkout(o.claim)]);
+  ok(a.url && a.url === b.url, 'one checkout, for two tries at once');
+  eq(made, before + 1);
+  // The price changed after a failure: Stripe refuses the old name.
+  const n = newClaim();
+  mismatch.add('sweeter-' + n.claim + '-first');
+  ok((await checkout(n.claim)).url);
 });
 
 await test('a tampered key fails the signature', async () => {
@@ -150,6 +255,11 @@ await test('stripeSigned takes any of several v1 signatures', async () => {
   const mac = crypto.createHmac('sha256', 's').update(t + '.x').digest('hex');
   ok(await stripeSigned('x', 't=' + t + ',v1=' + 'a'.repeat(64) + ',v1=' + mac, 's'));
   ok(!(await stripeSigned('x', 't=' + t + ',v1=' + 'a'.repeat(64), 's')));
+});
+
+await test('oversized checkout and webhook bodies are rejected with 413', async () => {
+  eq((await call('/checkout', { method: 'POST', body: 'x'.repeat(5000) })).status, 413);
+  eq((await call('/webhook', { method: 'POST', body: 'x'.repeat(300000) })).status, 413);
 });
 
 if (process.argv[2]) {

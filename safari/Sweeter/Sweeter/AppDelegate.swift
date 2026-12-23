@@ -42,6 +42,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     static let showHideHotKey: (key: Int, mods: Int, label: String) = (kVK_ANSI_X, controlKey | optionKey | cmdKey, "⌃⌥⌘X")
     static let newPostHotKey: (key: Int, mods: Int, label: String) = (kVK_ANSI_N, controlKey | optionKey | cmdKey, "⌃⌥⌘N")
 
+    /// Back from the browser: a checkout paid for there (inert while free).
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Purchase.shared.resume()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Permission is asked for when alerts are turned on (the page calls
         // notifyRequest), not here: a prompt at launch has no context.
@@ -187,8 +192,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             updates.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
             menu.insertItem(updates, at: menu.index(of: about) + 1)
             // A paid Sweeter: buying and entering a key (Licensing.swift).
-            // Not shown while Sweeter is free.
-            if Licensing.enforced {
+            // Not shown while Sweeter is free, or to who keeps it free.
+            if Licensing.enforced, Licensing.entitlement() != .early {
                 let at = menu.index(of: about) + 2
                 let buy = NSMenuItem(title: "Unlock Sweeter…", action: #selector(unlockSweeter), keyEquivalent: "")
                 buy.target = self

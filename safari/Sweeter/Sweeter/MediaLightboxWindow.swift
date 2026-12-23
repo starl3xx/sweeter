@@ -1,0 +1,724 @@
+//
+//  MediaLightboxWindow.swift
+//  Sweeter
+//
+//  Native AppKit media viewer window for photos, videos, and GIFs:
+//  - Photos: instant large → orig upgrade, native NSScrollView pinch/pan/double-click
+//    zoom, Copy Image, Save Image, Share, Open Original, and neighbor preloading.
+//  - Videos & GIFs: native AVPlayerView with hardware decode, native PiP, smooth
+//    looping for GIFs, and immediate AVPlayer teardown on step/close.
+//
+
+import AVFoundation
+import AVKit
+import Cocoa
+
+// MARK: - Payload
+
+struct LightboxPayload: Decodable {
+    struct Item: Decodable {
+        let type: String // "photo" | "video" | "gif"
+        let url: String
+        let origUrl: String
+        let poster: String?
+        let alt: String?
+        let w: Double?
+        let h: Double?
+    }
+
+    let items: [Item]
+    let index: Int
+    let authorName: String
+    let authorHandle: String
+    let text: String
+    let postUrl: String?
+}
+
+// MARK: - Centered Zoomable Photo Scroll View
+
+private final class LightboxClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposedBounds)
+        guard let doc = documentView else { return rect }
+        let docFrame = doc.frame
+        if rect.size.width > docFrame.size.width {
+            rect.origin.x = (docFrame.size.width - rect.size.width) / 2
+        }
+        if rect.size.height > docFrame.size.height {
+            rect.origin.y = (docFrame.size.height - rect.size.height) / 2
+        }
+        return rect
+    }
+}
+
+private final class LightboxPhotoView: NSScrollView {
+    private let imageView = NSImageView()
+    private var naturalSize: NSSize = .zero
+    private var dragOrigin: NSPoint?
+    private var dragScrollOrigin: NSPoint = .zero
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let clip = LightboxClipView()
+        clip.drawsBackground = false
+        contentView = clip
+        drawsBackground = false
+        borderType = .noBorder
+        hasVerticalScroller = false
+        hasHorizontalScroller = false
+        allowsMagnification = true
+        minMagnification = 1.0
+        maxMagnification = 4.0
+
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.imageAlignment = .alignCenter
+        documentView = imageView
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    var currentImage: NSImage? { imageView.image }
+
+    func setImage(_ image: NSImage?, naturalSize hint: NSSize? = nil, preserveZoom: Bool = false) {
+        imageView.image = image
+        if let image {
+            naturalSize = hint.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? image.size
+        } else {
+            naturalSize = .zero
+        }
+        if !preserveZoom || magnification <= 1.001 {
+            magnification = 1.0
+            fitToBounds()
+        }
+    }
+
+    func fitToBounds() {
+        let avail = bounds.size
+        guard avail.width > 10, avail.height > 10 else { return }
+        let imgSize = naturalSize.width > 0 && naturalSize.height > 0 ? naturalSize : avail
+        let scale = min(avail.width / imgSize.width, avail.height / imgSize.height, 1.0)
+        let w = max(1, floor(imgSize.width * scale))
+        let h = max(1, floor(imgSize.height * scale))
+        imageView.frame = NSRect(x: 0, y: 0, width: w, height: h)
+        if magnification <= 1.001 {
+            magnification = 1.0
+            contentView.scroll(to: contentView.constrainBoundsRect(contentView.bounds).origin)
+            reflectScrolledClipView(contentView)
+        }
+    }
+
+    func zoom(by factor: CGFloat) {
+        let next = max(minMagnification, min(maxMagnification, magnification * factor))
+        animator().magnification = next
+    }
+
+    func resetZoom() {
+        animator().magnification = 1.0
+    }
+
+    override func layout() {
+        super.layout()
+        if magnification <= 1.001 { fitToBounds() }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            let pt = imageView.convert(event.locationInWindow, from: nil)
+            if magnification > 1.05 {
+                animator().magnification = 1.0
+            } else {
+                let target: CGFloat = naturalSize.width > imageView.frame.width * 1.15
+                    ? min(maxMagnification, max(1.8, naturalSize.width / max(1, imageView.frame.width)))
+                    : 2.0
+                animator().setMagnification(target, centeredAt: pt)
+            }
+            return
+        }
+        if magnification > 1.05 {
+            dragOrigin = event.locationInWindow
+            dragScrollOrigin = contentView.bounds.origin
+            NSCursor.closedHand.set()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin = dragOrigin, magnification > 1.05 else { return }
+        let dx = (event.locationInWindow.x - origin.x) / magnification
+        let dy = (event.locationInWindow.y - origin.y) / magnification
+        let proposed = NSPoint(x: dragScrollOrigin.x - dx, y: dragScrollOrigin.y - dy)
+        let clamped = contentView.constrainBoundsRect(NSRect(origin: proposed, size: contentView.bounds.size))
+        contentView.scroll(to: clamped.origin)
+        reflectScrolledClipView(contentView)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if dragOrigin != nil {
+            dragOrigin = nil
+            NSCursor.arrow.set()
+        }
+    }
+}
+
+// MARK: - Lightbox Window
+
+private final class LightboxNSWindow: NSWindow {
+    var onKey: ((NSEvent) -> Bool)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) == true { return }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        close()
+    }
+}
+
+// MARK: - Lightbox Window Controller
+
+@MainActor
+final class MediaLightboxController: NSObject, NSWindowDelegate {
+    private static let photoCache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 16
+        return c
+    }()
+
+    private let panel: LightboxNSWindow
+    private let photoView = LightboxPhotoView()
+    private let playerView = AVPlayerView()
+    private let spinner = NSProgressIndicator()
+    private let topBar = NSVisualEffectView()
+    private let countLabel = NSTextField(labelWithString: "")
+    private let captionBar = NSVisualEffectView()
+    private let captionLabel = NSTextField(wrappingLabelWithString: "")
+    private let dotsStack = NSStackView()
+
+    private var prevBtnRef: NSButton!
+    private var nextBtnRef: NSButton!
+    private var copyBtnRef: NSButton!
+    private var saveBtnRef: NSButton!
+    private var shareBtnRef: NSButton!
+    private var openBtnRef: NSButton!
+
+    private var payload: LightboxPayload?
+    private var currentIndex = 0
+    private var loadToken = 0
+    private var player: AVPlayer?
+    private var looper: AVPlayerLooper?
+    private var sharePicker: NSSharingServicePicker?
+
+    var window: NSWindow { panel }
+    var isVisible: Bool { panel.isVisible }
+
+    override init() {
+        panel = LightboxNSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+        configureWindow()
+        buildUI()
+    }
+
+    private func configureWindow() {
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.backgroundColor = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 1)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.titlebarSeparatorStyle = .none
+        panel.isReleasedWhenClosed = false
+        panel.minSize = NSSize(width: 480, height: 360)
+        panel.collectionBehavior = [.fullScreenAuxiliary]
+        panel.delegate = self
+        panel.onKey = { [weak self] event in self?.handleKey(event) ?? false }
+    }
+
+    private func makeBarButton(symbol: String, title: String, action: Selector) -> NSButton {
+        let btn = NSButton()
+        btn.translatesAutoresizingMaskIntoConstraints = false
+        btn.isBordered = false
+        btn.wantsLayer = true
+        btn.layer?.cornerRadius = 6
+        btn.layer?.backgroundColor = NSColor(white: 1, alpha: 0.08).cgColor
+        btn.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold))
+        btn.contentTintColor = .white
+        btn.toolTip = title
+        btn.setAccessibilityLabel(title)
+        btn.target = self
+        btn.action = action
+        NSLayoutConstraint.activate([
+            btn.widthAnchor.constraint(equalToConstant: 28),
+            btn.heightAnchor.constraint(equalToConstant: 26),
+        ])
+        return btn
+    }
+
+    private func buildUI() {
+        let root = NSView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 1).cgColor
+        panel.contentView = root
+
+        photoView.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(photoView)
+
+        playerView.translatesAutoresizingMaskIntoConstraints = false
+        playerView.controlsStyle = .floating
+        playerView.allowsPictureInPicturePlayback = true
+        playerView.showsFullScreenToggleButton = true
+        playerView.isHidden = true
+        root.addSubview(playerView)
+
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isDisplayedWhenStopped = false
+        root.addSubview(spinner)
+
+        topBar.translatesAutoresizingMaskIntoConstraints = false
+        topBar.material = .hudWindow
+        topBar.blendingMode = .withinWindow
+        topBar.state = .active
+        topBar.wantsLayer = true
+        topBar.layer?.cornerRadius = 10
+        topBar.layer?.masksToBounds = true
+        root.addSubview(topBar)
+
+        countLabel.translatesAutoresizingMaskIntoConstraints = false
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        countLabel.textColor = NSColor(white: 1, alpha: 0.85)
+
+        let pBtn = makeBarButton(symbol: "chevron.left", title: "Previous (←)", action: #selector(stepPrev))
+        let nBtn = makeBarButton(symbol: "chevron.right", title: "Next (→)", action: #selector(stepNext))
+        let cBtn = makeBarButton(symbol: "doc.on.doc", title: "Copy Image (⌘C)", action: #selector(copyCurrent))
+        let sBtn = makeBarButton(symbol: "square.and.arrow.down", title: "Save… (⌘S)", action: #selector(saveCurrent))
+        let shBtn = makeBarButton(symbol: "square.and.arrow.up", title: "Share", action: #selector(shareCurrent))
+        let oBtn = makeBarButton(symbol: "arrow.up.right.square", title: "Open Original", action: #selector(openOriginal))
+
+        let topStack = NSStackView(views: [pBtn, countLabel, nBtn, cBtn, sBtn, shBtn, oBtn])
+        topStack.orientation = .horizontal
+        topStack.alignment = .centerY
+        topStack.spacing = 6
+        topStack.translatesAutoresizingMaskIntoConstraints = false
+        topBar.addSubview(topStack)
+
+        prevBtnRef = pBtn
+        nextBtnRef = nBtn
+        copyBtnRef = cBtn
+        saveBtnRef = sBtn
+        shareBtnRef = shBtn
+        openBtnRef = oBtn
+
+        captionBar.translatesAutoresizingMaskIntoConstraints = false
+        captionBar.material = .hudWindow
+        captionBar.blendingMode = .withinWindow
+        captionBar.state = .active
+        captionBar.wantsLayer = true
+        captionBar.layer?.cornerRadius = 10
+        captionBar.layer?.masksToBounds = true
+        root.addSubview(captionBar)
+
+        captionLabel.translatesAutoresizingMaskIntoConstraints = false
+        captionLabel.font = .systemFont(ofSize: 12.5)
+        captionLabel.textColor = NSColor(white: 1, alpha: 0.88)
+        captionLabel.alignment = .center
+        captionLabel.maximumNumberOfLines = 4
+
+        dotsStack.orientation = .horizontal
+        dotsStack.alignment = .centerY
+        dotsStack.spacing = 6
+        dotsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let capStack = NSStackView(views: [captionLabel, dotsStack])
+        capStack.orientation = .vertical
+        capStack.alignment = .centerX
+        capStack.spacing = 6
+        capStack.translatesAutoresizingMaskIntoConstraints = false
+        captionBar.addSubview(capStack)
+
+        NSLayoutConstraint.activate([
+            topBar.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
+            topBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
+            topStack.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 8),
+            topStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -8),
+            topStack.topAnchor.constraint(equalTo: topBar.topAnchor, constant: 5),
+            topStack.bottomAnchor.constraint(equalTo: topBar.bottomAnchor, constant: -5),
+
+            photoView.topAnchor.constraint(equalTo: root.topAnchor, constant: 50),
+            photoView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            photoView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            photoView.bottomAnchor.constraint(equalTo: captionBar.topAnchor, constant: -10),
+
+            playerView.topAnchor.constraint(equalTo: root.topAnchor, constant: 50),
+            playerView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            playerView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            playerView.bottomAnchor.constraint(equalTo: captionBar.topAnchor, constant: -10),
+
+            spinner.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+
+            captionBar.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 20),
+            captionBar.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -20),
+            captionBar.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            captionBar.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+            captionBar.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
+
+            capStack.leadingAnchor.constraint(equalTo: captionBar.leadingAnchor, constant: 14),
+            capStack.trailingAnchor.constraint(equalTo: captionBar.trailingAnchor, constant: -14),
+            capStack.topAnchor.constraint(equalTo: captionBar.topAnchor, constant: 8),
+            capStack.bottomAnchor.constraint(equalTo: captionBar.bottomAnchor, constant: -8),
+        ])
+    }
+
+    private static func allowedMediaURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw),
+              url.scheme == "https",
+              let host = url.host,
+              host == "twimg.com" || host.hasSuffix(".twimg.com") else { return nil }
+        return url
+    }
+
+    func show(json: String, relativeTo parent: NSWindow?) {
+        guard let data = json.data(using: .utf8),
+              let p = try? JSONDecoder().decode(LightboxPayload.self, from: data),
+              !p.items.isEmpty else { return }
+
+        payload = p
+        currentIndex = max(0, min(p.index, p.items.count - 1))
+
+        if !panel.isVisible {
+            let screen = parent?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+            let w = min(1040, screen.width - 80)
+            let h = min(780, screen.height - 80)
+            let origin: NSPoint
+            if let pf = parent?.frame {
+                origin = NSPoint(
+                    x: max(screen.minX + 20, min(pf.midX - w / 2, screen.maxX - w - 20)),
+                    y: max(screen.minY + 20, min(pf.midY - h / 2, screen.maxY - h - 20))
+                )
+            } else {
+                origin = NSPoint(x: screen.midX - w / 2, y: screen.midY - h / 2)
+            }
+            panel.setFrame(NSRect(origin: origin, size: NSSize(width: w, height: h)), display: false)
+        }
+
+        panel.makeKeyAndOrderFront(nil)
+        renderCurrent()
+    }
+
+    func close() {
+        teardownVideo()
+        loadToken += 1
+        panel.orderOut(nil)
+    }
+
+    private func teardownVideo() {
+        player?.pause()
+        looper = nil
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        playerView.player = nil
+    }
+
+    private func renderCurrent() {
+        guard let payload, currentIndex >= 0, currentIndex < payload.items.count else { return }
+        let item = payload.items[currentIndex]
+        loadToken += 1
+        let token = loadToken
+        teardownVideo()
+
+        panel.title = payload.authorHandle.isEmpty ? "Media" : "@\(payload.authorHandle)"
+        let many = payload.items.count > 1
+        prevBtnRef.isHidden = !many
+        nextBtnRef.isHidden = !many
+        countLabel.isHidden = !many
+        countLabel.stringValue = many ? "\(currentIndex + 1) of \(payload.items.count)" : ""
+
+        let isPhoto = item.type == "photo"
+        copyBtnRef.isHidden = !isPhoto
+        photoView.isHidden = !isPhoto
+        playerView.isHidden = isPhoto
+
+        // Caption
+        let cap = NSMutableAttributedString()
+        if !payload.authorName.isEmpty {
+            cap.append(NSAttributedString(string: payload.authorName, attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), .foregroundColor: NSColor.white]))
+        }
+        if !payload.authorHandle.isEmpty {
+            cap.append(NSAttributedString(string: " @\(payload.authorHandle)", attributes: [.font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: NSColor(white: 1, alpha: 0.65)]))
+        }
+        if !payload.text.isEmpty {
+            cap.append(NSAttributedString(string: " · \(payload.text)", attributes: [.font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: NSColor(white: 1, alpha: 0.88)]))
+        }
+        if let alt = item.alt, !alt.isEmpty {
+            cap.append(NSAttributedString(string: "\nALT  \(alt)", attributes: [.font: NSFont.systemFont(ofSize: 11.5), .foregroundColor: NSColor(white: 1, alpha: 0.68)]))
+        }
+        captionLabel.attributedStringValue = cap
+        captionBar.isHidden = cap.length == 0 && !many
+
+        // Dots
+        for v in dotsStack.arrangedSubviews {
+            dotsStack.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
+        dotsStack.isHidden = !many
+        if many {
+            for i in 0..<payload.items.count {
+                let dot = NSView()
+                dot.translatesAutoresizingMaskIntoConstraints = false
+                dot.wantsLayer = true
+                dot.layer?.cornerRadius = 3
+                dot.layer?.backgroundColor = NSColor(white: 1, alpha: i == currentIndex ? 0.95 : 0.30).cgColor
+                NSLayoutConstraint.activate([
+                    dot.widthAnchor.constraint(equalToConstant: 6),
+                    dot.heightAnchor.constraint(equalToConstant: 6),
+                ])
+                dotsStack.addArrangedSubview(dot)
+            }
+        }
+
+        if isPhoto {
+            loadPhoto(item, token: token)
+            preloadNeighbors()
+        } else {
+            loadVideo(item)
+        }
+    }
+
+    private func loadPhoto(_ item: LightboxPayload.Item, token: Int) {
+        let hint = NSSize(width: item.w ?? 0, height: item.h ?? 0)
+        photoView.setImage(nil, naturalSize: hint)
+
+        if let cachedOrig = Self.photoCache.object(forKey: item.origUrl as NSString) {
+            spinner.stopAnimation(nil)
+            photoView.setImage(cachedOrig, naturalSize: hint)
+            return
+        }
+        if let cachedLarge = Self.photoCache.object(forKey: item.url as NSString) {
+            spinner.stopAnimation(nil)
+            photoView.setImage(cachedLarge, naturalSize: hint)
+        } else {
+            spinner.startAnimation(nil)
+        }
+
+        Task {
+            if Self.photoCache.object(forKey: item.url as NSString) == nil,
+               let largeURL = Self.allowedMediaURL(item.url) {
+                let largeImg: NSImage? = await Task.detached(priority: .userInitiated) {
+                    guard let data = await ViewController.download(largeURL) else { return nil }
+                    return NSImage(data: data)
+                }.value
+                if let largeImg {
+                    Self.photoCache.setObject(largeImg, forKey: item.url as NSString)
+                    if self.loadToken == token && self.photoView.currentImage == nil {
+                        self.spinner.stopAnimation(nil)
+                        self.photoView.setImage(largeImg, naturalSize: hint)
+                    }
+                }
+            }
+
+            if let origURL = Self.allowedMediaURL(item.origUrl), item.origUrl != item.url {
+                let origImg: NSImage? = await Task.detached(priority: .utility) {
+                    guard let data = await ViewController.download(origURL) else { return nil }
+                    return NSImage(data: data)
+                }.value
+                if let origImg {
+                    Self.photoCache.setObject(origImg, forKey: item.origUrl as NSString)
+                    if self.loadToken == token {
+                        self.spinner.stopAnimation(nil)
+                        self.photoView.setImage(origImg, naturalSize: hint, preserveZoom: true)
+                    }
+                }
+            }
+            if self.loadToken == token { self.spinner.stopAnimation(nil) }
+        }
+    }
+
+    private func preloadNeighbors() {
+        guard let items = payload?.items, items.count > 1 else { return }
+        for d in [-1, 1] {
+            let idx = (currentIndex + d + items.count) % items.count
+            let neighbor = items[idx]
+            guard neighbor.type == "photo",
+                  Self.photoCache.object(forKey: neighbor.url as NSString) == nil,
+                  let url = Self.allowedMediaURL(neighbor.url) else { continue }
+            Task {
+                let img: NSImage? = await Task.detached(priority: .background) {
+                    guard let data = await ViewController.download(url) else { return nil }
+                    return NSImage(data: data)
+                }.value
+                if let img { Self.photoCache.setObject(img, forKey: neighbor.url as NSString) }
+            }
+        }
+    }
+
+    private func loadVideo(_ item: LightboxPayload.Item) {
+        spinner.stopAnimation(nil)
+        guard let url = Self.allowedMediaURL(item.url) else { return }
+        let assetItem = AVPlayerItem(url: url)
+        if item.type == "gif" {
+            let queue = AVQueuePlayer()
+            looper = AVPlayerLooper(player: queue, templateItem: assetItem)
+            queue.isMuted = true
+            player = queue
+            playerView.controlsStyle = .none
+            playerView.player = queue
+            queue.play()
+        } else {
+            let av = AVPlayer(playerItem: assetItem)
+            player = av
+            playerView.controlsStyle = .floating
+            playerView.player = av
+            av.play()
+        }
+    }
+
+    // MARK: - Actions
+
+    @objc private func stepPrev() {
+        guard let count = payload?.items.count, count > 1 else { return }
+        currentIndex = (currentIndex - 1 + count) % count
+        renderCurrent()
+    }
+
+    @objc private func stepNext() {
+        guard let count = payload?.items.count, count > 1 else { return }
+        currentIndex = (currentIndex + 1) % count
+        renderCurrent()
+    }
+
+    @objc private func copyCurrent() {
+        guard let item = payload?.items[safe: currentIndex], item.type == "photo" else { return }
+        if let img = photoView.currentImage {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([img])
+            flashCopyCheck()
+            return
+        }
+        guard let url = Self.allowedMediaURL(item.origUrl) else { return }
+        Task {
+            let img: NSImage? = await Task.detached(priority: .userInitiated) {
+                guard let data = await ViewController.download(url) else { return nil }
+                return NSImage(data: data)
+            }.value
+            if let img {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([img])
+                self.flashCopyCheck()
+            }
+        }
+    }
+
+    private func flashCopyCheck() {
+        let orig = copyBtnRef.image
+        copyBtnRef.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Copied")?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .bold))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.copyBtnRef.image = orig
+        }
+    }
+
+    @objc private func saveCurrent() {
+        guard let item = payload?.items[safe: currentIndex],
+              let url = Self.allowedMediaURL(item.origUrl) ?? Self.allowedMediaURL(item.url) else { return }
+        let save = NSSavePanel()
+        save.nameFieldStringValue = ViewController.fileName(for: url)
+        save.canCreateDirectories = true
+        save.beginSheetModal(for: panel) { response in
+            guard response == .OK, let dest = save.url else { return }
+            Task {
+                await Task.detached(priority: .userInitiated) {
+                    guard let data = await ViewController.download(url) else { return }
+                    try? data.write(to: dest, options: .atomic)
+                }.value
+            }
+        }
+    }
+
+    @objc private func shareCurrent() {
+        guard let item = payload?.items[safe: currentIndex] else { return }
+        var shareItems: [Any] = []
+        if item.type == "photo", let img = photoView.currentImage {
+            shareItems.append(img)
+        } else if let url = Self.allowedMediaURL(item.origUrl) ?? Self.allowedMediaURL(item.url) {
+            shareItems.append(url)
+        }
+        guard !shareItems.isEmpty else { return }
+        let picker = NSSharingServicePicker(items: shareItems)
+        sharePicker = picker
+        picker.show(relativeTo: shareBtnRef.bounds, of: shareBtnRef, preferredEdge: .minY)
+    }
+
+    @objc private func openOriginal() {
+        guard let item = payload?.items[safe: currentIndex],
+              let url = Self.allowedMediaURL(item.origUrl) ?? Self.allowedMediaURL(item.url) else { return }
+        LinkOpener.open(url)
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if mods == .command {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c": copyCurrent(); return true
+            case "s": saveCurrent(); return true
+            case "0": photoView.resetZoom(); return true
+            case "=", "+": photoView.zoom(by: 1.35); return true
+            case "-": photoView.zoom(by: 1 / 1.35); return true
+            default: return false
+            }
+        }
+        switch event.keyCode {
+        case 53: // Esc
+            close()
+            return true
+        case 123: // Left
+            stepPrev()
+            return true
+        case 124: // Right
+            stepNext()
+            return true
+        case 49: // Space
+            if let player {
+                if player.timeControlStatus == .playing { player.pause() } else { player.play() }
+            } else {
+                close()
+            }
+            return true
+        default:
+            break
+        }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "m":
+            if let player { player.isMuted.toggle(); return true }
+        case "+", "=":
+            photoView.zoom(by: 1.35); return true
+        case "-":
+            photoView.zoom(by: 1 / 1.35); return true
+        case "0":
+            photoView.resetZoom(); return true
+        default:
+            break
+        }
+        return false
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        teardownVideo()
+        loadToken += 1
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}

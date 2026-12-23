@@ -2132,10 +2132,30 @@
     // ---------- icon and color picker ----------
     // Changes show at once on the column; Cancel (or Esc) puts back what was
     // there when the picker opened.
-    let ipState = null; // { vid, icon0, tint0 }
+    let ipState = null; // { vid, icon0, tint0, native }
     function openIconPicker(c) {
       closePop();
-      ipState = { vid: c.vid, icon0: (settings.colIcons || {})[c.vid] || '', tint0: (settings.colTints || {})[c.vid] || '' };
+      if (ipState) closePicker(false);
+      ipState = { vid: c.vid, icon0: (settings.colIcons || {})[c.vid] || '', tint0: (settings.colTints || {})[c.vid] || '', native: !!(native && native.openIconPicker) };
+      if (ipState.native) {
+        const s = store.get(c.key);
+        const look = typeof macLook === 'function' ? macLook() : { dark: true, solid: '#4590E6' };
+        native.openIconPicker({
+          vid: c.vid,
+          title: titleOf(c.vid),
+          defaultIcon: kindIcon(s),
+          icon: ipState.icon0,
+          tint: ipState.tint0,
+          dark: !!look.dark,
+          accent: look.solid || '#4590E6',
+          tints: TINTS.map(([id, label, light, dark]) => ({ id, label, light, dark })),
+          groups: COL_ICON_GROUPS.map(([name, items]) => ({
+            name,
+            items: items.map(([id, label, keywords]) => ({ id, label, keywords: keywords || '' })),
+          })),
+        });
+        return;
+      }
       ipBack.querySelector('.ip-q').value = '';
       ipBack.querySelector('.ip-colors').innerHTML =
         '<button type="button" role="radio" class="ipsw" data-ipt="" aria-label="No color" title="No color"><i class="none"></i></button>' +
@@ -2206,9 +2226,13 @@
     }
     function closePicker(keep) {
       if (!ipState) return;
-      const { vid, icon0, tint0 } = ipState;
+      const { vid, icon0, tint0, native: isNative } = ipState;
       ipState = null;
-      ipBack.hidden = true;
+      if (isNative && native && native.closeIconPicker) {
+        native.closeIconPicker(!!keep);
+      } else {
+        ipBack.hidden = true;
+      }
       if (!keep && cols.get(vid)) {
         if (((settings.colIcons || {})[vid] || '') !== icon0) setOwn('colIcons', vid, icon0);
         if (((settings.colTints || {})[vid] || '') !== tint0) setOwn('colTints', vid, tint0);
@@ -4025,7 +4049,28 @@
       closePop();
       for (const v of shadow.querySelectorAll('.m[data-auto] video')) v.pause();
       const at = items.indexOf((post.media || [])[index || 0]);
-      lb = { post, items, i: at < 0 ? 0 : at };
+      const startIndex = at < 0 ? 0 : at;
+      if (native && native.openLightbox) {
+        const text = post.plain.length > 280 ? post.plain.slice(0, 280) + '…' : post.plain;
+        native.openLightbox({
+          items: items.map((m) => ({
+            type: m.type,
+            url: m.type === 'photo' ? sized(m.url, 'large') : safeUrl(m.videoUrl),
+            origUrl: m.type === 'photo' ? sized(m.url, 'orig') : safeUrl(m.videoUrl),
+            poster: m.type === 'photo' ? '' : sized(m.url, 'small'),
+            alt: m.alt || '',
+            w: m.w || 0,
+            h: m.h || 0,
+          })),
+          index: startIndex,
+          authorName: (post.author && post.author.name) || '',
+          authorHandle: (post.author && post.author.handle) || '',
+          text,
+          postUrl: post.url || '',
+        });
+        return;
+      }
+      lb = { post, items, i: startIndex };
       lbEl.hidden = false;
       showLightbox();
     }
@@ -4209,6 +4254,7 @@
     }
 
     function closeLightbox() {
+      if (native && native.closeLightbox) native.closeLightbox();
       lbEl.hidden = true;
       lb = null;
       // A video stops now and releases its decoder; a photo goes once faded.
@@ -6749,6 +6795,7 @@
       settings[name] = next;
       persist();
       const c = cols.get(vid);
+      if (name === 'colIcons' && value) ensureCustomIcons();
       if (c) {
         applyLook(c);
         c.title.textContent = titleOf(vid);
@@ -12692,15 +12739,38 @@
       add('reload', 'Reload X Pro', 'Sweeter', () => location.reload());
       return out;
     }
+    let palettePending = null;
     const palette = Sweeter.palette ? Sweeter.palette.create({ root: app, icon, commands: paletteCommands, onClose: () => {
       if (!shadow.activeElement) app.focus({ preventScroll: true });
     } }) : null;
     function closePalette() {
+      if (native && native.closePalette) native.closePalette();
       if (palette && palette.isOpen()) palette.close();
     }
     function openPalette() {
-      if (!palette) return;
       closePop();
+      if (native && native.openPalette) {
+        const cmds = paletteCommands();
+        palettePending = new Map(cmds.map((c) => [c.id, c.run]));
+        const look = typeof macLook === 'function' ? macLook() : { dark: true, solid: '#4590E6', onAccent: '#FFFFFF' };
+        native.openPalette({
+          dark: !!look.dark,
+          accent: look.solid || '#4590E6',
+          onAccent: look.onAccent || '#FFFFFF',
+          commands: cmds.map((c) => ({
+            id: c.id,
+            title: c.title,
+            group: c.group || '',
+            keys: c.keys || '',
+            icon: c.icon || '',
+            enabled: c.enabled !== false,
+            danger: !!c.danger,
+            keywords: Array.isArray(c.keywords) ? c.keywords : c.keywords ? [String(c.keywords)] : [],
+          })),
+        });
+        return;
+      }
+      if (!palette) return;
       palette.open();
     }
 
@@ -14192,6 +14262,38 @@
             const col = fromVid && cols.get(fromVid);
             const target = toVid && layout.find((x) => x.vid === toVid);
             if (col && target && !col.view && !col.merge && !target.view && !target.merge) return moveTo(col, target);
+            return;
+          }
+          case 'paletteRun': {
+            const fn = palettePending && palettePending.get(arg);
+            palettePending = null;
+            if (fn) fn();
+            return;
+          }
+          case 'iconPick': {
+            let msg;
+            try {
+              msg = JSON.parse(arg || '{}');
+            } catch (e) {
+              return;
+            }
+            const { action, vid, icon: ic, tint } = msg;
+            if (!vid || !cols.get(vid)) {
+              if (ipState && ipState.vid === vid) ipState = null;
+              return;
+            }
+            if (action === 'preview' || action === 'done') {
+              if (((settings.colIcons || {})[vid] || '') !== (ic || '')) setOwn('colIcons', vid, ic || '');
+              if (((settings.colTints || {})[vid] || '') !== (tint || '')) setOwn('colTints', vid, tint || '');
+              if (action === 'done' && ipState && ipState.vid === vid) ipState = null;
+            } else if (action === 'cancel') {
+              if (ipState && ipState.vid === vid) {
+                const { icon0, tint0 } = ipState;
+                ipState = null;
+                if (((settings.colIcons || {})[vid] || '') !== icon0) setOwn('colIcons', vid, icon0);
+                if (((settings.colTints || {})[vid] || '') !== tint0) setOwn('colTints', vid, tint0);
+              }
+            }
             return;
           }
           case 'colMenu': {

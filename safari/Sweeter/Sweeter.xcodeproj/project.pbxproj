@@ -31,6 +31,9 @@
 		4A5B8F87306AC8D80046AF31 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8F86306AC8D80046AF31 /* Updater.swift */; };
 		4A5B8FA3306AC8D80046AF31 /* Accounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FA2306AC8D80046AF31 /* Accounts.swift */; };
 		4A5B8FB1306AC8D80046AF31 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FB0306AC8D80046AF31 /* SidebarView.swift */; };
+		4A5B8FB3306AC8D80046AF31 /* CommandPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FB2306AC8D80046AF31 /* CommandPalette.swift */; };
+		4A5B8FB5306AC8D80046AF31 /* MediaLightboxWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FB4306AC8D80046AF31 /* MediaLightboxWindow.swift */; };
+		4A5B8FB7306AC8D80046AF31 /* IconPickerPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5B8FB6306AC8D80046AF31 /* IconPickerPopover.swift */; };
 		4A5B8F88306AC8D80046AF31 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 4A5B8F89306AC8D80046AF31 /* Sparkle */; };
 		10349C06A2EBC05BA26C07DE /* Purchase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70288C1A5E133E16798CA447 /* Purchase.swift */; };
 /* End PBXBuildFile section */
@@ -63,6 +66,9 @@
 		4A5B8F86306AC8D80046AF31 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		4A5B8FA2306AC8D80046AF31 /* Accounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Accounts.swift; sourceTree = "<group>"; };
 		4A5B8FB0306AC8D80046AF31 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		4A5B8FB2306AC8D80046AF31 /* CommandPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPalette.swift; sourceTree = "<group>"; };
+		4A5B8FB4306AC8D80046AF31 /* MediaLightboxWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaLightboxWindow.swift; sourceTree = "<group>"; };
+		4A5B8FB6306AC8D80046AF31 /* IconPickerPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconPickerPopover.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -113,6 +119,9 @@
 				4A5B8F86306AC8D80046AF31 /* Updater.swift */,
 				4A5B8FA2306AC8D80046AF31 /* Accounts.swift */,
 				4A5B8FB0306AC8D80046AF31 /* SidebarView.swift */,
+				4A5B8FB2306AC8D80046AF31 /* CommandPalette.swift */,
+				4A5B8FB4306AC8D80046AF31 /* MediaLightboxWindow.swift */,
+				4A5B8FB6306AC8D80046AF31 /* IconPickerPopover.swift */,
 				4A5B8F3D306AC8D60046AF31 /* Main.storyboard */,
 				4A5B8F40306AC8D70046AF31 /* Assets.xcassets */,
 				4A5B8F42306AC8D70046AF31 /* Info.plist */,
@@ -230,6 +239,9 @@
 				4A5B8F87306AC8D80046AF31 /* Updater.swift in Sources */,
 				4A5B8FA3306AC8D80046AF31 /* Accounts.swift in Sources */,
 				4A5B8FB1306AC8D80046AF31 /* SidebarView.swift in Sources */,
+				4A5B8FB3306AC8D80046AF31 /* CommandPalette.swift in Sources */,
+				4A5B8FB5306AC8D80046AF31 /* MediaLightboxWindow.swift in Sources */,
+				4A5B8FB7306AC8D80046AF31 /* IconPickerPopover.swift in Sources */,
 			);
 		};
 /* End PBXSourcesBuildPhase section */

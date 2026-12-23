@@ -5327,7 +5327,12 @@
       return '';
     }
 
+    function overlayOpen() {
+      return !pop.hidden || !!lb || nativeLbOpen || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !!ipState || !ipBack.hidden || !ovBack.hidden || !addBack.hidden || cmpHere() || !profBack.hidden || !rdBack.hidden || nativePaletteOpen || !!(palette && palette.isOpen());
+    }
+
     function findSelection() {
+      if (overlayOpen()) return false;
       const fc = focusCol();
       if (!fc) return false;
       const raw = selectedTextString().split(/\r?\n/)[0].trim().slice(0, 120);
@@ -6684,24 +6689,36 @@
       hnd.addEventListener('pointercancel', end);
       hnd.addEventListener('lostpointercapture', end);
     }
+    let stopWindowDrag = null;
     function startWindowDrag(e, isHeader) {
       if (!native || !native.windowDrag || e.button !== 0 || e.ctrlKey) return;
+      if (stopWindowDrag) stopWindowDrag();
+      const pid = e.pointerId;
       const x0 = e.clientX;
       const y0 = e.clientY;
       const stop = () => {
+        if (stopWindowDrag === stop) stopWindowDrag = null;
         window.removeEventListener('pointermove', move, true);
-        window.removeEventListener('pointerup', stop, true);
-        window.removeEventListener('pointercancel', stop, true);
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', up, true);
+        window.removeEventListener('blur', stop);
+      };
+      const up = (ev) => {
+        if (ev.pointerId === pid) stop();
       };
       const move = (ev) => {
+        if (ev.pointerId !== pid) return;
+        if ((ev.buttons & 1) === 0) return stop();
         if (Math.abs(ev.clientX - x0) < 5 && Math.abs(ev.clientY - y0) < 5) return;
         stop();
         if (isHeader) colDragEnd = Date.now();
         native.windowDrag();
       };
+      stopWindowDrag = stop;
       window.addEventListener('pointermove', move, true);
-      window.addEventListener('pointerup', stop, true);
-      window.addEventListener('pointercancel', stop, true);
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('pointercancel', up, true);
+      window.addEventListener('blur', stop);
     }
     colsEl.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.ctrlKey) return;
@@ -15165,8 +15182,7 @@
           return findSelection();
         }
         if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
-          if (selectedTextString()) return false;
-          if (!pop.hidden || lb || nativeLbOpen || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !ipBack.hidden || !ovBack.hidden || !addBack.hidden || cmpHere() || !profBack.hidden || !rdBack.hidden) return false;
+          if (selectedTextString() || overlayOpen()) return false;
           const sp = selectedPost();
           if (!sp) return false;
           const p = findPost(sp.id);
@@ -15642,7 +15658,7 @@
           case 'xpro':
             return toggle();
           case 'find':
-            if (cmpHere()) return;
+            if (overlayOpen()) return;
             if (!settings.visible) toggle(true);
             return openFind(focusCol());
           case 'findNext':
@@ -15650,7 +15666,7 @@
           case 'findPrev':
             return findStep(-1);
           case 'findSelection':
-            if (cmpHere()) return;
+            if (overlayOpen()) return;
             if (!settings.visible) toggle(true);
             return findSelection();
           case 'filter':

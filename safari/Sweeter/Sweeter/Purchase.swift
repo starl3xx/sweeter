@@ -148,13 +148,30 @@ final class Purchase {
 
     // MARK: - A key from elsewhere
 
-    private func sheetHost() -> NSWindow? {
-        if let key = NSApp.keyWindow, key.isVisible, key.attachedSheet == nil { return key }
-        if let deck = Accounts.front?.view.window, deck.isVisible, deck.attachedSheet == nil { return deck }
+    private var presentingKeySheet = false
+
+    private func preferredHost() -> NSWindow? {
+        if let key = NSApp.keyWindow, key.isVisible { return key }
+        if let deck = Accounts.front?.view.window, deck.isVisible { return deck }
         return nil
     }
 
+    private func sheetHost() -> NSWindow? {
+        guard let host = preferredHost(), host.attachedSheet == nil else { return nil }
+        return host
+    }
+
     func enterKey() {
+        guard !presentingKeySheet else {
+            preferredHost()?.makeKeyAndOrderFront(nil)
+            return
+        }
+        let host = preferredHost()
+        if let host, host.attachedSheet != nil {
+            host.makeKeyAndOrderFront(nil)
+            return
+        }
+        presentingKeySheet = true
         let a = NSAlert()
         a.messageText = "Enter License Key"
         a.informativeText = "Paste the key you got when you bought Sweeter."
@@ -165,12 +182,15 @@ final class Purchase {
         a.addButton(withTitle: "Cancel")
         a.window.initialFirstResponder = field
         let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            self?.presentingKeySheet = false
             guard response == .alertFirstButtonReturn else { return }
             if Licensing.activate(field.stringValue) == nil {
-                self?.alert("That key doesn’t unlock this version of Sweeter", "Check that it was pasted whole, from SWEETER- to the end.")
+                DispatchQueue.main.async {
+                    self?.alert("That key doesn’t unlock this version of Sweeter", "Check that it was pasted whole, from SWEETER- to the end.")
+                }
             }
         }
-        if let host = sheetHost() {
+        if let host {
             a.beginSheetModal(for: host, completionHandler: handle)
         } else {
             handle(a.runModal())

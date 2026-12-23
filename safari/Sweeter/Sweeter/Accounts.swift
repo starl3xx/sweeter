@@ -558,20 +558,36 @@ enum Accounts {
         return window
     }
 
+    private static var presentingPrompt = false
+
     static func add() {
         if let second { return second.showWindow() }
+        guard !presentingPrompt else {
+            first?.view.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        let host = first?.view.window
+        if let host, host.isVisible, host.attachedSheet != nil {
+            host.makeKeyAndOrderFront(nil)
+            return
+        }
+        presentingPrompt = true
         let alert = NSAlert()
         alert.messageText = "Open a second X account?"
         alert.informativeText = "It opens in a window of its own, where you sign in to X. Its sign-in, columns, filters, and drafts stay apart from the first account’s. Like the first, it needs X Pro."
         alert.addButton(withTitle: "Open")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
-        if let host = first?.view.window, host.isVisible, host.attachedSheet == nil {
+        if let host, host.isVisible {
             alert.beginSheetModal(for: host) { response in
+                presentingPrompt = false
                 if response == .alertFirstButtonReturn { create() }
             }
-        } else if alert.runModal() == .alertFirstButtonReturn {
-            create()
+        } else {
+            defer { presentingPrompt = false }
+            if alert.runModal() == .alertFirstButtonReturn {
+                create()
+            }
         }
     }
 
@@ -605,6 +621,16 @@ enum Accounts {
 
     static func remove() {
         guard let vc = second else { return }
+        let host = vc.view.window?.isVisible == true ? vc.view.window : first?.view.window
+        guard !presentingPrompt else {
+            host?.makeKeyAndOrderFront(nil)
+            return
+        }
+        if let host, host.isVisible, host.attachedSheet != nil {
+            host.makeKeyAndOrderFront(nil)
+            return
+        }
+        presentingPrompt = true
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = vc.account.handle.isEmpty ? "Remove the second account from Sweeter?" : "Remove @\(vc.account.handle) from Sweeter?"
@@ -612,12 +638,16 @@ enum Accounts {
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         NSApp.activate()
-        if let host = (vc.view.window?.isVisible == true ? vc.view.window : first?.view.window), host.isVisible, host.attachedSheet == nil {
+        if let host, host.isVisible {
             alert.beginSheetModal(for: host) { response in
+                presentingPrompt = false
                 if response == .alertFirstButtonReturn { discard() }
             }
-        } else if alert.runModal() == .alertFirstButtonReturn {
-            discard()
+        } else {
+            defer { presentingPrompt = false }
+            if alert.runModal() == .alertFirstButtonReturn {
+                discard()
+            }
         }
     }
 

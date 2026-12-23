@@ -2,7 +2,7 @@
 //  Licensing.swift
 //  Sweeter
 //
-//  The plumbing for a paid Sweeter: a 7-day trial from the first launch,
+//  The plumbing for a paid Sweeter: a 14-day trial from the first launch,
 //  then the Sweeter view only with a license (X Pro itself always works).
 //  Sweeter is free today: `Licensing.enforced` is false, and while it is,
 //  nothing here reads or writes anything, and every launch is unlocked.
@@ -22,7 +22,7 @@ enum Licensing {
     /// unchanged: no trial, no Keychain, no license server.
     static let enforced = false
 
-    static let trialDays = 7
+    static let trialDays = 14
 
     /// The edition a license must cover: licenses for v1 unlock 1.x (and the
     /// 0.x builds before it).
@@ -103,7 +103,7 @@ enum Licensing {
         return trial(now: now)
     }
 
-    /// The trial: 7 days from the first launch of a paid build on this Mac
+    /// The trial: 14 days from the first launch of a paid build on this Mac
     /// (for this user). The clock also keeps the latest time it saw, so
     /// setting the Mac's date back doesn't buy more days.
     static func trial(now: Date) -> Entitlement {

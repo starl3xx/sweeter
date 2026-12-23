@@ -4,7 +4,7 @@ The plumbing for a paid Sweeter ($12, once, for v1). **Sweeter is free today:** 
 
 ## How it works
 
-- **A 7-day trial.** It starts at the first launch of a paid build on a Mac (for that user). The start date lives in the Keychain, so it outlasts reinstalling the app or deleting its settings. The clock also keeps the latest time it has seen, so setting the date back gains no days.
+- **A 14-day trial.** It starts at the first launch of a paid build on a Mac (for that user). The start date lives in the Keychain, so it outlasts reinstalling the app or deleting its settings. The clock also keeps the latest time it has seen, so setting the date back gains no days.
 - **After the trial, X Pro only.** The app checks at launch. Without a license, it doesn’t even install Sweeter’s scripts: X Pro shows as it is, below the window’s buttons, with **Unlock Sweeter…** and **Enter Key…** in the title bar. Nothing in the page can turn Sweeter’s view back on.
 - **Buying, inside the app.** **Unlock Sweeter…** opens Stripe Checkout in a window of its own (no cookies kept). When Stripe reports the payment, the app fetches its key, keeps it in the Keychain, and Sweeter’s view comes back at once.
 - **No accounts.** The Mac makes a secret (the *nonce*) and sends only its SHA-256 (the *claim*), which rides through Checkout as `client_reference_id`. The server files the key under the claim, and only the Mac holding the nonce can fetch it. If Sweeter quits during a checkout, it asks again at the next launch.

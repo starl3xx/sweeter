@@ -12863,7 +12863,7 @@
       add('group:', 'Show All Columns', 'Groups', () => setGroup(''), { keys: '⌃⌘0' });
       deckGroups().forEach((g, i) => add('group:' + g.id, 'Show Group ' + g.name, 'Groups', () => setGroup(g.id), { keys: i < 9 ? '⌃⌘' + (i + 1) : '' }));
       add('group-new', 'New Group From These Columns', 'Groups', () => newGroup(shown().map((e) => e.vid)));
-      add('compose', 'New Post', 'Sweeter', () => openCompose('new'), { keys: 'n', icon: 'compose' });
+      add('compose', 'New Post', 'Sweeter', () => openCompose('new'), { keys: 'n', icon: 'compose', keywords: ['compose', 'write'] });
       add('add', 'Add Column', 'Sweeter', openAddSheet, { keys: '⌥⌘N' });
       add('unread', 'Next Unread', 'Sweeter', () => nextUnread(1), { keys: '⌘J' });
       add('clearall', 'Clear All Columns', 'Sweeter', clearAll, { keys: '⌥⌘K' });

@@ -186,10 +186,23 @@
     return { score, hits };
   }
 
-  function keywordsOf(cmd) {
+  const POST_SYNONYM = /\b(re)?post(s|ed|ing)?\b/gi;
+  function synonymOf(s) {
+    const alt = s.replace(POST_SYNONYM, (_, re, suf) => (re ? 'retweet' : 'tweet') + (suf || ''));
+    return alt !== s ? alt : null;
+  }
+
+  function keywordsOf(cmd, title) {
     const k = cmd.keywords;
-    if (Array.isArray(k)) return k.filter((s) => s != null).map(String);
-    return k ? [String(k)] : [];
+    const base = Array.isArray(k) ? k.filter((s) => s != null).map(String) : k ? [String(k)] : [];
+    const out = base.slice();
+    const tAlt = synonymOf(title);
+    if (tAlt) out.push(tAlt);
+    for (const kw of base) {
+      const kAlt = synonymOf(kw);
+      if (kAlt) out.push(kAlt);
+    }
+    return out;
   }
 
   // rank(query, commands, recent) -> [{ cmd, score, hits }], best first.
@@ -211,9 +224,10 @@
         out.push({ cmd, score: 0, hits: [], i });
         return;
       }
-      const t = match(q, prep(String(cmd.title == null ? '' : cmd.title)));
+      const title = String(cmd.title == null ? '' : cmd.title);
+      const t = match(q, prep(title));
       let score = t ? t.score : -Infinity;
-      for (const kw of keywordsOf(cmd)) {
+      for (const kw of keywordsOf(cmd, title)) {
         const k = match(q, prep(kw));
         if (k && k.score * KEYWORD_WEIGHT > score) score = k.score * KEYWORD_WEIGHT;
       }

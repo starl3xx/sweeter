@@ -93,3 +93,26 @@ test('palette: highlight escapes and marks whole characters', () => {
   const r = P.rank('strasse', [cmd('a', 'Straße')], [])[0];
   eq(P.highlight(r.cmd.title, r.hits), '<mark class="pal-m">Straße</mark>');
 });
+
+test('palette: tweet and retweet match post and repost commands', () => {
+  const list = [
+    cmd('compose', 'New Post'),
+    cmd('norepost', 'Filters: No reposts'),
+    cmd('counts', 'Engagement Counts: Off', { keywords: ['hide show likes reposts replies'] }),
+    cmd('theme', 'Theme: Sweeter'),
+    cmd('other', 'Postpone Reminder'),
+  ];
+  const tweetRes = P.rank('tweet', list, []);
+  eq(tweetRes[0].cmd.id, 'compose');
+  eq(tweetRes[0].hits, []);
+  ok(!ids(tweetRes).includes('other'));
+  // Incremental prefix works while typing “new tw”.
+  eq(ids(P.rank('new tw', list, []))[0], 'compose');
+  // Retweet matches repost in titles and keywords.
+  const rtIds = ids(P.rank('no retweets', list, []));
+  eq(rtIds[0], 'norepost');
+  ok(ids(P.rank('retweets', list, [])).includes('counts'));
+  // A literal “Tweets” title still outranks a synonym match.
+  const both = [cmd('compose', 'New Post'), cmd('col', 'Go to Tweets')];
+  eq(ids(P.rank('tweet', both, [])), ['col', 'compose']);
+});

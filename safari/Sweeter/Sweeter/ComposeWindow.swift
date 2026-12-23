@@ -399,6 +399,15 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var kind = "new"
     private var tools: [String] = []
     private var busy = false
+    /// The post is on its way: Post itself says so, in place of the count.
+    private var sending = false {
+        didSet { if sending != oldValue { showSending() } }
+    }
+    /// Post was pressed while a photo is still being fitted or split.
+    private var held = false
+    /// Which press waits: one let go never posts, even if Post waits again.
+    private var heldRun = 0
+    private let countDivider = NSBox()
     /// Bytes are on their way to the page: nothing else may start, whatever
     /// a late state says.
     private var uploading = false
@@ -813,7 +822,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         moreButton.target = self
         moreButton.action = #selector(morePressed)
-        let divider = NSBox()
+        let divider = countDivider
         divider.boxType = .separator
         divider.translatesAutoresizingMaskIntoConstraints = false
         divider.heightAnchor.constraint(equalToConstant: 24).isActive = true
@@ -896,7 +905,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         // An edit still waiting to reach the page goes first.
         flushSync()
-        endUpload()
+        endUpload(sameDraft: isOpen && snap.key == key)
         // It opens in front, so the colors are its own from here on.
         takeColors()
         key = snap.key
@@ -1027,7 +1036,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         let parts = s.split ?? 0
         splitItem.isHidden = parts < 2
         if parts >= 2 { splitItem.title = "Split into \(parts) Posts" }
-        postButton.title = postTitle(s.post)
+        lastPost = s.post.isEmpty ? "Post" : s.post
+        showPostTitle()
         if let t = s.title, !t.isEmpty {
             titleShown = t
             retitle()
@@ -1039,12 +1049,14 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         // While bytes go to the page, the window stays as the upload set it.
         if uploading { return }
         busy = s.busy
+        // X Pro's image question holds the post until it is answered.
+        sending = held || (busy && s.ask.isEmpty)
         statusLabel.stringValue = s.status
         statusLabel.textColor = s.invalid ? .systemRed : SweeterColor.secondary
         statusLabel.toolTip = s.status.isEmpty ? nil : s.status
-        statusRow.isHidden = s.status.isEmpty && !busy
-        if busy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
-        postButton.isEnabled = !busy
+        statusRow.isHidden = s.status.isEmpty
+        spinner.stopAnimation(nil)
+        postButton.isEnabled = !busy || sending
         for b in dockButtons.values { b.isEnabled = !busy }
         moreButton.isEnabled = !busy
         draftsPill.isEnabled = !busy
@@ -1058,6 +1070,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         // VoiceOver reads the page's whole count (“1,204 · long post”), as before.
         countLabel.setAccessibilityValue(s.count)
         countRing.show(s.count, level: s.level)
+        if sending { countRing.isHidden = true }
         countLabel.textColor = s.level == "over" ? .systemRed : s.level == "long" ? .systemOrange : SweeterColor.secondary
         underline(s.links)
         if s.cardKeep != true { showCard(s.card) }
@@ -1139,6 +1152,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         textView.textStorage?.setAttributedString(text)
         textView.typingAttributes = [.font: Self.baseFont, .foregroundColor: SweeterColor.text]
         textView.undoManager?.removeAllActions()
+        tint()
         textView.invalidateIntrinsicContentSize()
         textView.needsDisplay = true
     }
@@ -1251,9 +1265,32 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             guard b > a else { continue }
             let r = NSRange(location: a, length: b - a)
             lm.addTemporaryAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, forCharacterRange: r)
-            lm.addTemporaryAttribute(.foregroundColor, value: SweeterColor.link, forCharacterRange: r)
         }
+        tint()
     }
+
+    /// Links and @handles in the link color, as X will show them. The page
+    /// sends the links a moment after each edit (their underlines move with
+    /// the text meanwhile); handles are found here, so they color as typed.
+    private func tint() {
+        guard let lm = textView.layoutManager else { return }
+        let text = textView.string
+        let all = NSRange(location: 0, length: (text as NSString).length)
+        lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: all)
+        var links: [NSRange] = []
+        var i = 0
+        while i < all.length {
+            var r = NSRange()
+            let on = lm.temporaryAttribute(.underlineStyle, atCharacterIndex: i, longestEffectiveRange: &r, in: all) != nil
+            if on { links.append(r) }
+            i = max(i + 1, NSMaxRange(r))
+        }
+        let handles = (Self.mention?.matches(in: text, range: all).map(\.range) ?? []).filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } }
+        for r in links + handles { lm.addTemporaryAttribute(.foregroundColor, value: SweeterColor.link, forCharacterRange: r) }
+    }
+    /// The page's rule for a mention (people.js mentionRanges): not after a
+    /// letter, unless that is a repost's “RT”.
+    private static let mention = try? NSRegularExpression(pattern: "(?:(?<![A-Za-z0-9_!#$%&*@＠])|(?<=(?:^|[^A-Za-z0-9_+~.-])[Rr][Tt]))[@＠][A-Za-z0-9_]{1,15}(?![A-Za-z0-9_@＠À-ÖØ-öø-ɏ]|://)")
 
     private var lastCard: ComposeState.Card?
     private var cardToken = 0
@@ -1316,6 +1353,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     func textDidChange(_ notification: Notification) {
         normalizeLooks()
+        tint()
         scheduleSync()
         fitSoon()
         schedulePeople()
@@ -1697,9 +1735,28 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         if lost { say("A quote post can’t have a poll, so the poll of the post that is now first was removed.") } else { sync() }
     }
 
+    /// The held post isn't going out: Post is back.
+    private func letGo() {
+        guard held else { return }
+        held = false
+        heldRun += 1
+        sending = false
+    }
+
     @objc private func post() {
         guard isOpen, !busy else { return }
-        if waits(sends: true, { [weak self] in self?.post() }) { return }
+        guard !held else { return }
+        let run = heldRun
+        if waits(sends: true, { [weak self] in
+            // Let go meanwhile (another draft, or a move to X Pro): not sent.
+            guard let self, self.held, self.heldRun == run else { return }
+            self.held = false
+            self.post()
+        }) {
+            held = true
+            sending = true
+            return
+        }
         withMedia("post", draft())
     }
 
@@ -1710,7 +1767,14 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         syncTimer?.invalidate()
         syncTimer = nil
         busy = true
-        postButton.isEnabled = false
+        // At once, before the page answers.
+        if op == "post" {
+            sending = true
+        } else {
+            // A post pressed after this one waits no longer: the draft goes to X Pro.
+            letGo()
+            postButton.isEnabled = false
+        }
         textView.isEditable = false
         replyPill.isEnabled = false
         addRow.isEnabled = false
@@ -1722,7 +1786,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         uploading = true
         uploadRun += 1
         let run = uploadRun
-        spinner.startAnimation(nil)
+        if !sending { spinner.startAnimation(nil) }
         statusLabel.stringValue = all.contains { $0.type.hasPrefix("video/") } ? "Preparing the video…" : "Preparing the media…"
         statusRow.isHidden = false
         statusLabel.textColor = SweeterColor.secondary
@@ -1733,6 +1797,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             guard self.isOpen, self.key == key else { return }
             guard let problem else { return self.send(op, d) }
             self.busy = false
+            self.sending = false
             self.postButton.isEnabled = true
             self.textView.isEditable = true
             self.replyPill.isEnabled = true
@@ -1749,13 +1814,22 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     private static let partSize = 1_500_000
 
-    private func endUpload() {
+    private func endUpload(sameDraft: Bool = false) {
+        // What waits belongs to the draft that was open. The same draft again
+        // (split into a thread) keeps only what waits for a photo's change
+        // still under way; what waited for bytes ends with them. A held post
+        // never goes on.
         afterBytes = []
-        savingToClose = false
+        if !(sameDraft && changing) {
+            afterChange = []
+            savingToClose = false
+        }
+        letGo()
         guard uploading else { return }
         uploadRun += 1
         uploading = false
         busy = false
+        sending = false
         spinner.stopAnimation(nil)
     }
 
@@ -1959,14 +2033,16 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.changing = false
             let after = self.afterChange
             self.afterChange = []
-            // Another draft is open, or none: a close that waited is off too.
-            guard self.isOpen, self.key == key else { return self.savingToClose = false }
             // One at a time: the rest wait for the bytes a Save sends.
             let go = { (sends: Bool) in
+                if !sends { self.letGo() }
                 for next in after where sends || !next.sends {
                     if self.uploading { self.afterBytes.append(next.then) } else { next.then() }
                 }
             }
+            // The photo's draft isn't open now. What waited is the open one's
+            // (endUpload), and goes on in its order.
+            guard self.isOpen, self.key == key else { return go(true) }
             guard let made else {
                 self.say("Sweeter couldn’t change this photo." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
                 return go(false)
@@ -2048,7 +2124,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         whenRow.isHidden = when == nil
         refreshDock()
         fitSoon()
-        postButton.title = postTitle(lastPost)
+        showPostTitle()
     }
 
     @objc private func changeWhen(_ sender: NSButton) {
@@ -2207,6 +2283,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         closingFromPage = false
         closeDecided = false
         busy = false
+        held = false
+        sending = false
         userSized = false
         textHeight.isActive = false
         if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
@@ -2280,10 +2358,41 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var lastPost = "Post"
 
     /// Post says what it will do: “Schedule for Thu 9:05 PM”.
-    private func postTitle(_ word: String) -> String {
-        lastPost = word.isEmpty ? "Post" : word
-        if lastPost == "Schedule", let w = when { return "Schedule for " + w.short }
-        return lastPost
+    private func showPostTitle() {
+        postButton.title = if sending {
+            switch lastPost {
+            case "Update": "Updating…"
+            case "Schedule": "Scheduling…"
+            case "Reply", "Reply all": "Replying…"
+            default: "Posting…"
+            }
+        } else if lastPost == "Schedule", let w = when {
+            "Schedule for " + w.short
+        } else {
+            lastPost
+        }
+    }
+
+    /// Post turns to its progress. The wider button takes the count's place,
+    /// so nothing beside it is seen to move.
+    private func showSending() {
+        postButton.isEnabled = !busy || sending
+        postButton.working = sending
+        showPostTitle()
+        let count: [NSView] = [countDivider, countRing, countLabel]
+        for v in count {
+            v.isHidden = sending || (v === countRing && countLabel.stringValue.isEmpty)
+            v.alphaValue = sending || !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 1
+        }
+        if !sending {
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.2
+                for v in count { v.animator().alphaValue = 1 }
+            }
+        }
+        if sending, let window {
+            NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: postButton.title, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
     }
 
     /// The bar's tools for this draft (an edit has only its text tools),
@@ -2406,7 +2515,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     /// The page cuts the post at sentence ends and sends the thread back.
     @objc private func splitPressed() {
-        guard !busy, !uploading else { return }
+        guard !busy, !uploading, !held else { return }
         syncTimer?.invalidate()
         syncTimer = nil
         stash()

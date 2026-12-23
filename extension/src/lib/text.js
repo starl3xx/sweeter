@@ -243,7 +243,8 @@
   //
   // X also links a bare domain (starl3xx.fun/sweeter), as twitter-text does:
   // a common generic domain on its own, a two-letter country domain only
-  // with a path (so file.md and e.g. stay text). Those come back with
+  // with a path (so file.md and e.g. stay text), after anything but a
+  // letter, digit, or one of @ $ # _ . / -. Those come back with
   // https:// in front, for the preview card.
   const GTLDS = new Set('com net org edu gov mil int info biz name pro app dev xyz fun io ai co me gg so sh tv fm ly to cc ws site online store shop tech blog news art page link live life world today space website club cloud social finance money network systems digital media studio design agency email games one top vip lol wtf gay bio eco inc llc ltd'.split(' '));
   function trimEnd(url) {
@@ -257,13 +258,13 @@
   function draftLinks(text) {
     const out = [];
     const s = String(text || '');
-    const re = /https?:\/\/\S+/g;
+    const re = /https?:\/\/\S+/gi;
     let m;
     while ((m = re.exec(s))) {
       const url = trimEnd(m[0]);
-      if (/^https?:\/\/[^\s/?#]+\.[^\s/?#.]/.test(url)) out.push({ start: m.index, end: m.index + url.length, url });
+      if (/^https?:\/\/[^\s/?#]+\.[^\s/?#.]/i.test(url)) out.push({ start: m.index, end: m.index + url.length, url });
     }
-    const bare = /(^|[\s(“"'])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24})(\/\S*)?)/gi;
+    const bare = /(^|[^a-z0-9@＠$#＃_./-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24})(\/\S*)?)/gi;
     while ((m = bare.exec(s))) {
       const start = m.index + m[1].length;
       if (out.some((l) => start < l.end && start + m[2].length > l.start)) continue;

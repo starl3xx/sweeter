@@ -669,6 +669,39 @@ final class ComposeDockButton: NSButton {
 final class ComposeAccentButton: NSButton {
     private var painting = false
 
+    /// The post is on its way: a turning arc before the title. The button
+    /// keeps its color and stays enabled (disabled, it would fade to gray),
+    /// so a click does nothing here, and the window ignores ⌘Return itself.
+    var working = false {
+        didSet {
+            guard working != oldValue else { return }
+            image = working ? Self.room : nil
+            imagePosition = working ? .imageLeading : .noImage
+            arc.isHidden = !working
+            arc.turning = working
+            needsLayout = true
+        }
+    }
+    private static let arcSide: CGFloat = 13
+    /// Holds the arc's place, so the button lays out and centers both.
+    private static let room = NSImage(size: NSSize(width: arcSide + 3, height: arcSide), flipped: false) { _ in true }
+    private lazy var arc: ComposeArc = {
+        let a = ComposeArc(frame: NSRect(x: 0, y: 0, width: Self.arcSide, height: Self.arcSide))
+        a.isHidden = true
+        addSubview(a)
+        return a
+    }()
+
+    override func layout() {
+        super.layout()
+        guard working, let r = (cell as? NSButtonCell)?.imageRect(forBounds: bounds) else { return }
+        arc.frame = backingAlignedRect(NSRect(x: r.minX, y: r.midY - Self.arcSide / 2, width: Self.arcSide, height: Self.arcSide), options: .alignAllEdgesNearest)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if !working { super.mouseDown(with: event) }
+    }
+
     override var title: String {
         didSet { repaint() }
     }
@@ -682,6 +715,7 @@ final class ComposeAccentButton: NSButton {
         painting = true
         defer { painting = false }
         bezelColor = SweeterColor.pinkFill
+        arc.needsDisplay = true
         let p = NSMutableParagraphStyle()
         p.alignment = .center
         p.lineBreakMode = .byTruncatingTail
@@ -695,6 +729,70 @@ final class ComposeAccentButton: NSButton {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         repaint()
+    }
+}
+
+/// A turning arc on the accent, like the count's ring.
+final class ComposeArc: NSView {
+    private let track = CAShapeLayer()
+    private let sweep = CAShapeLayer()
+
+    var turning = false {
+        didSet { turn() }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        for l in [track, sweep] {
+            l.fillColor = nil
+            l.lineWidth = 2
+            l.lineCap = .round
+            layer?.addSublayer(l)
+        }
+        sweep.strokeEnd = 0.3
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        track.strokeColor = SweeterColor.onPink.withAlphaComponent(0.35).cgColor
+        sweep.strokeColor = SweeterColor.onPink.cgColor
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let r = CGRect(origin: .zero, size: bounds.size)
+        for l in [track, sweep] {
+            l.frame = r
+            l.path = CGPath(ellipseIn: r.insetBy(dx: 1, dy: 1), transform: nil)
+        }
+        CATransaction.commit()
+    }
+
+    /// Clicks are the button's.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// A window that closes or hides drops its animations.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        turn()
+    }
+
+    private func turn() {
+        sweep.removeAnimation(forKey: "turn")
+        guard turning, window != nil else { return }
+        let a = CABasicAnimation(keyPath: "transform.rotation.z")
+        a.byValue = -2 * CGFloat.pi
+        a.duration = 0.8
+        a.repeatCount = .infinity
+        a.isRemovedOnCompletion = false
+        sweep.add(a, forKey: "turn")
     }
 }
 

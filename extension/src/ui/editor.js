@@ -6,8 +6,8 @@
 // Bold and italic are ranges in UTF-16 units of the text (app.js keeps them
 // and moves them with each edit); the box draws them as <b> and <i>, and
 // draws them again only when its own spans no longer match, so plain typing
-// keeps the system's undo. Links are underlined with the CSS Custom
-// Highlight API, which never touches the DOM.
+// keeps the system's undo. Links are underlined, and handles colored, with the
+// CSS Custom Highlight API, which never touches the DOM.
 //
 // Selections: in Sweeter's shadow root, document.getSelection() hides the
 // nodes; getComposedRanges({ shadowRoots }) gives them (WebKit, verified
@@ -254,12 +254,17 @@
       return true;
     }
 
-    // Underlines the links (Custom Highlight API; nothing in the DOM).
-    function underline(links) {
+    // Underlines the links and colors the handles (Custom Highlight API;
+    // nothing in the DOM).
+    function underline(links, mentions) {
+      mark('sweeter-link', links);
+      mark('sweeter-at', mentions);
+    }
+    function mark(name, ranges) {
       const w = win();
       if (!w.CSS || !w.CSS.highlights || typeof w.Highlight !== 'function') return;
       const hl = new w.Highlight();
-      for (const l of links || []) {
+      for (const l of ranges || []) {
         const p = pointAt(l.start);
         const q = pointAt(l.end);
         const r = doc().createRange();
@@ -269,7 +274,7 @@
           hl.add(r);
         } catch (e) {}
       }
-      w.CSS.highlights.set('sweeter-link', hl);
+      w.CSS.highlights.set(name, hl);
     }
 
     Object.defineProperties(el, {

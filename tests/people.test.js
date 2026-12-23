@@ -64,3 +64,15 @@ test('people: of many accounts, the ones used last are kept', () => {
   for (let i = 1; i <= 6; i++) all['a' + i] = { next: 100 - i, at: i, list: new Map() };
   eq(Object.keys(P.unpackFollows(P.packFollows(all))).sort(), ['a3', 'a4', 'a5', 'a6']);
 });
+
+test('mentions in a post being written, as X links them', () => {
+  const at = (s, links) => P.mentionRanges(s, links).map((r) => s.slice(r.start, r.end));
+  eq(at('@Council_of_LP is a legend'), ['@Council_of_LP']);
+  eq(at('.@taylor_ (@amy), “@bob” @a/@b 🔥@zoe'), ['@taylor_', '@amy', '@bob', '@a', '@b', '@zoe']);
+  eq(at('mail a@b.co, @, @@x, #@y, @sixteen_letters_'), []);
+  eq(at('RT@amy: hi, rt@bob, RT @zoe, START@no, .RT@no, ＠taylor_, @josé, @a://b'), ['@amy', '@bob', '@zoe', '＠taylor_']);
+  const s = 'https://medium.com/@me and @you';
+  eq(at(s, globalThis.Sweeter.text.draftLinks(s)), ['@you']);
+  const u = 'HTTPS://medium.com/@me see:medium.com/@me index.html/@amy @you';
+  eq(at(u, globalThis.Sweeter.text.draftLinks(u)), ['@amy', '@you']);
+});

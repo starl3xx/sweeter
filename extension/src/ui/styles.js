@@ -744,6 +744,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cmp-ed{display:block;width:100%;box-sizing:border-box;height:120px;overflow-y:auto;outline:none;background:transparent;color:var(--t1);cursor:text}
 /* Links in the text box: a highlight (no DOM), so typing keeps its undo. */
 ::highlight(sweeter-link){text-decoration:underline;text-decoration-color:var(--accent-solid,#1d9bf0);text-decoration-thickness:1.5px;text-underline-offset:3px}
+::highlight(sweeter-at){color:var(--accent,#1d9bf0)}
 /* Real bold and italic while writing: the text box's own spans. */
 .cmp-ed{-webkit-user-select:text;user-select:text}
 .cmp-ed b{font-weight:700}
@@ -763,6 +764,9 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cmp-xpro{background:none;border:1px solid var(--div);color:var(--t2);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
 .cmp-post{background:var(--accent-solid);color:var(--on-accent);border:0;border-radius:16px;padding:6px 16px;font-weight:600;font-size:13px;cursor:pointer}
 .cmp-post[disabled]{opacity:.45;cursor:default}
+/* sending: the button says so, in its own color */
+.cmp-post.busy{opacity:1;display:inline-flex;align-items:center;gap:6px}
+.cmp-post.busy::before{content:"";width:10px;height:10px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 35%,transparent);border-top-color:currentColor;animation:sweeter-spin .8s linear infinite}
 .cmp-status{flex:1 1 0;min-width:0;font-size:12px;line-height:1.3;color:var(--t3)}
 .cmp-foot .grow{display:none}
 .cmp-xpro,.cmp-count,.cmp-post{flex:0 0 auto;white-space:nowrap}

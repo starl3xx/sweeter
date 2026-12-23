@@ -7907,6 +7907,7 @@
     let compose = null;
     let posting = false;
     let postWord = 'Post'; // the button's word while nothing is being sent
+    let postHeld = null; // the compose whose post waits for a photo still being fitted or split
     let altAsk = null; // the compose waiting on X Pro's image description reminder
     // Drafts: one per reply or quote target, and as many new posts as you
     // keep (each New Post starts its own). Saved on this Mac as you write,
@@ -9261,15 +9262,16 @@
       postWord = c.kind === 'edit' ? 'Update' : c.when ? 'Schedule' : c.kind === 'reply' ? (many ? 'Reply all' : 'Reply') : many ? 'Post all' : 'Post';
       showPosting();
     }
+    const sendingNow = () => posting || !!(postHeld && postHeld === compose);
     // The button itself says that the post is on its way (the Mac window
     // draws its own: ComposeAccentButton). X Pro's image question holds the
     // post until it is answered.
     function showPosting() {
-      const sending = posting && !altAsk;
+      const sending = sendingNow() && !altAsk;
       const going = { Update: 'Updating…', Schedule: 'Scheduling…', Reply: 'Replying…', 'Reply all': 'Replying…' };
       cmpPost.textContent = sending ? going[postWord] || 'Posting…' : postWord;
       cmpPost.classList.toggle('busy', sending);
-      cmpPost.disabled = posting;
+      cmpPost.disabled = sendingNow();
     }
     // Beside it, only what the button can't say, or that X Pro is slow.
     let slowTimer = 0;
@@ -9707,7 +9709,17 @@
       if (!compose || posting) return;
       const c = compose;
       // A photo being fitted or split: post what it becomes.
-      if (photoWork) return afterPhoto(true, submitCompose);
+      if (photoWork) {
+        if (postHeld === c) return;
+        postHeld = c;
+        showPosting();
+        // Before afterPhoto's own: the post goes on, or Post is back.
+        photoWork.then(() => {
+          postHeld = null;
+          showPosting();
+        });
+        return afterPhoto(true, submitCompose);
+      }
       // Every post as it is now, styles with their text: typing while X Pro
       // opens would move them against a text that is no longer the one sent.
       // Empty posts in a thread are left out, as X Pro leaves them out.
@@ -9752,7 +9764,8 @@
       await gifWork;
       await xWork;
       const first = posts[0];
-      postingNote(c, many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
+      c.threadNote = many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : '';
+      postingNote(c, many ? c.threadNote : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
       let r = await xpro.openComposer(c.kind, c.id, target(c.key).m, c.id ? hintFor(c.id, c.key) : null);
       if (native && r.ms > 2000) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open');
       if (r.ok) r = await xpro.fillAndPost(first.text, { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p) })) });
@@ -9841,7 +9854,8 @@
       cmpAsk.hidden = true;
       if (choice === 'post') {
         showPosting();
-        if (compose === c) postingNote(c, '');
+        // The media are up by now; a thread still has its posts to send.
+        if (compose === c) postingNote(c, c.threadNote || '');
         return composeResult(c, await xpro.answerAltPrompt('post'));
       }
       if (choice === 'add') {
@@ -10068,7 +10082,7 @@
         // The quoted or replied-to author's picture, once it is drawn.
         contextAvatar: macCtxPic !== macCtxPicSent ? (macCtxPicSent = macCtxPic) : undefined,
         status,
-        busy: !!posting,
+        busy: sendingNow(),
         post: postWord,
         count: cmpCount.textContent || '',
         level: cmpCount.classList.contains('over') ? 'over' : cmpCount.classList.contains('long') ? 'long' : '',

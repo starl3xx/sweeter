@@ -1281,11 +1281,20 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             if on { links.append(r) }
             i = max(i + 1, NSMaxRange(r))
         }
-        let handles = (Self.mention?.matches(in: text, range: all).map(\.range) ?? []).filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } }
+        let handles = (Self.mention?.matches(in: text, range: all).map(\.range) ?? []).filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } && !Self.inAddress(text as NSString, h.location) }
         for r in links + handles { lm.addTemporaryAttribute(.foregroundColor, value: SweeterColor.link, forCharacterRange: r) }
     }
     /// The page's rule for a mention (people.js mentionRanges).
     private static let mention = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_!#$%&*@＠])@[A-Za-z0-9_]{1,15}(?![A-Za-z0-9_@＠])")
+
+    /// An @ in an address the page's links leave out (HTTPS://, or after a colon).
+    private static func inAddress(_ text: NSString, _ at: Int) -> Bool {
+        let from = max(0, at - 300)
+        let space = text.rangeOfCharacter(from: .whitespacesAndNewlines, options: .backwards, range: NSRange(location: from, length: at - from))
+        let start = space.location == NSNotFound ? from : NSMaxRange(space)
+        let word = text.substring(with: NSRange(location: start, length: at - start))
+        return word.range(of: #"://|[A-Za-z0-9]\.[A-Za-z]{2,24}(:\d+)?[/?#]"#, options: .regularExpression) != nil
+    }
 
     private var lastCard: ComposeState.Card?
     private var cardToken = 0

@@ -6063,13 +6063,24 @@
       return i == null ? null : [d.all[i].name].concat(d.all[i].keys.slice(0, 4));
     }
     async function saveDeckFrom(d, name, emoji) {
+      if (deckBusy()) return;
       const title = String(name || '').trim().slice(0, 40);
       if (!title) return toast('A deck needs a name.', 'info');
       // X Pro's deck emoji come without skin tones: the base emoji.
       const e = (firstEmoji(emoji) || (d && d.icon) || '').replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
       if (e && !emo && !Sweeter.EMOJI_JSON) {
-        const loaded = await ensureEmojiData();
-        if (!loaded) return toast('Couldn’t load the emoji list right now.', 'warn');
+        let loaded = null;
+        colOp = true;
+        try {
+          loaded = await ensureEmojiData();
+        } finally {
+          colOp = false;
+        }
+        if (!loaded) {
+          toast('Couldn’t load the emoji list right now.', 'warn');
+          askDeck(d, { title, emoji: e });
+          return;
+        }
       }
       const words = e ? emojiWords(e) : [];
       if (e && !words) return toast('Choose one emoji for the deck, or leave it as it is.', 'warn');
@@ -6081,10 +6092,13 @@
     }
     // New Deck, or Edit Deck: a name and an emoji. A sheet on the Mac app's
     // window; in Safari, Sweeter's own.
-    function askDeck(d) {
+    function askDeck(d, initial) {
       if (deckBusy()) return;
+      ensureEmojiData();
       const title = d ? 'Edit Deck' : 'New Deck';
-      const a = macAlert({ title, text: 'The emoji shows beside its name. Sweeter saves it in X Pro, so it appears on all your devices.', input: d ? d.title || '' : '', emoji: (d && d.icon) || '⭐️', buttons: d ? ['Save', 'Cancel', 'Delete Deck…'] : ['Add Deck', 'Cancel'] });
+      const initTitle = initial && initial.title != null ? initial.title : d ? d.title || '' : '';
+      const initEmoji = initial && initial.emoji != null ? initial.emoji : (d && d.icon) || '⭐️';
+      const a = macAlert({ title, text: 'The emoji shows beside its name. Sweeter saves it in X Pro, so it appears on all your devices.', input: initTitle, emoji: initEmoji, buttons: d ? ['Save', 'Cancel', 'Delete Deck…'] : ['Add Deck', 'Cancel'] });
       if (a) {
         a.then((r) => {
           app.focus({ preventScroll: true });
@@ -6094,16 +6108,16 @@
         return;
       }
       askBack.querySelector('.ask-t').textContent = title;
-      const emo = askBack.querySelector('.ask-emo');
-      emo.hidden = false;
-      emo.value = (d && d.icon) || '⭐️';
+      const askEmo = askBack.querySelector('.ask-emo');
+      askEmo.hidden = false;
+      askEmo.value = initEmoji;
       const extra = askBack.querySelector('.ask-x');
       extra.hidden = !d;
       extra.textContent = 'Delete Deck…';
       askExtra = d ? () => askDeleteDeck(d) : null;
       askBack.querySelector('.ask-b .done').textContent = d ? 'Save' : 'Add Deck';
       const input = askBack.querySelector('.ask-in');
-      input.value = d ? d.title || '' : '';
+      input.value = initTitle;
       input.placeholder = 'Name';
       askDone = (v, e) => saveDeckFrom(d, v, e);
       askBack.hidden = false;

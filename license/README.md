@@ -1,6 +1,6 @@
 # Sweeter’s license server
 
-The plumbing for a paid Sweeter ($12, once, for v1). **Sweeter is free today:** the app’s switch, `Licensing.enforced` in `safari/Sweeter/Sweeter/Licensing.swift`, is `false`, so the app never reads or writes a license, starts no trial, and never calls this server. Nothing here is deployed.
+The plumbing for a paid Sweeter ($12 plus tax, once, for v1). **Sweeter is free today:** the app’s switch, `Licensing.enforced` in `safari/Sweeter/Sweeter/Licensing.swift`, is `false`, so the app never reads or writes a license, starts no trial, and never calls this server. Nothing here is deployed.
 
 ## How it works
 
@@ -76,7 +76,7 @@ Countermeasures, honestly: with the source public, nobody can be stopped from bu
 2. **Developer ID signing and notarization.** A release build unlocks only when it is signed by Sweeter’s team (`Licensing.officialBuild`), so a fork or a patched copy gets neither the trial nor a key. That needs Developer ID signing; today’s releases are signed ad hoc. Stable signing also keeps macOS from asking for Keychain access after each update.
 3. **Web Inspector.** Release builds turn it off once the switch is on (`Licensing.inspectable`), so nobody can paste Sweeter’s scripts into a locked window.
 4. **The Safari extension.** It needs the same gate: the extension asks its native handler (`SafariWebExtensionHandler`) whether Sweeter may show, and the handler reads the license from a Keychain access group the app and the extension share. It must let early users in as well. Not built yet.
-5. **Stripe.** In an account of Sweeter’s own, under Starl3xx Labs LLC: turn on Managed Payments (Stripe reviews each seller), set the public name buyers see to Sweeter, run `STRIPE_SECRET_KEY=… node license/stripe-setup.mjs --live` for the product and its $12 price, make a restricted key (try one in the sandbox first: without PaymentIntents, read, webhooks would fail), and a webhook endpoint for `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
+5. **Stripe.** In an account of Sweeter’s own, under Starl3xx Labs LLC: Managed Payments is on and the public name is Sweeter (2026-12-22). Still to do: run `STRIPE_SECRET_KEY=… node license/stripe-setup.mjs --live` for the product and its $12 price, make a restricted key (try one in the sandbox first: without PaymentIntents, read, webhooks would fail), and a webhook endpoint for `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
 6. **Deploy this Worker** with the environment above, at `starl3xx.fun/sweeter/license` (`Licensing.server`).
 7. **Lost keys.** A way to get a key again (for example, by the email used at checkout, sent by email). A key can be made again from its checkout, so nothing more needs storing. Not built yet.
 8. **The words.** PRIVACY.md (Stripe and this server, what each keeps), TERMS.md (the purchase, refunds), the README, the website, and a trial count in Sweeter’s own view.

@@ -32,7 +32,7 @@ if (!price) {
     tax_code: 'txcd_10202000',
     'metadata[product]': 'sweeter',
   });
-  price = await stripe('POST', 'prices', { product: product.id, unit_amount: '1200', currency: 'usd', lookup_key: LOOKUP });
+  price = await stripe('POST', 'prices', { product: product.id, unit_amount: '1200', currency: 'usd', tax_behavior: 'exclusive', lookup_key: LOOKUP });
 }
-if (price.unit_amount !== 1200 || price.currency !== 'usd') throw new Error('The price under ' + LOOKUP + ' is not $12.');
+if (price.unit_amount !== 1200 || price.currency !== 'usd' || price.tax_behavior !== 'exclusive') throw new Error('The price under ' + LOOKUP + ' is not $12 with tax on top.');
 console.log((had ? 'already there: ' : 'made: ') + price.id + (price.livemode ? ' (live)' : ' (sandbox)'));

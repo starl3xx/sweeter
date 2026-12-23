@@ -27,6 +27,10 @@ function publicOf(signingKey) {
   return crypto.createPublicKey(k).export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
 }
 
+const chargeOf = (s) => (s.payment_intent && s.payment_intent.latest_charge) || {};
+// Why a paid purchase gets no key, or ''.
+const problemOf = (s) => (chargeOf(s).disputed ? 'disputed' : chargeOf(s).refunded ? 'refunded' : '');
+
 async function sessions(who, stripeKey) {
   const get = async (path, params) => {
     const r = await fetch('https://api.stripe.com/v1/checkout/sessions' + path + '?' + new URLSearchParams(params), { method: 'GET', headers: { Authorization: 'Bearer ' + stripeKey, 'Stripe-Version': VERSION } });
@@ -54,8 +58,7 @@ async function sessions(who, stripeKey) {
   await search({ [pay ? 'payment_intent' : 'customer_details[email]']: who }, () => true);
   // Stripe matches capitals in the email as the buyer typed them, and nobody
   // remembers those: without a good purchase so far, look through them all.
-  const good = (s) => isPaid(s) && !((s.payment_intent && s.payment_intent.latest_charge) || {}).refunded;
-  if (!pay && ![...found.values()].some(good)) {
+  if (!pay && ![...found.values()].some((s) => isPaid(s) && !problemOf(s))) {
     const same = who.toLowerCase();
     await search({ status: 'complete' }, (s) => ((s.customer_details && s.customer_details.email) || '').toLowerCase() === same);
   }
@@ -78,14 +81,13 @@ export async function recover({ who, stripeKey, signingKey, live, anyway, appKey
   const out = [];
   for (const s of await sessions(who.trim(), stripeKey)) {
     if (!isPaid(s) || !!s.livemode !== !!live) continue;
-    const charge = (s.payment_intent && s.payment_intent.latest_charge) || {};
-    const problem = charge.disputed ? 'disputed' : charge.refunded ? 'refunded' : '';
+    const problem = problemOf(s);
     out.push({
       id: s.id,
       day: new Date(s.created * 1000).toLocaleDateString('en-CA'), // 2026-12-22, this Mac's day
       email: (s.customer_details && s.customer_details.email) || '',
       problem,
-      partly: !problem && charge.amount_refunded > 0,
+      partly: !problem && chargeOf(s).amount_refunded > 0,
       key: problem && !anyway ? '' : await licenseKey(s, signingKey),
     });
   }

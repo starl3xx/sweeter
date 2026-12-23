@@ -285,6 +285,10 @@ await test('a lost key is made again from the purchase, by email or payment', as
   // one refunded under the address as given doesn't end the search.
   sessions.get(first).customer_details = { email: 'Buyer@Example.com' };
   for (const who of ['buyer@example.com', 'BUYER@example.com', 'Buyer@Example.com']) eq((await recover({ who, ...o })).filter((p) => p.key).map((p) => p.key), [key], who);
+  const second = sessions.get('cs_test_refund001').payment_intent.latest_charge;
+  Object.assign(second, { refunded: false, disputed: true });
+  eq((await recover({ who: 'buyer@example.com', ...o })).map((p) => [p.problem, !!p.key]).sort(), [['', true], ['disputed', false]], 'disputed');
+  Object.assign(second, { refunded: true, disputed: false });
   eq(await recover({ who: 'uyer@example.com', ...o }), []);
   const refunded = (await recover({ who: 'pi_2', ...o, anyway: true }))[0];
   ok(refunded.key && refunded.key !== key);

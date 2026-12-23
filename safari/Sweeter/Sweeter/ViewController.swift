@@ -1103,6 +1103,12 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             Log.write("live video: opened in a window")
             LiveVideoWindow.shared.show(url, for: account)
             done(.done)
+        case "xPage":
+            // x.com's own page for what X Pro doesn't have.
+            guard XPageWindow.isXPage(url) else { return done(.failed) }
+            Log.write("x.com page: opened in a window")
+            XPageWindow.show(url, for: account)
+            done(.done)
         case "readingList":
             guard let service = NSSharingService(named: .addToSafariReadingList), service.canPerform(withItems: [url]) else { return done(.failed) }
             service.perform(withItems: [url])
@@ -1170,9 +1176,9 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         view.window?.makeKeyAndOrderFront(nil)
     }
 
-    /// This account's own windows: its deck, its composer, its media viewer, and its pop-outs.
+    /// This account's own windows: its deck, its composer, its media viewer, its x.com page, and its pop-outs.
     func owns(_ window: NSWindow) -> Bool {
-        window === view.window || window === composer?.window || window === commandPalette?.window || window === mediaLightbox?.window || popoutWindows.contains { $0 === window }
+        window === view.window || window === composer?.window || window === commandPalette?.window || window === mediaLightbox?.window || XPageWindow.isPage(window, of: account) || popoutWindows.contains { $0 === window }
     }
 
     /// Every window of the account, named by it while there are two.
@@ -1337,6 +1343,11 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private var composer: ComposeWindowController?
     private var composeTitle: NSKeyValueObservation?
     private let popoutNav = PopoutNavigation()
+
+    /// Nothing here records: only the x.com window may (XPageWindow.swift).
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
+    }
 
     /// target=_blank and window.open go to the default browser, except a
     /// blank window Sweeter asked for: a pop-out column it draws into.
@@ -2185,6 +2196,11 @@ final class LiveVideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, W
             LinkOpener.open(url)
         }
         decisionHandler(.cancel)
+    }
+
+    /// Nothing here records: only the x.com window may (XPageWindow.swift).
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
     }
 
     /// target=_blank and window.open: the browser.

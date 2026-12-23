@@ -8,6 +8,10 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- The microphone, for a voice note in X Chat. Only the x.com window
+	     lets a page ask for it (XPageWindow.swift). -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 	<!-- Picture in Picture: macOS shows the floating window from its PIPAgent.
 	     The app sandbox lets an app reach it only when PIP.framework is loaded
 	     at launch (frameworks.sb), but WebKit loads it later, when a video

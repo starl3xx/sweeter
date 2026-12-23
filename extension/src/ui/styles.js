@@ -725,6 +725,24 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .pf-tab{flex:1 1 0;border:0;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--t3);padding:10px 0;cursor:pointer;position:relative}
 .pf-tab[aria-selected="true"]{color:var(--t1)}
 .pf-tab[aria-selected="true"]::after{content:"";position:absolute;left:50%;bottom:0;width:44px;height:3px;border-radius:2px;background:var(--accent-solid);transform:translateX(-50%)}
+.pf-trl{padding:3px 16px 0;margin:0}
+.pf-meta button{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;position:relative}
+.pf-meta button::after{content:"";position:absolute;inset:-6px -5px}
+.pf-meta button:hover{color:var(--t1)}
+.pf-meta button svg:last-child{width:10px;height:10px;transition:transform .16s}
+.pf-meta button[aria-expanded="true"] svg:last-child{transform:rotate(180deg)}
+.pf-about{margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:var(--sub);font-size:12.5px;display:flex;flex-direction:column;gap:5px}
+.pf-about div{display:flex;justify-content:space-between;gap:16px}
+.pf-about dt{color:var(--t3);flex:0 0 auto}
+.pf-about dd{margin:0;color:var(--t1);text-align:right;min-width:0;overflow-wrap:anywhere}
+.pf-about p{margin:3px 0 0;color:var(--t3);text-wrap:pretty}
+.pf-icon.on{background:var(--accent-solid);border-color:transparent;color:var(--on-accent)}
+.dsort{display:flex;padding:6px 12px;border-bottom:1px solid var(--div)}
+.dsort button{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:var(--t2);cursor:pointer;position:relative}
+.dsort button::after{content:"";position:absolute;inset:-6px -8px}
+.dsort button:hover{color:var(--t1)}
+.dsort button[disabled]{opacity:.55;cursor:default}
+.dsort svg{width:10px;height:10px}
 .pf-foot{padding:18px;text-align:center;color:var(--t3);font-size:12.5px}
 .pf-foot:empty{display:none}
 @keyframes sweeter-sheet{from{opacity:0;transform:scale(.97) translateY(6px)}to{opacity:1;transform:none}}

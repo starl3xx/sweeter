@@ -276,3 +276,19 @@ test('an opened post’s counts open their lists: likes only on your own', () =>
   eq(lists(null), ['history', 'retweets', 'quotes']);
   eq((R.post(p, ctx({})).match(/data-cmd="activity"/g) || []).length, 0, 'in the feed they are plain');
 });
+
+test('an opened post X can translate offers it, and only that one', () => {
+  const p = N.post(F.tweet({ text: 'Bonjour' }));
+  const asks = (x) => R.post(p, ctx(Object.assign({ focal: true }, x))).includes('data-act="tr-ask"');
+  eq(asks(), false);
+  p.canTr = true;
+  eq(asks(), true);
+  eq(R.post(p, ctx()).includes('tr-ask'), false, 'not in the feed');
+  eq(asks({ settings: Object.assign({}, ctx().settings, { translations: false }) }), false, 'setting off');
+  p.trAsk = 'wait';
+  ok(R.post(p, ctx({ focal: true })).includes('Translating…') && !asks());
+  p.trAsk = 'failed';
+  ok(asks() && R.post(p, ctx({ focal: true })).includes('Try again'));
+  p.tr = { html: 'Hello', plain: 'Hello', from: 'French', lang: '' };
+  ok(!asks() && R.post(p, ctx({ focal: true })).includes('Translated from French'));
+});

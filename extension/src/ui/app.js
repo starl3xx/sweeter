@@ -3751,11 +3751,49 @@
       renderReader(false);
     }
 
+    // A translation asked for under an opened post, by post: X Pro's own
+    // button gets it, and its words are read from X Pro's page. Every later
+    // copy of the post has it too.
+    const trAsked = new Map();
+    function withAsked(p) {
+      const t = trAsked.get(p.id);
+      if (!t || p.tr) return p;
+      if (t.tr) p.tr = t.tr;
+      p.trAsk = t.state;
+      return p;
+    }
+    async function askTranslation(id) {
+      const c = Array.from(cols.values()).find((x) => x.detail && !x.detail.list && x.detail.id === id);
+      if (!c || (trAsked.get(id) || {}).state === 'wait') return;
+      const d = c.detail;
+      const set = (t) => {
+        trAsked.set(id, t);
+        if (trAsked.size > 300) trAsked.delete(trAsked.keys().next().value);
+        eachPost((p) => p.id === id && withAsked(p));
+        if (d.post) withAsked(d.post);
+        for (const x of cols.values()) {
+          if (x.detail && !x.detail.list) renderDetail(x, false);
+          else if (t.tr && x.list.querySelector('.cell[data-id="' + CSS.escape(id) + '"]')) {
+            x.full = true;
+            renderColumn(x, false);
+          }
+        }
+      };
+      set({ state: 'wait' });
+      await d.asked;
+      const r = c.detail === d ? await xpro.translatePost(id, mapOf(c)) : { ok: false, reason: 'closed' };
+      const tr = r.ok ? Sweeter.normalize.asked(r.pieces, r.from) : null;
+      if (!tr && native) native.log('translation asked: ' + (r.reason || 'no words'));
+      if (tr) postMutVer++;
+      set(tr ? { state: '', tr } : { state: r.reason === 'closed' ? '' : 'failed' });
+    }
+
     // For the app's log, once each: that a translation came, or that X sent
     // one in fields Sweeter doesn't read (their names only).
     const trSeen = new Set();
     function noteTranslation(p) {
       if (!p || p.unavailable) return;
+      withAsked(p);
       const what = p.tr ? 'shown' : p.trOdd ? 'not read: ' + p.trOdd : '';
       if (what && !trSeen.has(what) && native && native.log) {
         trSeen.add(what);
@@ -4211,6 +4249,14 @@
       native.act({ action: 'liveVideo', url: page }).then((r) => r || openUrl(page), () => openUrl(page));
     }
 
+    // What X Pro has no page for (a chat, X's own settings), in a window of
+    // the Mac app with x.com's page, signed in as this account; else in the
+    // browser.
+    function xPage(url) {
+      if (!native || !native.act) return openUrl(url);
+      native.act({ action: 'xPage', url }).then((r) => r || openUrl(url), () => openUrl(url));
+    }
+
     // An image's description over the image itself, as X's ALT badge shows it.
     function showAlt(btn) {
       const tile = btn.closest('.m');
@@ -4248,6 +4294,7 @@
             origUrl: m.type === 'photo' ? sized(m.url, 'orig') : safeUrl(m.videoUrl),
             poster: m.type === 'photo' ? '' : sized(m.url, 'small'),
             alt: m.alt || '',
+            hls: (m.hls && safeUrl(m.hls)) || '',
             w: m.w || 0,
             h: m.h || 0,
           })),
@@ -4744,6 +4791,47 @@
       );
     }
 
+    // How the replies are sorted, above them. X Pro sorts: its own menu under
+    // the post is used, and it asks X again (each choice is one more level of
+    // its stack: d.over).
+    const SORTS = [['Relevance', 'Relevant', 'sparkles'], ['Recency', 'Recent', 'clock'], ['Likes', 'Likes', 'heart']];
+    const sortOf = (d, data) => d.sort || (data && data.rank) || 'Relevance';
+    function sortRow(d, data) {
+      if (d.gone || d.failed || (data.blocks.length < 3 && !d.sort && sortOf(d, data) === 'Relevance')) return '';
+      const now = SORTS.find((x) => x[0] === sortOf(d, data)) || SORTS[0];
+      return '<div class="dsort"><button type="button" data-cmd="sort-replies" aria-haspopup="menu" title="Sort replies"' + (d.sorting ? ' disabled' : '') + '>' + h(now[1]) + icon('chevron') + '</button></div>';
+    }
+    function showSortMenu(c, anchor) {
+      const d = c && c.detail;
+      if (!d || d.sorting) return;
+      const now = sortOf(d, store.detail(d.id));
+      const items = SORTS.map(([id, title, symbol]) => ({ id, title, symbol, checked: id === now }));
+      const run = (id) => id && id !== now && sortReplies(c, d, id);
+      if (native && native.menu) return native.menu({ items }).then(run);
+      pop.innerHTML = items.map((it) => '<button type="button" role="menuitemradio" aria-checked="' + it.checked + '" data-cmd="pop-run" data-v="' + it.id + '"><span class="ck">' + (it.checked ? icon('check') : '') + '</span><span class="pl2">' + h(it.title) + '</span></button>').join('');
+      pop.dataset.kind = 'sort';
+      pop.__run = run;
+      placePop(anchor);
+    }
+    async function sortReplies(c, d, want) {
+      const was = d.sort;
+      d.sort = want;
+      d.sorting = true;
+      renderDetail(c, false);
+      await d.asked;
+      if (c.detail !== d) return;
+      const r = await xpro.sortReplies(d.id, mapOf(c), (SORTS.find((x) => x[0] === want) || SORTS[0])[1]);
+      if (r.pushed) d.over = (d.over || 0) + 1;
+      d.sorting = false;
+      if (c.detail !== d) return;
+      if (!r.ok) {
+        d.sort = was;
+        if (native) native.log('sort replies: ' + r.reason);
+        toast('X Pro didn’t sort the replies. Nothing changed.', 'warn');
+      }
+      renderDetail(c, false);
+    }
+
     function renderDetail(c, first) {
       const d = c.detail;
       if (!d || !c.dpane) return;
@@ -4760,7 +4848,7 @@
       const folded = [];
       for (const b of data ? data.blocks : []) {
         if (b.kind === 'post' && b.post.id === d.id) {
-          html += gone || R.post(b.post, focalCtx);
+          html += (gone || R.post(withAsked(b.post), focalCtx)) + sortRow(d, data);
           focalSeen = true;
         } else if (b.kind === 'post' && !focalSeen) {
           html += R.post(b.post, ctx, 'ancestor'); // what the post replies to
@@ -4772,7 +4860,7 @@
           else html += R.block(b, ctx, b.kind === 'thread' ? b.posts : null);
         }
       }
-      if (!focalSeen) html = (gone || R.post(d.post, focalCtx)) + html;
+      if (!focalSeen) html = (gone || R.post(withAsked(d.post), focalCtx)) + html;
       if (folded.length) {
         html += shieldRow(folded, d.showFolded);
         if (d.showFolded) html += '<div class="shielded">' + folded.map((x) => R.block(x.b, ctx, x.b.kind === 'thread' ? x.b.posts : null)).join('') + '</div>';
@@ -4869,7 +4957,7 @@
       renderDetail(c, true);
       c.dscroll.scrollTop = to.top || 0;
       return (c.leaving = Promise.all([d.asked, c.leaving])
-        .then(([r]) => r && (r.ok || r.pushed) && xpro.backTo(mapOf(c), r.levels))
+        .then(([r]) => r && (r.ok || r.pushed) && xpro.backTo(mapOf(c), (r.levels || 1) + (d.over || 0)))
         .catch(() => {}));
     }
 
@@ -5016,6 +5104,7 @@
     }
 
     function placePop(anchor) {
+      undoPop(); // the menu it takes the place of
       pop.hidden = false;
       const r = anchor.getBoundingClientRect();
       const w = pop.offsetWidth;
@@ -5145,10 +5234,23 @@
     const PTABS = [
       ['posts', 'Posts', ['UserOriginalsTimeline', 'UserTweets']],
       ['replies', 'Replies', ['UserRepliesTimeline', 'UserTweetsAndReplies']],
+      // These only when X Pro shows them for this person (tabsOf), by how
+      // their link ends.
+      ['reposts', 'Reposts', ['UserRepostsTimeline'], '/reposts'],
+      ['highlights', 'Highlights', ['UserHighlightsTweets'], '/highlights'],
+      ['articles', 'Articles', ['UserArticlesTweets'], '/articles'],
       // X Pro's media tab is Photos or Videos, from a menu (xpro.profileTab).
       ['photos', 'Photos', ['UserPhotoTimeline', 'UserMedia']],
       ['videos', 'Videos', ['UserVideoTimeline']],
+      ['likes', 'Likes', ['Likes'], '/likes'],
     ];
+    const isMe = (handle) => !!viewer && !!viewer.handle && viewer.handle.toLowerCase() === String(handle).toLowerCase();
+    // The new design keeps Highlights in a menu, and shows it when it has
+    // Reposts; the reader's own likes X Pro may not have (X's page does).
+    function tabsOf(p) {
+      const has = (p.offers && p.offers.tabs) || [];
+      return PTABS.filter((t) => !t[3] || has.includes(t[3].slice(1)) || (t[0] === 'highlights' && has.includes('reposts') && !p.noHighlights) || (t[0] === 'likes' && isMe(p.handle) && !!p.offers));
+    }
     let prof = null; // { handle, id, key, postId, tab, status, xpro, confirm, token, back }
     let profStack = null; // { handle, key, col, levels } while X Pro has profile stacks open for Sweeter
     let profToken = 0;
@@ -5241,6 +5343,7 @@
         prof.status = r.ok ? 'ready' : 'failed';
         renderProfile();
         if (r.ok) knownFollowers(prof);
+        if (r.ok) readOffers(prof);
         if (r.ok && prof.addAfter) {
           prof.addAfter = false;
           addProfileColumn();
@@ -5340,6 +5443,82 @@
       },
       { passive: true },
     );
+
+    // What X Pro's page of this person has: its tabs, the bell, Message, the
+    // bio's translation, and “About this account”.
+    async function readOffers(p, waits) {
+      for (const ms of waits || [250, 700, 1500, 3000]) {
+        await new Promise((r) => setTimeout(r, ms));
+        if (prof !== p) return;
+        const o = !p.list && xpro.profileOffers(p.handle);
+        if (!o || JSON.stringify(o) === JSON.stringify(p.offers)) continue;
+        p.offers = o;
+        renderProfile();
+      }
+    }
+    async function toggleBell() {
+      const p = prof;
+      if (!p || !p.offers || !p.offers.bell || p.belling) return;
+      const want = p.offers.bell !== 'on';
+      p.belling = true;
+      p.offers.bell = want ? 'on' : 'off';
+      renderProfile();
+      const r = await xpro.setBell(p.handle, want);
+      p.belling = false;
+      if (r.ok) toast(want ? 'You’ll be told when @' + p.handle + ' posts' : 'Post notifications from @' + p.handle + ' are off');
+      else {
+        p.offers.bell = want ? 'off' : 'on';
+        toast('X Pro didn’t confirm that. Nothing changed.', 'warn');
+      }
+      if (prof === p) renderProfile();
+    }
+    // A chat with them: X's own page. Its link names both people; without
+    // the reader's own id, X's compose page finds the chat.
+    function messagePerson() {
+      const u = prof && store.profile(prof.handle);
+      if (!u) return;
+      const me = viewer && viewer.handle && personOf(viewer.handle);
+      if (!me || !me.id) return xPage('https://x.com/messages/compose?recipient_id=' + u.id);
+      const ids = [String(me.id), String(u.id)].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+      xPage('https://x.com/i/chat/' + ids.join('-'));
+    }
+    async function translateBio() {
+      const p = prof;
+      if (!p || p.bioTr === 'wait') return;
+      if (p.bioTr && p.bioTr.html) {
+        p.bioOwn = !p.bioOwn;
+        return renderProfile();
+      }
+      p.bioTr = 'wait';
+      renderProfile();
+      const r = await xpro.translateBio(p.handle);
+      p.bioTr = (r.ok && Sweeter.normalize.asked(r.pieces, r.from)) || 'failed';
+      p.bioOwn = false;
+      if (prof === p) renderProfile();
+    }
+    // “About this account”: X Pro opens it over the profile and goes back.
+    async function showAbout() {
+      const p = prof;
+      if (!p || p.about === 'wait') return;
+      if (p.about) {
+        p.about = '';
+        return renderProfile();
+      }
+      if (!store.about(p.handle)) {
+        p.about = 'wait';
+        renderProfile();
+        const r = await xpro.readAbout(p.handle, () => !!store.about(p.handle));
+        if (prof !== p) return;
+        if (!store.about(p.handle)) {
+          p.about = '';
+          renderProfile();
+          if (native) native.log('about account: ' + (r.reason || 'nothing'));
+          return xPage('https://x.com/' + p.handle + '/about');
+        }
+      }
+      p.about = 'open';
+      renderProfile();
+    }
 
     // “Followed by” people the reader follows: X Pro asks X for them after
     // the profile, so its line is looked for a few times.
@@ -5803,10 +5982,11 @@
     }
 
     function profileHead(u, p) {
-      const me = viewer && viewer.handle && viewer.handle.toLowerCase() === p.handle.toLowerCase();
+      const me = isMe(p.handle);
+      const o = p.offers || {};
       const big = u.avatar ? safeUrl(String(u.avatar).replace(/_(normal|bigger|mini|x96|200x200)\./, '_400x400.')) : '';
       let follow = '';
-      if (me) follow = '';
+      if (me) follow = '<button class="pf-btn" type="button" data-cmd="prof-page" data-v="settings/profile">Edit profile</button>';
       else if (!p.xpro) follow = '<button class="pf-btn" type="button" disabled title="Follow works once X Pro has opened this profile.">Follow</button>';
       else if (u.blocking) follow = '<button class="pf-btn danger" type="button" data-cmd="prof-ask" data-v="unblock">Blocked</button>';
       else if (u.requested) follow = '<button class="pf-btn" type="button" disabled>Requested</button>';
@@ -5817,13 +5997,16 @@
       if (u.category) meta.push('<span>' + icon('briefcase') + h(u.category) + '</span>');
       if (u.location) meta.push('<span>' + icon('pin') + h(u.location) + '</span>');
       if (u.website) meta.push('<a href="' + h(safeUrl(u.website)) + '" target="_blank" rel="noopener noreferrer">' + icon('link') + h(u.websiteLabel || u.website) + '</a>');
-      if (u.joinedMs) meta.push('<span>' + icon('calendar') + 'Joined ' + h(new Date(u.joinedMs).toLocaleDateString([], { month: 'long', year: 'numeric' })) + '</span>');
+      if (u.joinedMs) {
+        const joined = icon('calendar') + 'Joined ' + h(new Date(u.joinedMs).toLocaleDateString([], { month: 'long', year: 'numeric' }));
+        meta.push(o.about ? '<button type="button" data-cmd="prof-about" aria-expanded="' + (p.about === 'open') + '" title="About this account">' + joined + icon('chevron') + '</button>' : '<span>' + joined + '</span>');
+      }
       if (u.born) meta.push('<span>' + icon('cake') + h(u.born) + '</span>');
       const known = p.known && p.known.text && !me
         ? '<button type="button" class="pf-known" data-cmd="prof-people" data-v="followers_you_follow">' + (p.known.pics.length ? '<span class="pf-kp">' + p.known.pics.map((src) => '<img src="' + h(safeUrl(src)) + '" alt="">').join('') + '</span>' : '') + '<span>' + h(p.known.text) + '</span></button>'
         : '';
       const counts = u.followers != null || u.followingCount != null
-        ? '<div class="pf-counts"><button type="button" data-cmd="prof-people" data-v="following"><b>' + fmtCount(u.followingCount) + '</b> Following</button><button type="button" data-cmd="prof-people" data-v="followers"><b>' + fmtCount(u.followers) + '</b> Followers</button>' + (u.posts != null ? '<span><b>' + fmtCount(u.posts) + '</b> Posts</span>' : '') + '</div>'
+        ? '<div class="pf-counts"><button type="button" data-cmd="prof-people" data-v="following"><b>' + fmtCount(u.followingCount) + '</b> Following</button><button type="button" data-cmd="prof-people" data-v="followers"><b>' + fmtCount(u.followers) + '</b> Followers</button>' + (u.posts != null ? '<span><b>' + fmtCount(u.posts) + '</b> Posts</span>' : '') + (me && u.protected ? '<button type="button" data-cmd="prof-page" data-v="follower_requests">Follower requests</button>' : '') + '</div>'
         : '';
       let note = '';
       if (p.status === 'loading' && !store.profile(p.handle)) note = '<div class="pf-note">Opening the profile in X Pro…</div>';
@@ -5834,16 +6017,30 @@
         confirm = '<div class="pf-confirm" role="alertdialog" aria-label="' + h(q[0]) + '"><div><b>' + h(q[0]) + '</b><span>' + h(q[1]) + '</span></div>' +
           '<button type="button" data-cmd="prof-cancel">Cancel</button><button class="danger" type="button" data-cmd="prof-do">' + h(q[2]) + '</button></div>';
       }
+      const told = p.about === 'open' && store.about(p.handle);
+      const about = p.about === 'wait'
+        ? '<div class="pf-note" role="status">Asking X about this account…</div>'
+        : told
+          ? '<dl class="pf-about">' + told.rows.map(([k, v]) => '<div><dt>' + h(k) + '</dt><dd>' + h(v) + '</dd></div>').join('') + (told.unsure ? '<p>X says the country may be wrong: the account may connect through a proxy or VPN, or its owner may be traveling.</p>' : '') + '</dl>'
+          : '';
+      const tr = settings.translations !== false && p.bioTr && p.bioTr.html ? p.bioTr : null;
+      const bioLine = !u.bio || settings.translations === false || !(tr || p.bioTr === 'wait' || p.bioTr === 'failed' || o.bio === 'ask')
+        ? ''
+        : '<div class="trl pf-trl">' + icon('translate') + (p.bioTr === 'wait' ? '<span role="status">Translating…</span>' : (tr && !p.bioOwn ? '<span>Translated' + (tr.from ? ' from ' + h(tr.from) : '') + '</span><span aria-hidden="true">·</span>' : p.bioTr === 'failed' ? '<span>X Pro couldn’t translate this.</span>' : '') +
+          '<button type="button" data-cmd="prof-bio">' + (tr ? (p.bioOwn ? 'Show translation' : 'Show original') : p.bioTr === 'failed' ? 'Try again' : 'Translate bio') + '</button>') + '</div>';
+      const bell = o.bell && !me ? '<button class="pf-icon' + (o.bell === 'on' ? ' on' : '') + '" type="button" data-cmd="prof-bell" aria-pressed="' + (o.bell === 'on') + '" title="' + (o.bell === 'on' ? 'Turn off post notifications' : 'Turn on post notifications') + '" aria-label="Post notifications">' + icon('bell') + '</button>' : '';
+      const message = o.message && !me ? '<button class="pf-icon" type="button" data-cmd="prof-message" title="Message" aria-label="Message @' + h(p.handle) + '">' + icon('chat') + '</button>' : '';
+      const subscribe = u.subscribe && !me && p.xpro ? '<button class="pf-btn" type="button" data-cmd="prof-page" data-v="' + h(p.handle) + '/creator-subscriptions/subscribe">Subscribe</button>' : '';
       return '<div class="pf-banner"' + (u.banner ? ' style="background-image:url(&quot;' + h(safeUrl(u.banner)) + '&quot;)"' : '') + '></div>' +
         '<div class="pf-top">' + (big ? '<img class="pf-av' + (u.square ? ' sq' : '') + '" src="' + h(big) + '" alt="">' : '<div class="pf-av"></div>') +
         '<div class="pf-btns">' + (p.xpro ? '<button class="pf-icon" type="button" data-cmd="prof-addcol" title="Add as a column, in X Pro on all your devices" aria-label="Add as a column">' + icon('addcol') + '</button>' : '') +
-        (p.xpro && !me ? '<button class="pf-icon" type="button" data-cmd="prof-more" title="More" aria-label="More" aria-haspopup="menu">' + icon('more') + '</button>' : '') + follow + '</div></div>' +
+        (p.xpro && !me ? '<button class="pf-icon" type="button" data-cmd="prof-more" title="More" aria-label="More" aria-haspopup="menu">' + icon('more') + '</button>' : '') + message + bell + subscribe + follow + '</div></div>' +
         confirm +
         '<div class="pf-name"><span>' + h(u.name || p.handle) + '</span>' + R.badges(u, { settings }) + (u.protected ? icon('lock', 'lock') : '') + '</div>' +
         '<div class="pf-handle">@' + h(u.handle || p.handle) + (u.followedBy ? '<span class="pf-fy">Follows you</span>' : '') + '</div>' +
-        (u.bio ? '<div class="pf-bio tx">' + u.bio + '</div>' : '') +
+        (u.bio ? '<div class="pf-bio tx">' + (tr && !p.bioOwn ? tr.html : u.bio) + '</div>' + bioLine : '') +
         (meta.length ? '<div class="pf-meta">' + meta.join('') + '</div>' : '') +
-        counts + known + note;
+        about + counts + known + note;
     }
 
     function profileList(p, pr) {
@@ -5851,7 +6048,7 @@
       const id = pr ? pr.id : p.id;
       const t = id ? store.timeline(id, tab[2]) : null;
       if (!t || !t.sorted.length) {
-        const msg = p.status === 'failed' ? '' : p.xpro ? 'Loading ' + tab[1].toLowerCase() + ' from X Pro…' : '';
+        const msg = p.status === 'failed' ? '' : p.tabFailed === tab[0] ? 'X Pro has nothing here.' : p.xpro ? 'Loading ' + tab[1].toLowerCase() + ' from X Pro…' : '';
         return { html: '', foot: msg };
       }
       const ctx = { settings, now: Date.now(), viewer, expanded, originals };
@@ -5888,7 +6085,7 @@
       }
       profHead.innerHTML = profileHead(u, p);
       profTabs.innerHTML = p.xpro
-        ? PTABS.map(([id, label]) => '<button class="pf-tab" type="button" role="tab" aria-selected="' + (p.tab === id) + '" data-cmd="prof-tab" data-tab="' + id + '">' + label + '</button>').join('')
+        ? tabsOf(p).map(([id, label]) => '<button class="pf-tab" type="button" role="tab" aria-selected="' + (p.tab === id) + '" data-cmd="prof-tab" data-tab="' + id + '">' + label + '</button>').join('')
         : '';
       const l = profileList(p, pr);
       if (profList.dataset.sig !== p.tab + '|' + l.html.length + '|' + (pr ? pr.id : '')) {
@@ -6057,9 +6254,21 @@
 
     function setProfileTab(tab) {
       if (!prof || prof.tab === tab) return;
-      prof.tab = tab;
+      const p = prof;
+      // X Pro's new design has no tab for the reader's own likes: x.com's,
+      // in a window, and the tab here stays as it was.
+      if (tab === 'likes' && !((p.offers && p.offers.tabs) || []).includes('likes')) return xPage('https://x.com/' + p.handle + '/likes');
+      p.tab = tab;
+      p.tabFailed = '';
       const t = PTABS.find((x) => x[0] === tab);
-      if (t && prof.xpro) xpro.profileTab(prof.handle, t[1]);
+      if (t && p.xpro) {
+        Promise.resolve(xpro.profileTab(p.handle, t[3] || t[1])).then(async (ok) => {
+          if (ok !== false) await new Promise((r) => setTimeout(r, 9000));
+          if (prof !== p || p.tab !== tab || !t[3]) return;
+          p.tabFailed = tab;
+          renderProfile();
+        });
+      }
       renderProfile();
     }
 
@@ -11969,8 +12178,15 @@
       placePop(anchor);
     }
 
+    // `pop.__undo`: what a menu left open in X Pro, if nothing is chosen.
     function closePop() {
       pop.hidden = true;
+      undoPop();
+    }
+    function undoPop() {
+      const undo = pop.__undo;
+      pop.__undo = null;
+      if (undo) undo();
     }
 
     // ---------- media ----------
@@ -12237,6 +12453,9 @@
           if (c && last) openDetail(c, last);
           break;
         }
+        case 'sort-replies':
+          showSortMenu(c, el);
+          break;
         case 'more-replies':
           if (c && c.detail) moreReplies(c);
           break;
@@ -12560,6 +12779,7 @@
         case 'prof-menu':
         case 'pop-run': {
           const fn = pop.__run;
+          pop.__undo = null;
           closePop();
           if (fn) fn(el.dataset.v);
           break;
@@ -12761,6 +12981,21 @@
         case 'prof-tab':
           setProfileTab(el.dataset.tab);
           break;
+        case 'prof-page':
+          xPage('https://x.com/' + el.dataset.v);
+          break;
+        case 'prof-bell':
+          toggleBell();
+          break;
+        case 'prof-message':
+          messagePerson();
+          break;
+        case 'prof-bio':
+          translateBio();
+          break;
+        case 'prof-about':
+          showAbout();
+          break;
         case 'prof-web':
           if (prof) openUrl('https://x.com/' + prof.handle);
           break;
@@ -12828,6 +13063,8 @@
       // Before the rules below: a post an article embeds opens x.com.
       const swap = t.closest('[data-act="tr"]');
       if (swap) return switchWords(swap);
+      const ask = t.closest('[data-act="tr-ask"]');
+      if (ask) return askTranslation(ask.closest('.cell[data-id]').dataset.id);
       // A photo in an article: the lightbox, through the article’s media.
       const rdm = t.closest('.rd-page [data-rd-m]');
       if (rdm && rd) return openLightbox({ ...rd.post, media: R.articleMediaList(rd.post.article) }, Number(rdm.dataset.rdM) || 0);
@@ -13258,7 +13495,8 @@
     // own new window is blocked while Sweeter covers it); 'skip' Sweeter has
     // its own; 'edit' Sweeter's compose window, sent through X Pro's Edit.
     // An item no pattern knows is pressed as 'now', and anything it
-    // opens shows in X Pro.
+    // opens shows in X Pro. 'chat': X's own chat page, in a window; 'down'
+    // and 'undown': the downvote X Pro has beside a reply's buttons.
     const author = (p) => '@' + p.author.handle;
     const XPOST = [
       [/^Delete$/, 'ask', 'trash', 'Post deleted', ['Delete post?', 'This can’t be undone, and it will be removed from your profile, the timeline of any accounts that follow you, and from search results.', 'Delete']],
@@ -13287,7 +13525,10 @@
       [/^Report /, 'xpro', 'exclamationmark.bubble'],
       [/^Request Community Note$/, 'now', 'person.2', 'Community Note requested'],
       [/^Bookmark to Folder$/, 'xpro', 'folder.badge.plus'],
-      [/^(Copy link|Share post via|Send via)/, 'skip'],
+      [/^Downvote reply$/, 'down', 'arrow.down.circle'],
+      [/^Undo downvote$/, 'undown', 'arrow.uturn.backward'],
+      [/^Send via/, 'chat', 'bubble.left'],
+      [/^(Copy link|Share post via)/, 'skip'],
       [/^Download video$/, 'skip'],
     ];
     const XPOST_FAIL = {
@@ -13310,7 +13551,7 @@
         if (r[1] === 'skip') return;
         if (last && last !== it.menu) rows.push({ separator: true });
         last = it.menu;
-        rows.push({ id: 'x' + i, title: it.text + (r[1] === 'ask' || r[1] === 'xpro' || r[1] === 'edit' ? '…' : ''), symbol: r[2] || 'ellipsis' });
+        rows.push({ id: 'x' + i, title: it.text + (['ask', 'xpro', 'edit', 'chat', 'down'].includes(r[1]) ? '…' : ''), symbol: r[2] || 'ellipsis' });
       });
       if (!rows.length) return toast('X Pro offers nothing more for this post.', 'info');
       const run = (choice) => {
@@ -13331,6 +13572,12 @@
       const say = (x) => (typeof x === 'function' ? x(p) : x);
       if (how === 'embed') return openUrl('https://publish.twitter.com/?url=' + encodeURIComponent(p.url));
       if (how === 'edit') return openCompose('edit', p.id, key);
+      if (how === 'chat') return xPage('https://x.com/messages/compose?text=' + encodeURIComponent(p.url));
+      if (how === 'down') return downvote(p, key);
+      if (how === 'undown') {
+        const r = await xpro.undoDownvote(p.id, target(key).m, hintFor(p.id, key));
+        return toast(r.ok ? 'Downvote removed' : 'X Pro didn’t confirm that.', r.ok ? undefined : 'warn');
+      }
       const press = (confirmed) => xpro.postAction(p.id, target(key).m, hintFor(p.id, key), menu, match, confirmed);
       const still = () => xpro.dialogOpen() || xpro.composerOpen();
       if (how === 'xpro') return xproHandoff(() => press(false), still);
@@ -13368,6 +13615,26 @@
         });
       }
       showConfirm(q[0], q[2], () => go(true));
+    }
+
+    // X Pro asks what is wrong with the reply, in a menu of its own: its
+    // choices show in Sweeter's.
+    async function downvote(p, key) {
+      const r = await xpro.openDownvote(p.id, target(key).m, hintFor(p.id, key));
+      if (!r.ok) return toast('X Pro’s downvote didn’t open. Nothing changed.', 'warn');
+      const items = [{ id: 'why', title: 'What is wrong with this reply? Your answer is private.', enabled: false, label: true }].concat(r.items.map((it) => ({ id: it.id, title: it.text })));
+      const run = async (id) => {
+        if (!r.items.some((it) => it.id === id)) return r.close();
+        const done = await r.pick(id);
+        if (done.dialog) return xproHandoff(async () => ({ ok: true }), () => xpro.dialogOpen());
+        toast(done.ok ? 'Reply downvoted' : 'X Pro didn’t confirm the downvote.', done.ok ? undefined : 'warn');
+      };
+      if (native && native.menu) return native.menu({ items }).then(run);
+      pop.innerHTML = items.map((it) => (it.label ? '<div class="plabel">' + h(it.title) + '</div>' : '<button type="button" role="menuitem" data-cmd="pop-run" data-v="' + h(it.id) + '"><span class="pl2">' + h(it.title) + '</span></button>')).join('');
+      pop.dataset.kind = 'xpost';
+      pop.__run = run;
+      placePop(app);
+      pop.__undo = r.close;
     }
 
     // u and x: X Pro's own keys, mute and block the post's author on X.

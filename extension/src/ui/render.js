@@ -429,6 +429,12 @@
     return '<div class="trl">' + icon('translate') + (own ? '' : '<span>Translated' + (from ? ' from ' + h(from) : '') + '</span><span aria-hidden="true">·</span>') +
       '<button type="button" data-act="tr" data-tr="' + h(id) + '">' + (own ? 'Show translation' : 'Show original') + '</button></div>';
   }
+  // Under an opened post X offers to translate: the button, and what came of
+  // it (p.trAsk: 'wait' or 'failed', from app.js).
+  function askLine(p) {
+    return '<div class="trl">' + icon('translate') + (p.trAsk === 'wait' ? '<span role="status">Translating…</span>'
+      : (p.trAsk === 'failed' ? '<span>X Pro couldn’t translate this.</span>' : '') + '<button type="button" data-act="tr-ask">' + (p.trAsk === 'failed' ? 'Try again' : 'Translate post') + '</button>') + '</div>';
+  }
   // One element holds the line and the words, so the button can swap them.
   const swappable = (id, line, html) => (line ? '<div class="wds" data-w="' + h(id) + '">' + line + html + '</div>' : html);
   const langAttr = (lang) => (lang ? ' lang="' + h(lang) + '"' : '');
@@ -501,6 +507,7 @@
   function text(p, ctx) {
     const w = words(p, ctx);
     if (!w.html && !w.line) return '';
+    if (ctx.focal && p.canTr && !p.tr && ctx.settings.translations !== false) return askLine(p) + '<div class="tx"' + langAttr(w.lang) + '>' + w.html + '</div>';
     const long = !ctx.focal && ctx.settings.longPosts !== 'expanded' && Array.from(w.plain).length > 280;
     if (!long) return swappable(p.id, w.line, '<div class="tx"' + langAttr(w.lang) + '>' + w.html + '</div>');
     const open = ctx.expanded && ctx.expanded.has(p.id);

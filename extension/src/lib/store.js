@@ -38,6 +38,7 @@
     const PROFILES_MAX = 300;
     const SPACES_MAX = 100;
     const profiles = new Map();
+    const abouts = new Map(); // lowercase handle -> what X says about the account (N.about)
     const profileIds = new Map(); // user id -> lowercase handle
     const handleIds = new Map(); // lowercase handle -> user id (retained across profile eviction)
     const pinnedDetails = new Map(); // focal post id -> open sheet/reader refcount
@@ -354,6 +355,15 @@
         }
         return null;
       }
+      if (msg.op === 'AboutAccountQuery') {
+        const hl = String((msg.vars && msg.vars.screenName) || '').toLowerCase();
+        if (!hl) return null;
+        abouts.delete(hl);
+        abouts.set(hl, N.about(msg.body));
+        if (abouts.size > PROFILES_MAX) abouts.delete(abouts.keys().next().value);
+        emit('profile:' + hl);
+        return 'profile:' + hl;
+      }
       if (msg.op === 'UserByScreenName' || msg.op === 'UserByRestId') {
         const pr = N.profile(msg.body);
         if (!pr) return null;
@@ -385,7 +395,7 @@
       }
       const uid = msg.vars && msg.vars.userId != null ? String(msg.vars.userId) : null;
       // (A person's followers or following is a column of its own, never a profile tab.)
-      if (uid && watched.has(uid) && msg.op !== 'Likes' && !N.PEOPLE_OPS.includes(msg.op)) {
+      if (uid && watched.has(uid) && !N.PEOPLE_OPS.includes(msg.op)) {
         let byOp = timelines.get(uid);
         if (!byOp) timelines.set(uid, (byOp = new Map()));
         let t = byOp.get(msg.op);
@@ -408,26 +418,29 @@
           t.sorted = [t.pinned].concat(t.sorted.filter((b) => b.key !== t.pinned.key));
         }
         emit('timeline:' + uid);
-        // Their profile column (if the deck has one) keeps getting posts
-        // while the sheet is open: only the ones it lacks, so a sheet’s own
-        // fetch never renumbers posts the column already shows.
-        const src = N.sourceFor(msg.op, msg.vars);
-        const cs = src && sources.get(src.key);
-        if (cs) {
-          let added = false;
-          for (const b of t.blocks.values()) {
-            if (!cs.blocks.has(b.key)) {
-              cs.blocks.set(b.key, b);
-              added = true;
+        // The reader's own likes: a Likes column takes them as ever, below.
+        if (msg.op !== 'Likes') {
+          // Their profile column (if the deck has one) keeps getting posts
+          // while the sheet is open: only the ones it lacks, so a sheet’s own
+          // fetch never renumbers posts the column already shows.
+          const src = N.sourceFor(msg.op, msg.vars);
+          const cs = src && sources.get(src.key);
+          if (cs) {
+            let added = false;
+            for (const b of t.blocks.values()) {
+              if (!cs.blocks.has(b.key)) {
+                cs.blocks.set(b.key, b);
+                added = true;
+              }
+            }
+            if (added) {
+              resort(cs);
+              cs.updated = Date.now();
+              emit(cs.key);
             }
           }
-          if (added) {
-            resort(cs);
-            cs.updated = Date.now();
-            emit(cs.key);
-          }
+          return 'timeline:' + uid;
         }
-        return 'timeline:' + uid;
       }
       if (msg.op === 'TweetDetail') {
         // A conversation X Pro opened: the focal post, what it replies to,
@@ -436,6 +449,13 @@
         if (!id) return null;
         let d = details.get(id);
         const asked = String(msg.vars.cursor || '');
+        // Sorted another way (X Pro's “Sort replies”): from the start. A
+        // later page of the order before is too late.
+        const rank = String(msg.vars.rankingMode || 'Relevance');
+        if (d && d.rank && d.rank !== rank) {
+          if (asked) return null;
+          d = null;
+        }
         const list = N.timeline(msg.body);
         // The replies X holds back behind a button. Once loaded, their button
         // goes, as in X Pro; so it does when the page that had it comes again
@@ -444,6 +464,7 @@
         if (d && d.more && (asked === d.more.cursor || (asked === d.moreOn && whole)) && !list.some((ins) => ins.more)) d.more = null;
         for (const ins of list) {
           if (ins.type === 'clear' || !d) d = { blocks: [], keys: new Set(), updated: 0 };
+          d.rank = rank;
           if (ins.more) {
             if (!d.more || d.more.cursor !== ins.more.cursor) d.more = ins.more;
             d.moreOn = asked;
@@ -847,6 +868,9 @@
           profiles.set(hl, pr);
         }
         return pr || null;
+      },
+      about(handle) {
+        return abouts.get(String(handle).toLowerCase()) || null;
       },
       // Route this person’s timelines to the profile, by id or (when only
       // the handle is known) once X Pro’s profile response names the id.

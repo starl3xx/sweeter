@@ -148,6 +148,11 @@
     'UserRepliesTimeline',
     'UserPhotoTimeline',
     'UserVideoTimeline',
+    // Its other tabs (the bundle, 2026-12-23), and “About this account”.
+    'UserRepostsTimeline',
+    'UserHighlightsTweets',
+    'UserArticlesTweets',
+    'AboutAccountQuery',
     'Likes',
     'Bookmarks',
     'TweetDetail',

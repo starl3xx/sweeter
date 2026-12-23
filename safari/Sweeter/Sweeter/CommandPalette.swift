@@ -281,6 +281,8 @@ private final class PaletteRowCell: NSTableCellView {
         groupLabel.font = .systemFont(ofSize: 11.5, weight: .regular)
         groupLabel.lineBreakMode = .byTruncatingTail
         groupLabel.setContentHuggingPriority(.required, for: .horizontal)
+        groupLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        groupLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 140).isActive = true
 
         keyPill.translatesAutoresizingMaskIntoConstraints = false
         keyPill.wantsLayer = true
@@ -289,6 +291,8 @@ private final class PaletteRowCell: NSTableCellView {
         keyLabel.translatesAutoresizingMaskIntoConstraints = false
         keyLabel.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         keyLabel.alignment = .center
+        keyLabel.setContentHuggingPriority(.required, for: .horizontal)
+        keyLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         keyPill.addSubview(keyLabel)
 
         let rightStack = NSStackView(views: [groupLabel, keyPill])
@@ -299,7 +303,7 @@ private final class PaletteRowCell: NSTableCellView {
         addSubview(rightStack)
 
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 20),
             iconView.heightAnchor.constraint(equalToConstant: 20),
@@ -308,7 +312,7 @@ private final class PaletteRowCell: NSTableCellView {
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
 
             rightStack.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 10),
-            rightStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            rightStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
             rightStack.centerYAnchor.constraint(equalTo: centerYAnchor),
 
             keyPill.heightAnchor.constraint(equalToConstant: 20),
@@ -377,7 +381,7 @@ private final class PaletteRowView: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        let rect = bounds.insetBy(dx: 6, dy: 1)
+        let rect = bounds.insetBy(dx: 8, dy: 1)
         let path = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
         accentColor.setFill()
         path.fill()
@@ -448,15 +452,28 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         panel.onCloseRequested = { [weak self] in self?.close(restoreParent: true) }
     }
 
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let img = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        img.resizingMode = .stretch
+        return img
+    }
+
     private func buildUI() {
         effectView.material = .hudWindow
         effectView.blendingMode = .behindWindow
         effectView.state = .active
+        effectView.maskImage = Self.roundedMask(radius: 14)
         effectView.wantsLayer = true
         effectView.layer?.cornerRadius = 14
         effectView.layer?.masksToBounds = true
         effectView.layer?.borderWidth = 1
-        effectView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        effectView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
         panel.contentView = effectView
 
         searchIcon.translatesAutoresizingMaskIntoConstraints = false
@@ -481,7 +498,10 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
 
         let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("cmd"))
         col.width = Self.panelWidth
+        col.resizingMask = .autoresizingMask
         tableView.addTableColumn(col)
+        tableView.style = .plain
+        tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         tableView.headerView = nil
         tableView.backgroundColor = .clear
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
@@ -497,6 +517,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
+        scrollView.scrollerStyle = .overlay
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.documentView = tableView
@@ -557,6 +578,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
               let payload = try? JSONDecoder().decode(CommandPalettePayload.self, from: data) else { return }
 
         panel.appearance = NSAppearance(named: payload.dark ? .darkAqua : .aqua)
+        effectView.layer?.borderColor = (payload.dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.12)).cgColor
         accentColor = ViewController.cssColor(payload.accent) ?? .controlAccentColor
         onAccentColor = ViewController.cssColor(payload.onAccent) ?? .white
         commands = payload.commands
@@ -583,6 +605,8 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         activeToken = payload.token
         parentWindow = parent
         panel.setFrame(NSRect(origin: origin, size: NSSize(width: Self.panelWidth, height: height)), display: true)
+        tableView.sizeLastColumnToFit()
+        panel.invalidateShadow()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
     }

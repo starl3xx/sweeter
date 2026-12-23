@@ -51,7 +51,8 @@ func capture() -> CGImage {
     p.arguments = ["-x", "-o", "-l", String(deck.id), file]
     try? p.run()
     p.waitUntilExit()
-    guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { fail("The window could not be captured.") }
+    // Read whole: the file is gone before the picture is first drawn.
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: file)), let src = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { fail("The window could not be captured.") }
     guard image.width == W, image.height == Int(SIZE.height) * 2 else { fail("The window is not on a Retina screen (\(image.width) × \(image.height)).") }
     return image
 }
@@ -154,9 +155,19 @@ for (name, shot) in [("before", before), ("after", after)] {
     let c = canvas(W, H)
     c.draw(desk, in: CGRect(x: 0, y: 0, width: W, height: H))
     c.draw(shot, in: CGRect(x: 0, y: H - TOP - shot.height, width: shot.width, height: shot.height))
+    // The menu bar is Sweeter's, so the window is the one in front: its three
+    // buttons in color, not gray as they are behind another app.
+    for (x, color) in [(32, 0xFF5F57), (78, 0xFEBC2E), (124, 0x28C840)] {
+        let part = { (n: Int) in CGFloat((color >> n) & 255) / 255 }
+        let box = CGRect(x: x - 14, y: H - TOP - 46, width: 28, height: 28)
+        c.setFillColor(CGColor(colorSpace: sRGB, components: [part(16), part(8), part(0), 1])!)
+        c.fillEllipse(in: box)
+        c.setStrokeColor(CGColor(colorSpace: sRGB, components: [0, 0, 0, 0.12])!)
+        c.strokeEllipse(in: box.insetBy(dx: 0.5, dy: 0.5))
+    }
     NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
-    let text = NSAttributedString(string: clock.string(from: when), attributes: [.font: NSFont.systemFont(ofSize: 28, weight: .medium), .foregroundColor: NSColor(white: 1, alpha: 0.95)])
-    text.draw(at: NSPoint(x: 2984 - text.size().width, y: CGFloat(H) - 49))
+    let text = NSAttributedString(string: clock.string(from: when), attributes: [.font: NSFont.systemFont(ofSize: 26, weight: .regular), .foregroundColor: NSColor(white: 1, alpha: 0.95)])
+    text.draw(at: NSPoint(x: 2984 - text.size().width, y: CGFloat(H) - 48))
     let url = URL(fileURLWithPath: out).appendingPathComponent(name + ".png")
     guard let to = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { fail("Can’t write \(url.path).") }
     CGImageDestinationAddImage(to, c.makeImage()!, nil)

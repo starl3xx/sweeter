@@ -499,11 +499,17 @@ private final class SidebarAvatarButton: NSView {
         return true
     }
 
+    private var accentColor: NSColor = .controlAccentColor
+    private var onAccentColor: NSColor = .white
+    var windowActive = true { didSet { if windowActive != oldValue { updateAppearance() } } }
+
     func configure(avatarURL: String, fallbackInitial: String, title: String, unread: Int = 0, accent: NSColor = .controlAccentColor, onAccent: NSColor = .white) {
         toolTip = title
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
         initialLabel.stringValue = fallbackInitial
+        accentColor = accent
+        onAccentColor = onAccent
 
         if avatarURL != loadedURL {
             loadedURL = avatarURL
@@ -522,18 +528,20 @@ private final class SidebarAvatarButton: NSView {
 
         if unread > 0 {
             badgeView.isHidden = false
-            badgeView.layer?.backgroundColor = accent.cgColor
-            badgeLabel.textColor = onAccent
             badgeLabel.stringValue = unread > 99 ? "99+" : String(unread)
         } else {
             badgeView.isHidden = true
         }
+        updateAppearance()
     }
 
     private func updateAppearance() {
         let baseAlpha: CGFloat = isSubdued ? (hovered ? 1.0 : 0.72) : 1.0
-        alphaValue = pressed ? baseAlpha * 0.85 : baseAlpha
+        let activeScale: CGFloat = windowActive ? 1.0 : 0.78
+        alphaValue = (pressed ? baseAlpha * 0.85 : baseAlpha) * activeScale
         ringView.layer?.borderColor = NSColor(white: 1, alpha: hovered ? 0.30 : 0.15).cgColor
+        badgeView.layer?.backgroundColor = (windowActive ? accentColor : NSColor(white: 0.48, alpha: 1)).cgColor
+        badgeLabel.textColor = windowActive ? onAccentColor : NSColor(white: 0.92, alpha: 1)
     }
 
     override func updateTrackingAreas() {
@@ -717,6 +725,8 @@ private final class SidebarTabRow: NSView {
         return true
     }
 
+    var windowActive = true { didSet { if windowActive != oldValue { updateStyle() } } }
+
     func apply(_ next: SidebarState.Tab, accent: NSColor) {
         let iconChanged = tab.icon != next.icon || iconView.image == nil
         tab = next
@@ -728,7 +738,6 @@ private final class SidebarTabRow: NSView {
         setAccessibilityRole(.button)
         setAccessibilityLabel(next.title)
         unreadDot.isHidden = next.unread <= 0
-        unreadDot.layer?.backgroundColor = accent.cgColor
         inViewBar.isHidden = !next.inView
 
         if next.isMerge {
@@ -747,15 +756,21 @@ private final class SidebarTabRow: NSView {
         let tint = parseColor(tab.tint)
         let fg: NSColor
         if let tint {
-            fg = (tab.active || hovered) ? tint : tint.withAlphaComponent(0.75)
+            let base = (tab.active || hovered) ? tint : tint.withAlphaComponent(0.75)
+            fg = windowActive ? base : base.withAlphaComponent(0.55)
         } else {
-            fg = (tab.active || hovered) ? .white : NSColor(white: 1, alpha: 0.52)
+            let activeAlpha: CGFloat = windowActive ? 1.0 : 0.68
+            let idleAlpha: CGFloat = windowActive ? 0.52 : 0.38
+            fg = NSColor(white: 1, alpha: (tab.active || hovered) ? activeAlpha : idleAlpha)
         }
         iconView.contentTintColor = fg
         kindBadge.layer?.borderColor = fg.cgColor
+        unreadDot.layer?.backgroundColor = (windowActive ? accentColor : NSColor(white: 0.55, alpha: 0.75)).cgColor
+        inViewBar.layer?.backgroundColor = NSColor(white: 1, alpha: windowActive ? 0.45 : 0.22).cgColor
 
         if tab.active {
-            pill.layer?.backgroundColor = NSColor(white: 1, alpha: pressed ? 0.14 : 0.09).cgColor
+            let a: CGFloat = windowActive ? (pressed ? 0.14 : 0.09) : 0.05
+            pill.layer?.backgroundColor = NSColor(white: 1, alpha: a).cgColor
         } else if pressed {
             pill.layer?.backgroundColor = NSColor(white: 1, alpha: 0.08).cgColor
         } else if hovered {
@@ -888,6 +903,8 @@ private final class SidebarRoundButton: NSView {
         return true
     }
 
+    var windowActive = true { didSet { if windowActive != oldValue { updateStyle() } } }
+
     func updateColors(accent: NSColor, onAccent: NSColor) {
         accentColor = accent
         onAccentColor = onAccent
@@ -896,14 +913,17 @@ private final class SidebarRoundButton: NSView {
 
     private func updateStyle() {
         if isPrimary {
-            let bg = (pressed || hovered) ? (accentColor.blended(withFraction: pressed ? 0.22 : 0.12, of: .black) ?? accentColor) : accentColor
+            let base = windowActive ? accentColor : NSColor(white: 0.34, alpha: 1)
+            let bg = (pressed || hovered) ? (base.blended(withFraction: pressed ? 0.22 : 0.12, of: .black) ?? base) : base
             layer?.backgroundColor = bg.cgColor
-            iconView.contentTintColor = onAccentColor
+            layer?.shadowOpacity = windowActive ? 0.38 : 0.15
+            iconView.contentTintColor = windowActive ? onAccentColor : NSColor(white: 0.85, alpha: 1)
         } else {
-            let a: CGFloat = pressed ? 0.28 : (hovered ? 0.22 : 0.12)
+            let a: CGFloat = pressed ? 0.28 : (hovered ? 0.22 : (windowActive ? 0.12 : 0.07))
             layer?.backgroundColor = NSColor(white: 1, alpha: a).cgColor
-            iconView.contentTintColor = useAccentIcon ? accentColor : (hovered ? .white : NSColor(white: 1, alpha: 0.78))
-            badgeDot.layer?.backgroundColor = accentColor.cgColor
+            let activeTint = useAccentIcon ? (windowActive ? accentColor : NSColor(white: 0.62, alpha: 1)) : (hovered ? .white : NSColor(white: 1, alpha: windowActive ? 0.78 : 0.48))
+            iconView.contentTintColor = activeTint
+            badgeDot.layer?.backgroundColor = (windowActive ? accentColor : NSColor(white: 0.55, alpha: 1)).cgColor
         }
     }
 
@@ -932,7 +952,7 @@ private final class TopClipView: NSClipView {
     override var mouseDownCanMoveWindow: Bool { true }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            window?.performZoom(nil)
+            window?.performTitlebarDoubleClick()
         } else {
             window?.performDrag(with: event)
         }
@@ -943,7 +963,7 @@ private final class DraggableScrollView: NSScrollView {
     override var mouseDownCanMoveWindow: Bool { true }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            window?.performZoom(nil)
+            window?.performTitlebarDoubleClick()
         } else {
             window?.performDrag(with: event)
         }
@@ -955,7 +975,7 @@ private final class FlippedStackHost: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            window?.performZoom(nil)
+            window?.performTitlebarDoubleClick()
         } else {
             window?.performDrag(with: event)
         }
@@ -988,13 +1008,27 @@ final class SidebarView: NSVisualEffectView {
     private let composeButton = SidebarRoundButton(diameter: 46, symbol: "compose", pointSize: 19, primary: true, title: "New post (n)")
     private let updateButton = SidebarRoundButton(diameter: 36, symbol: "update", pointSize: 17, showDot: true, title: "Update available")
     private let settingsButton = SidebarRoundButton(diameter: 36, symbol: "gear", pointSize: 17, title: "Settings (,)")
-    private let xProButton = SidebarRoundButton(diameter: 36, symbol: "swap", pointSize: 17, title: "Show X Pro (⌥X)")
+    private let xProButton = SidebarRoundButton(diameter: 36, symbol: "swap", pointSize: 17, title: "Show X Pro (⌥⌘X)")
     private let divider = NSView()
 
     private var currentState: SidebarState?
     private var tabRows: [SidebarTabRow] = []
     private var otherAccountId = ""
     private var dropTargetVid: String?
+    private var windowActive = true
+
+    func setWindowActive(_ active: Bool) {
+        guard windowActive != active else { return }
+        windowActive = active
+        meButton.windowActive = active
+        otherButton.windowActive = active
+        deckButton.alphaValue = active ? 1.0 : 0.65
+        composeButton.windowActive = active
+        updateButton.windowActive = active
+        settingsButton.windowActive = active
+        xProButton.windowActive = active
+        for row in tabRows { row.windowActive = active }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1016,7 +1050,7 @@ final class SidebarView: NSVisualEffectView {
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            window?.performZoom(nil)
+            window?.performTitlebarDoubleClick()
         } else {
             window?.performDrag(with: event)
         }
@@ -1199,6 +1233,7 @@ final class SidebarView: NSVisualEffectView {
                 row = reused
             } else {
                 row = SidebarTabRow(tab: tab, accent: accent)
+                row.windowActive = windowActive
                 row.onSelect = { [weak self] vid in self?.onFocusColumn?(vid) }
                 row.onContextMenu = { [weak self] vid in self?.onColumnMenu?(vid) }
                 row.onDragMoved = { [weak self] src, pt in self?.handleTabDragMoved(src, windowPoint: pt) }

@@ -710,18 +710,23 @@ final class ComposeAccentButton: NSButton {
         didSet { repaint() }
     }
 
+    var dimmed = false {
+        didSet { if dimmed != oldValue { repaint() } }
+    }
+
     func repaint() {
         guard !painting else { return }
         painting = true
         defer { painting = false }
-        bezelColor = SweeterColor.pinkFill
+        bezelColor = dimmed ? .unemphasizedSelectedContentBackgroundColor : SweeterColor.pinkFill
         arc.needsDisplay = true
         let p = NSMutableParagraphStyle()
         p.alignment = .center
         p.lineBreakMode = .byTruncatingTail
+        let fg = dimmed ? SweeterColor.secondary : SweeterColor.onPink.withAlphaComponent(isEnabled ? 1 : 0.55)
         attributedTitle = NSAttributedString(string: title, attributes: [
             .font: font ?? .systemFont(ofSize: NSFont.systemFontSize),
-            .foregroundColor: SweeterColor.onPink.withAlphaComponent(isEnabled ? 1 : 0.55),
+            .foregroundColor: fg,
             .paragraphStyle: p,
         ])
     }

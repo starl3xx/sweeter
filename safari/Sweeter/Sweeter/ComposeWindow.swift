@@ -1167,6 +1167,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// each account, they are the front one's, and the other borrows them
     /// only while it changes (update).
     func windowDidBecomeKey(_ notification: Notification) {
+        postButton.dimmed = false
         guard SweeterColor.shownBy !== self else { return }
         takeColors()
         if let colors { paint(colors) }
@@ -1535,6 +1536,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        postButton.dimmed = true
         hidePeople()
     }
 

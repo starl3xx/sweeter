@@ -3121,12 +3121,17 @@
       native.sidebar(payload);
     }
 
-    // Native app: what the menus need (theme checkmark, column names).
+    // Native app: what the menus need (theme checkmark, column names, context validation).
+    let lastStateJson = '';
     function reportState() {
       if (!native || !native.state) return;
       const fc = focusCol();
       const on = fc ? filterIds(fc) : [];
-      native.state({
+      const sp = selectedPost();
+      const p = sp ? findPost(sp.id) : null;
+      const qlPost = lb ? lb.post : p;
+      const hasQuickLook = !!(qlPost && !qlPost.unavailable && (qlPost.media || []).some((m) => m.type === 'photo' && safeUrl(m.url) !== '#'));
+      const payload = {
         // Who is signed in: with two accounts, the menus and windows say so.
         handle: xpro.viewerHandle() ? (viewer && viewer.handle) || xpro.viewerHandle() : '',
         avatar: (viewer && viewer.handle && viewer.avatar) || '',
@@ -3142,7 +3147,15 @@
         decks: store.decks.decks().map((d) => ({ title: (d.icon ? d.icon + '  ' : '') + (d.title || 'Untitled'), active: !!store.decks.activeDeck() && store.decks.activeDeck().id === d.id })),
         alertsMuted: !!settings.alertsMuted,
         columns: shown().map((e) => titleOf(e.vid)), // Go ▸ ⌘1 to ⌘9, in the order the keys count
-      });
+        hasSelection: !!sp,
+        hasQuickLook,
+        finding: !!(fc && fc.el.classList.contains('finding')),
+        colWidth: fc ? (settings.colWidths || {})[fc.vid] || 0 : 0,
+      };
+      const json = JSON.stringify(payload);
+      if (json === lastStateJson) return;
+      lastStateJson = json;
+      native.state(payload);
     }
 
     // Native app: Dock badge and menu bar count, throttled.
@@ -4160,7 +4173,10 @@
         x.selId = null;
         if (x.detail) x.detail.selId = null;
       }
-      if (!cell) return;
+      if (!cell) {
+        if (native) setTimeout(reportState, 0);
+        return;
+      }
       cell.classList.add('sel');
       const col = cell.closest('.col');
       if (col) {
@@ -4169,6 +4185,7 @@
         else c.selId = cell.dataset.id || cell.dataset.note || (cell.dataset.person ? '@' + cell.dataset.person : null);
         setFocus(col.dataset.vid);
       }
+      if (native) setTimeout(reportState, 0);
       if (scroll) cell.scrollIntoView({ block: 'nearest' });
     }
 
@@ -4219,12 +4236,18 @@
 
     function page(dir) {
       const c = focusCol();
-      if (c) c.scroll.scrollBy({ top: dir * (c.scroll.clientHeight - 60) });
+      if (!c) return;
+      const sc = c.detail && c.dscroll ? c.dscroll : c.scroll;
+      sc.scrollBy({ top: dir * (sc.clientHeight - 60) });
     }
 
     function toEdge(end) {
       const c = focusCol();
       if (!c) return;
+      if (c.detail && c.dscroll) {
+        c.dscroll.scrollTop = end ? c.dscroll.scrollHeight : 0;
+        return;
+      }
       if (end) {
         c.pinned = false;
         if (c.drawnCount < c.visCount) {
@@ -4357,6 +4380,7 @@
       lb = { post, items, i: startIndex, at: at0 || 0 };
       lbEl.hidden = false;
       showLightbox();
+      if (native) setTimeout(reportState, 0);
     }
 
     // Photos work like Preview: the whole image fits the window, a click
@@ -4553,6 +4577,7 @@
       if (native && native.closeLightbox) native.closeLightbox();
       lbEl.hidden = true;
       lb = null;
+      if (native) setTimeout(reportState, 0);
       // A video stops now and releases its decoder; a photo goes once faded.
       for (const v of lbMedia.querySelectorAll('video')) {
         v.pause();
@@ -5223,6 +5248,7 @@
       }
       c.findEl.focus({ preventScroll: true });
       c.findEl.select();
+      if (native) setTimeout(reportState, 0);
     }
 
     // Typing redraws after a short pause; a search set from a menu at once.
@@ -5260,6 +5286,54 @@
       renderColumn(c, false);
       highlightFinds();
       app.focus({ preventScroll: true });
+      if (native) setTimeout(reportState, 0);
+    }
+
+    function findStep(dir) {
+      const fc = focusCol();
+      if (!fc || !fc.el.classList.contains('finding')) return;
+      const cells = cellsOf(fc);
+      if (!cells.length) return;
+      const cur = rootOf(fc).querySelector('.cell.sel');
+      const i = cur ? cells.indexOf(cur) : -1;
+      const next = i < 0 ? (dir > 0 ? 0 : cells.length - 1) : (i + dir + cells.length) % cells.length;
+      app.focus({ preventScroll: true });
+      selectCell(cells[next], true);
+    }
+
+    function selectedTextString() {
+      const hasShadowSel = typeof shadow.getSelection === 'function';
+      const sel = hasShadowSel ? shadow.getSelection() : document.getSelection ? document.getSelection() : null;
+      if (!sel) return '';
+      const { ranges, resolved } = selectionRanges(sel, !hasShadowSel ? shadow : null);
+      if (!resolved) {
+        const anchor = sel.anchorNode;
+        return anchor && shadow.contains(anchor) ? String(sel).trim() : '';
+      }
+      for (const sr of ranges) {
+        if (!sr || sr.collapsed) continue;
+        if (!sr.startContainer || !sr.endContainer || !shadow.contains(sr.startContainer) || !shadow.contains(sr.endContainer)) continue;
+        try {
+          let r = sr;
+          if (typeof sr.getClientRects !== 'function') {
+            r = document.createRange();
+            r.setStart(sr.startContainer, sr.startOffset);
+            r.setEnd(sr.endContainer, sr.endOffset);
+          }
+          const txt = String(r).trim();
+          if (txt) return txt;
+        } catch (err) {}
+      }
+      return '';
+    }
+
+    function findSelection() {
+      const fc = focusCol();
+      if (!fc) return false;
+      const raw = selectedTextString().split(/\r?\n/)[0].trim().slice(0, 120);
+      if (!raw) return false;
+      openFind(fc, raw);
+      return true;
     }
 
     // Matches glow in the text (the CSS Custom Highlight API, Safari 17.2
@@ -6361,6 +6435,7 @@
       persist();
       const c = cols.get(vid);
       if (c) applyWidth(c);
+      if (native) setTimeout(reportState, 0);
     }
 
     // Drag a column’s right edge to resize it; double-click it to reset.
@@ -6609,10 +6684,39 @@
       hnd.addEventListener('pointercancel', end);
       hnd.addEventListener('lostpointercapture', end);
     }
+    function startWindowDrag(e, isHeader) {
+      if (!native || !native.windowDrag || e.button !== 0 || e.ctrlKey) return;
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      const stop = () => {
+        window.removeEventListener('pointermove', move, true);
+        window.removeEventListener('pointerup', stop, true);
+        window.removeEventListener('pointercancel', stop, true);
+      };
+      const move = (ev) => {
+        if (Math.abs(ev.clientX - x0) < 5 && Math.abs(ev.clientY - y0) < 5) return;
+        stop();
+        if (isHeader) colDragEnd = Date.now();
+        native.windowDrag();
+      };
+      window.addEventListener('pointermove', move, true);
+      window.addEventListener('pointerup', stop, true);
+      window.addEventListener('pointercancel', stop, true);
+    }
     colsEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.ctrlKey) return;
+      if (e.target === colsEl || (e.target.closest && e.target.closest('.nocols') && !e.target.closest('button, a, input'))) {
+        startWindowDrag(e, false);
+        return;
+      }
       const head = e.target.closest && e.target.closest('.col > .ch');
-      if (!head || e.button !== 0 || e.ctrlKey || e.target.closest('button, input')) return;
-      dragMove(e, cols.get(head.parentElement.dataset.vid), head, colsEl, (vid) => (cols.get(vid) || {}).el, false);
+      if (!head || e.target.closest('button, input')) return;
+      const c = cols.get(head.parentElement.dataset.vid);
+      if (c && !c.view && !c.merge && !dropHold && !colDragCancel && !removing.has(c.vid) && actingAs(c.vid) === null && removable(mapOf(c))) {
+        dragMove(e, c, head, colsEl, (vid) => (cols.get(vid) || {}).el, false);
+      } else {
+        startWindowDrag(e, true);
+      }
     });
     tabsEl.addEventListener('pointerdown', (e) => {
       const tab = e.target.closest && e.target.closest('.tab[data-vid]');
@@ -10355,8 +10459,10 @@
       st.textContent = Sweeter.css;
       d.head.appendChild(st);
       const root = d.createElement('div');
-      root.className = 'app cmpwin';
+      root.className = 'app cmpwin' + (native ? ' native' : '');
       d.body.appendChild(root);
+      w.addEventListener('blur', () => root.classList.add('inactive'));
+      w.addEventListener('focus', () => root.classList.remove('inactive'));
       popLook({ root });
       root.appendChild(cmpBack);
       root.addEventListener('click', (e) => {
@@ -14032,8 +14138,10 @@
       st.textContent = Sweeter.css;
       d.head.appendChild(st);
       const root = d.createElement('div');
-      root.className = 'app popout';
+      root.className = 'app popout' + (native ? ' native' : '');
       d.body.appendChild(root);
+      w.addEventListener('blur', () => root.classList.add('inactive'));
+      w.addEventListener('focus', () => root.classList.remove('inactive'));
       root.innerHTML = '<section class="col focus"><header class="ch"><span class="cic" hidden></span><span class="ct"></span><span class="cs"></span></header><div class="scroll"><div class="list"></div><div class="foot"></div></div></section>';
       const rec = { w, c, root, list: root.querySelector('.list'), scroll: root.querySelector('.scroll'), title: root.querySelector('.ct'), sub: root.querySelector('.cs'), cic: root.querySelector('.cic'), col: root.querySelector('.col') };
       popouts.set(c.vid, rec);
@@ -15048,6 +15156,26 @@
           return true;
         }
         if (e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'f') return openFind(focusCol()), true;
+        if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'g') {
+          const fc = focusCol();
+          if (fc && fc.el.classList.contains('finding')) return findStep(e.shiftKey ? -1 : 1), true;
+          return false;
+        }
+        if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'e') {
+          return findSelection();
+        }
+        if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
+          if (selectedTextString()) return false;
+          if (!pop.hidden || lb || nativeLbOpen || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !ipBack.hidden || !ovBack.hidden || !addBack.hidden || cmpHere() || !profBack.hidden || !rdBack.hidden) return false;
+          const sp = selectedPost();
+          if (!sp) return false;
+          const p = findPost(sp.id);
+          const txt = p ? wordsOf(p).plain.trim() : '';
+          if (txt) return copyText(txt, 'Text copied'), true;
+          const url = (p && p.url) || sp.cell.dataset.url;
+          if (url) return copyText(url, 'Link copied'), true;
+          return false;
+        }
         if (e.metaKey && e.key === 'ArrowUp') return toEdge(false), true;
         if (e.metaKey && e.key === 'ArrowDown') return toEdge(true), true;
         return false;
@@ -15251,6 +15379,9 @@
           } else if (findCol && e.metaKey && e.key.toLowerCase() === 'f') {
             t.select();
             handled = true;
+          } else if (findCol && e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'g') {
+            findStep(e.shiftKey ? -1 : 1);
+            handled = true;
           } else if (t.id === 'cmp-text' && atKey(e)) {
             handled = true;
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && t.id === 'cmp-text') {
@@ -15361,6 +15492,11 @@
     if (settings.visible) app.focus({ preventScroll: true });
 
     if (native) app.classList.add('native');
+    else {
+      if (!document.hasFocus()) app.classList.add('inactive');
+      window.addEventListener('blur', () => app.classList.add('inactive'));
+      window.addEventListener('focus', () => app.classList.remove('inactive'));
+    }
     if (native && native.sidebar) {
       app.classList.add('native-side');
       pushSidebar();
@@ -15391,6 +15527,7 @@
         if (!emoEl.hidden) return closeEmoji(true), true;
         if (cmpHere() && !cmpDesc.hidden) return closeDesc(true), true;
         if (cmpHere()) return askClose(), true;
+        if (!rdBack.hidden) return closeReader(), true;
         if (!profBack.hidden) return prof && prof.list ? closePeople() : closeProfile(), true;
         return false;
       },
@@ -15452,6 +15589,7 @@
             if (!ovBack.hidden) closeOverview();
             if (!addBack.hidden) closeAddSheet();
             if (cmpHere()) closeCompose(true);
+            if (!rdBack.hidden) closeReader();
             if (!wcBack.hidden) {
               wcPaused = true;
               wcBack.hidden = true;
@@ -15471,6 +15609,7 @@
             // something the reader cannot see.
             if (nativePaletteOpen || (palette && palette.isOpen()) || cmpHere() || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !ovBack.hidden || !!ipState || !ipBack.hidden || !addBack.hidden) return;
             if (nativeLbOpen || lb) return closeLightbox();
+            if (!rdBack.hidden) return closeReader();
             if (!profBack.hidden) return prof && prof.list ? closePeople() : closeProfile();
             const fc = focusCol();
             return fc && fc.detail ? goBack(fc) : undefined;
@@ -15506,6 +15645,14 @@
             if (cmpHere()) return;
             if (!settings.visible) toggle(true);
             return openFind(focusCol());
+          case 'findNext':
+            return findStep(1);
+          case 'findPrev':
+            return findStep(-1);
+          case 'findSelection':
+            if (cmpHere()) return;
+            if (!settings.visible) toggle(true);
+            return findSelection();
           case 'filter':
             return filterByNumber(focusCol(), Number(arg) || 0, true);
           case 'accent':
@@ -15670,6 +15817,9 @@
         macOccluded = next;
         if (next) pauseLoops();
         else if (settings.visible && !document.hidden) wake();
+      },
+      windowActive(on) {
+        app.classList.toggle('inactive', !on);
       },
       // For the local harness only.
       debug: {

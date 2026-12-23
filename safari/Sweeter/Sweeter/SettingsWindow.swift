@@ -189,7 +189,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     let model = SettingsModel()
     /// The account whose settings are shown: changes go to its page only.
     private(set) weak var deck: ViewController?
-    private let tabs = NSTabViewController()
     private static let panes: [(id: String, title: String, symbol: String)] = [
         ("general", "General", "gearshape"),
         ("media", "Media", "photo"),
@@ -198,6 +197,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         ("keys", "Keyboard", "keyboard"),
         ("extras", "Extras", "sparkles"),
     ]
+
+    private final class SettingsTabs: NSTabViewController {
+        var onSelect: ((String) -> Void)?
+        override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+            super.tabView(tabView, didSelect: tabViewItem)
+            if let title = tabViewItem?.label { onSelect?(title) }
+        }
+    }
+
+    private let tabs = SettingsTabs()
 
     private init() {
         tabs.tabStyle = .toolbar
@@ -212,8 +221,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             item.identifier = p.id
             tabs.addTabViewItem(item)
         }
+        tabs.onSelect = { [weak window] title in
+            window?.title = title
+        }
+        window.title = Self.panes.first?.title ?? "Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.toolbarStyle = .preference
+        window.tabbingMode = .disallowed
         window.isRestorable = false
         window.setFrameAutosaveName("SweeterSettings")
         window.delegate = self
@@ -239,13 +253,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         nameOwner()
         let id = tab == "mutes" ? "filters" : tab
-        if let i = Self.panes.firstIndex(where: { $0.id == id }) { tabs.selectedTabViewItemIndex = i }
+        if let i = Self.panes.firstIndex(where: { $0.id == id }) {
+            tabs.selectedTabViewItemIndex = i
+            window?.title = Self.panes[i].title
+        }
         model.send("watch", true) { _ in }
         model.send("snapshot", nil) { [weak self] reply in
             guard let self, self.deck === vc else { return }
             if let text = reply as? String { self.model.apply(json: text) }
             if tab == "mutes" { self.model.focusMute = true }
-            NSApp.activate(ignoringOtherApps: true)
+            if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
             self.showWindow(nil)
             self.window?.makeKeyAndOrderFront(nil)
         }
@@ -264,8 +281,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func nameOwner() {
         guard let deck else { return }
-        model.account = Accounts.second == nil ? "" : deck.account.name
+        let label = Accounts.second == nil ? "" : deck.account.name
+        model.account = label
         model.appSettingsIn = deck.account.isFirst ? "" : Account.first.name
+        window?.subtitle = label
     }
 
     /// Its account is being removed.
@@ -290,12 +309,6 @@ struct SettingsPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !model.account.isEmpty {
-                Text("Settings for \(model.account)")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 10)
-            }
             pane(model.snap != nil)
         }
         .frame(width: 600, height: Self.height[pane] ?? 460)

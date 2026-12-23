@@ -30,6 +30,7 @@ final class AboutWindowController: NSWindowController {
         // One window, reused: closing hides it.
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+        window.tabbingMode = .disallowed
         // A fixed panel: Close only.
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
@@ -42,7 +43,7 @@ final class AboutWindowController: NSWindowController {
     required init?(coder: NSCoder) { nil }
 
     func show() {
-        NSApp.activate(ignoringOtherApps: true)
+        if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         if window?.isVisible != true { centerOnScreen() }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)

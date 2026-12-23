@@ -566,7 +566,13 @@ enum Accounts {
         alert.addButton(withTitle: "Open")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { create() }
+        if let host = first?.view.window, host.isVisible, host.attachedSheet == nil {
+            alert.beginSheetModal(for: host) { response in
+                if response == .alertFirstButtonReturn { create() }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            create()
+        }
     }
 
     static func create() {
@@ -606,7 +612,13 @@ enum Accounts {
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { discard() }
+        if let host = (vc.view.window?.isVisible == true ? vc.view.window : first?.view.window), host.isVisible, host.attachedSheet == nil {
+            alert.beginSheetModal(for: host) { response in
+                if response == .alertFirstButtonReturn { discard() }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            discard()
+        }
     }
 
     static func discard() {

@@ -59,9 +59,6 @@
     [/^\/i\/(trends|trending)(\/|$)/, 'trends'],
     [/^\/i\/topics(\/|$)|^\/[A-Za-z0-9_]{1,15}\/topics$/, 'topic'],
     [/^\/i\/(events|live|moments)\//, 'event'],
-    [/\/status\/\d+\/(retweets\/with_comments|quotes)$/, 'quotes'],
-    [/\/status\/\d+\/hidden$/, 'hidden'],
-    [/\/status\/\d+\/history$/, 'history'],
     [/\/status\/\d+\/similar$/, 'similar'],
     [/^\/[A-Za-z0-9_]{1,15}\/following$/, 'following'],
     [/^\/[A-Za-z0-9_]{1,15}\/(followers|verified_followers|followers_you_follow)$/, 'followers'],
@@ -104,7 +101,11 @@
       if (!q) return null;
       // The URL filter names SearchTimeline’s product; no filter is Top.
       const P = { live: 'Latest', user: 'People', media: 'Media', list: 'Lists' };
-      return 'search:' + q + ':' + (P[u.searchParams.get('f')] || 'Top');
+      const quoted = /^quoted_tweet_id:(\d+)$/.exec(q.trim());
+      if (quoted) return 'quotes:' + quoted[1];
+      // “Search instead for” (normalize.js productOf).
+      const typed = /^spelling_(\w+_revert|correction)_click$/.test(u.searchParams.get('src') || '') ? '!' : '';
+      return 'search:' + q + ':' + (P[u.searchParams.get('f')] || 'Top') + typed;
     }
     if (path === '/i/bookmarks' || path === '/i/bookmarks/all') return 'bookmarks';
     const folder = /^\/i\/bookmarks\/(\d+)$/.exec(path);
@@ -115,6 +116,9 @@
     if (PLACEHOLDER[path]) return 'x:' + PLACEHOLDER[path];
     const conv = /^\/[A-Za-z0-9_]{1,15}\/status\/(\d+)$/.exec(path);
     if (conv) return 'conv:' + conv[1];
+    // A post's quotes, its hidden replies, and its versions.
+    const of = /^\/[A-Za-z0-9_]{1,15}\/status\/(\d+)\/(quotes|retweets\/with_comments|hidden|history)$/.exec(path);
+    if (of) return (/^h/.test(of[2]) ? of[2] : 'quotes') + ':' + of[1];
     const prof = /^\/([A-Za-z0-9_]{1,15})$/.exec(path);
     if (prof && !RESERVED.has(prof[1].toLowerCase())) {
       const id = userId ? userId(prof[1]) : null;

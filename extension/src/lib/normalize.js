@@ -14,6 +14,17 @@
 
   const PEOPLE = { Followers: ['followers:', 'Followers'], BlueVerifiedFollowers: ['verifiedfollowers:', 'Verified followers'], Following: ['following:', 'Following'] };
 
+  // X's own search for a post's quotes.
+  const QUOTES = /^quoted_tweet_id:(\d+)$/;
+  // A search “instead”, exactly as typed (X corrects the spelling of the
+  // plain one): another answer to the same words, so a source of its own,
+  // marked with “!”. X Pro's tabs keep the link's source, so each tab is one.
+  // X Pro's link after a replaced search says correction_click, without
+  // “revert” (its loader.spellingHandler, module 41080).
+  const productOf = (v) => {
+    const p = v.product || 'Top';
+    return /^spelling_(\w+_revert|correction)_click$/.test(v.querySource || '') ? p + '!' : p;
+  };
   function sourceFor(op, vars) {
     const v = vars || {};
     switch (op) {
@@ -42,8 +53,16 @@
       // A bookmark folder (module 426820: bookmark_collection_id).
       case 'BookmarkFolderTimeline':
         return v.bookmark_collection_id ? { key: 'folder:' + v.bookmark_collection_id, kind: 'bookmarks', title: 'Bookmark folder' } : null;
-      case 'SearchTimeline':
-        return v.rawQuery ? { key: 'search:' + v.rawQuery + ':' + (v.product || 'Top'), kind: 'search', title: v.rawQuery } : null;
+      case 'SearchTimeline': {
+        if (!v.rawQuery) return null;
+        const q = QUOTES.exec(String(v.rawQuery).trim());
+        return q ? { key: 'quotes:' + q[1], kind: 'quotes', title: 'Quotes' } : { key: 'search:' + v.rawQuery + ':' + productOf(v), kind: 'search', title: v.rawQuery };
+      }
+      // The replies a post's author hid, and a post's versions.
+      case 'ModeratedTimeline':
+        return v.rootTweetId ? { key: 'hidden:' + v.rootTweetId, kind: 'hidden', title: 'Hidden replies' } : null;
+      case 'TweetEditHistory':
+        return v.tweetId ? { key: 'history:' + v.tweetId, kind: 'history', title: 'Edit history' } : null;
       case 'UserTweets':
       case 'UserTweetsAndReplies':
       case 'UserMedia':
@@ -76,11 +95,12 @@
     if (op === 'Favoriters') return v.tweetId ? 'likers:' + v.tweetId : null;
     if (op === 'Retweeters') return v.tweetId ? 'reposters:' + v.tweetId : null;
     if (op === 'TweetEditHistory') return v.tweetId ? 'history:' + v.tweetId : null;
+    if (op === 'ModeratedTimeline') return v.rootTweetId ? 'hidden:' + v.rootTweetId : null;
     if (op === 'FollowersYouKnow') return v.userId ? 'known:' + v.userId : null;
     if (PEOPLE[op]) return v.userId ? PEOPLE[op][0] + v.userId : null;
     if (op !== 'SearchTimeline' || !v.rawQuery) return null;
-    const quotes = /^quoted_tweet_id:(\d+)$/.exec(String(v.rawQuery).trim());
-    return quotes ? 'quotes:' + quotes[1] : 'search:' + String(v.rawQuery).trim().toLowerCase() + ':' + (v.product || 'Top');
+    const quotes = QUOTES.exec(String(v.rawQuery).trim());
+    return quotes ? 'quotes:' + quotes[1] : 'search:' + String(v.rawQuery).trim().toLowerCase() + ':' + productOf(v);
   }
 
   // ---------- users ----------
@@ -911,6 +931,33 @@
     return found;
   }
 
+  // A List or a Community X found, or null for anything else (X Pro's
+  // bundle, 2026-12-22: TimelineTwitterList, TimelineCommunity).
+  function found(ic) {
+    if (!ic || ic.promotedMetadata) return null;
+    const list = ic.itemType === 'TimelineTwitterList' ? ic.list : null;
+    const com = ic.itemType === 'TimelineCommunity' ? ic.community_results && ic.community_results.result : null;
+    const o = list || com;
+    const id = o ? String(o.rest_id || o.id_str || '') : '';
+    if (!/^\d+$/.test(id) || !o.name || (com && com.__typename && com.__typename !== 'Community')) return null;
+    const banner = [o.custom_banner_media, o.default_banner_media, (o.custom_banner_media_results || {}).result, (o.default_banner_media_results || {}).result].map((b) => b && b.media_info && b.media_info.original_img_url).find(Boolean);
+    const owner = list ? userFromResults(list.user_results || list.owner_results) : null;
+    const members = o.member_count == null ? null : Number(o.member_count);
+    return {
+      type: list ? 'list' : 'community',
+      id,
+      url: 'https://x.com/i/' + (list ? 'lists/' : 'communities/') + id,
+      name: String(o.name),
+      about: String(o.description || ''),
+      image: banner || '',
+      members: isFinite(members) ? members : null,
+      // “1.2K followers including @x”, in X's words.
+      note: String(o.followers_context || ''),
+      owner: owner ? { name: owner.name, handle: owner.handle } : null,
+      locked: /^private$/i.test(o.mode || o.accessibility || ''),
+    };
+  }
+
   function block(entry) {
     const c = entry.content || {};
     const base = { key: entry.entryId, sortIndex: String(entry.sortIndex || '0') };
@@ -943,7 +990,21 @@
         const u = profileOf(ic.user_results && ic.user_results.result);
         return u ? Object.assign(base, { kind: 'person', person: u }) : null;
       }
-      return null;
+      // “Did you mean”: another spelling, which X searched (Expand, Replace)
+      // or only suggests.
+      if (ic.itemType === 'TimelineSpelling') {
+        const words = String((ic.spellingResult && ic.spellingResult.text) || '');
+        const typed = String(ic.originalQuery || '');
+        const did = ic.spellingAction === 'Suggest' ? '' : ic.spellingAction === 'Expand' ? 'added' : 'replaced';
+        return words && (typed || !did) ? Object.assign(base, { kind: 'spell', words, typed, did }) : null;
+      }
+      const f = found(ic);
+      return f ? Object.assign(base, { kind: 'found', items: [f] }) : null;
+    }
+    // Lists or Communities among search results, several together.
+    if (c.entryType === 'TimelineTimelineModule' && c.displayType !== 'VerticalConversation') {
+      const items = (c.items || []).map((i) => found(i.item && i.item.itemContent)).filter(Boolean);
+      return items.length ? Object.assign(base, { kind: 'found', items }) : null;
     }
     if (c.entryType === 'TimelineTimelineModule' && c.displayType === 'VerticalConversation') {
       const items = (c.items || []).map((i) => i.item && i.item.itemContent);

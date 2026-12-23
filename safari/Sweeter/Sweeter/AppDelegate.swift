@@ -488,6 +488,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Updater.shared.check()
     }
 
+    private static let xAreas = [
+        ("Explore", "/explore", "magnifyingglass"),
+        ("Trending", "/explore/tabs/trending", "flame"),
+        ("Chat", "/i/chat", "bubble.left.and.bubble.right"),
+        ("Grok", "/i/grok", "sparkles"),
+        ("Find Lists", "/i/lists/suggested", "list.bullet"),
+        ("Find Communities", "/i/communities/suggested", "person.3"),
+        ("Who to Follow", "/i/connect_people", "person.badge.plus"),
+    ]
+
     private func menuItem(_ title: String, _ command: String, _ key: String, _ mods: NSEvent.ModifierFlags, _ symbol: String?) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(runCommand(_:)), keyEquivalent: key)
         item.keyEquivalentModifierMask = mods
@@ -703,6 +713,9 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(menuItem("Next Unread", "nextUnread", "j", [.command], "arrow.down.circle"))
         menu.addItem(menuItem("Previous Unread", "nextUnread:back", "j", [.command, .shift], "arrow.up.circle"))
+        menu.addItem(.separator())
+        // x.com's own pages, in a window (app.js X_AREAS has the same list).
+        for (title, path, symbol) in Self.xAreas { menu.addItem(menuItem(title, "xpage:" + path, "", [], symbol)) }
         menu.addItem(.separator())
         // Decks, from X Pro’s own deck list (⌥⌘1 to ⌥⌘9).
         let decks = ViewController.shared?.pageState["decks"] as? [[String: Any]] ?? []

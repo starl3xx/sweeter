@@ -337,11 +337,63 @@
     return { ok: true };
   }
 
-  // A tab of the list on top: by its words, or by how its link ends.
-  async function listTab(mapping, want, ms) {
+  // The other spelling X Pro shows above a search's results (its top level,
+  // when one is open over the column).
+  async function openSpelling(o) {
+    await listAway();
+    const scope = scopeOf(o.mapping);
+    if (!scope) return { ok: false, reason: 'notfound' };
+    const find = () => Array.from(scope.querySelectorAll('a[href*="/search?"]')).filter((a) => {
+      const u = hrefPath(a);
+      return !!u && u.pathname === '/search' && /^spelling_/.test(u.searchParams.get('src') || '') && (u.searchParams.get('q') || '') === o.words && a.getClientRects().length > 0;
+    }).pop();
+    let link = find();
+    // It stands above the results: X Pro draws it once they are at the top.
+    const body = Array.from(scope.querySelectorAll('[data-testid="multi-column-layout-column-content"]')).pop() || scope;
+    const sc = !link && findScroller(body);
+    const start = sc ? sc.scrollTop : 0;
+    if (sc) {
+      sc.scrollTop = 0;
+      link = await waitFor(find, 1500);
+    }
+    if (!link || (o.still && !o.still())) {
+      if (sc) sc.scrollTop = start;
+      return { ok: false, reason: link ? 'closed' : 'nobutton' };
+    }
+    link.click();
+    return { ok: true };
+  }
+
+  // The words a search tab's link asks for, and whether as typed (its source
+  // says so on every tab: X Pro's Search, _renderTabs).
+  const REVERT = /^spelling_(\w+_revert|correction)_click$/;
+  function searchOf(t) {
+    const u = hrefPath(t);
+    if (!u || !t.getAttribute('href')) return null;
+    const hash = /^\/hashtag\/([^/]+)$/.exec(u.pathname);
+    if (!hash && u.pathname !== '/search') return null;
+    const words = hash ? '#' + decodeURIComponent(hash[1]) : u.searchParams.get('q') || '';
+    return { words: words.trim().toLowerCase(), exact: REVERT.test(u.searchParams.get('src') || '') };
+  }
+
+  // A tab of the list on top: by its words, or by how its link ends. `search`
+  // ({ words, exact }): only in the row of tabs for that search, as a search
+  // column under it has a row with the same words. The tab one is on may have
+  // no link, so the row is what is looked for.
+  async function listTab(mapping, want, ms, search) {
+    const fits = (t) => (want[0] === '/' ? (t.getAttribute('href') || '').replace(/[?#].*$/, '').toLowerCase().endsWith(want.toLowerCase()) : (t.textContent || '').trim() === want);
+    const words = search && search.words.trim().toLowerCase();
+    const mine = (t) => {
+      const s = searchOf(t);
+      return !!s && s.words === words && s.exact === !!search.exact;
+    };
     const find = () => {
       const scope = scopeOf(mapping);
-      return (scope && Array.from(scope.querySelectorAll('[role="tab"]')).find((t) => (want[0] === '/' ? (t.getAttribute('href') || '').replace(/[?#].*$/, '').toLowerCase().endsWith(want.toLowerCase()) : (t.textContent || '').trim() === want))) || null;
+      if (!scope) return null;
+      const all = (root) => Array.from(root.querySelectorAll('[role="tab"]'));
+      if (!search) return all(scope).find(fits) || null;
+      const row = Array.from(scope.querySelectorAll('[role="tablist"]')).filter((r) => all(r).some(mine)).pop();
+      return (row && all(row).find(fits)) || null;
     };
     const tab = await waitFor(find, ms || 5000);
     if (!tab) return false;
@@ -351,7 +403,8 @@
 
   // Who reposted or liked a post, or its quotes: the opened post's own link
   // to them, or “View post activity” in its menu, then the tab. Its edits:
-  // the link on “Last edited”.
+  // the link on “Last edited”. The replies its author hid: the button X Pro
+  // has for them, or its menu.
   async function openActivity(o) {
     const end = '/status/' + o.id + '/' + o.what;
     const r = await reveal(o.id, o.mapping, o.hint);
@@ -363,6 +416,7 @@
       return { ok: true };
     }
     if (o.what === 'history') return { ok: false, reason: 'nobutton' };
+    if (o.what === 'hidden') return postAction(o.id, o.mapping, o.hint, 'more', /^View hidden replies$/i);
     const m = await postAction(o.id, o.mapping, o.hint, 'more', /^View (post )?(activity|engagements|quotes)/i);
     if (!m.ok) return m;
     return (await listTab(o.mapping, end)) ? { ok: true } : { ok: false, reason: 'notab', pushed: true };
@@ -3664,5 +3718,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
+  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openSpelling, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), 1500), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

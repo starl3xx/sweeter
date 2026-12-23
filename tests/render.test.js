@@ -292,3 +292,38 @@ test('an opened post X can translate offers it, and only that one', () => {
   p.tr = { html: 'Hello', plain: 'Hello', from: 'French', lang: '' };
   ok(!asks() && R.post(p, ctx({ focal: true })).includes('Translated from French'));
 });
+
+test('search results: another spelling, Lists and Communities', () => {
+  const item = (ic, k) => ({ entryId: k, sortIndex: '9', content: { entryType: 'TimelineTimelineItem', itemContent: ic } });
+  const blocks = (entries) => N.timeline({ data: { x: { instructions: [{ type: 'TimelineAddEntries', entries }] } } })[0].blocks;
+  const spell = (spellingAction) => item({ itemType: 'TimelineSpelling', spellingAction, originalQuery: 'swet<er', spellingResult: { text: 'sweeter', hitHighlights: [] } }, 'spelling-1');
+  const [a] = blocks([spell('Expand')]);
+  const html = R.block(a, ctx());
+  ok(html.includes('Including results for “sweeter”') && html.includes('data-spell="swet&lt;er"') && html.includes('data-exact="1"'), 'searched the other one');
+  const swap = R.block(blocks([spell('Replace')])[0], ctx());
+  ok(swap.includes('Showing results for “sweeter”') && swap.includes('data-exact="1"'), 'searched it instead');
+  const [b] = blocks([spell('Suggest')]);
+  ok(R.block(b, ctx()).includes('Did you mean “') && R.block(b, ctx()).includes('data-spell="sweeter"') && !R.block(b, ctx()).includes('data-exact'), 'only suggests it');
+  const list = { itemType: 'TimelineTwitterList', list: { id_str: '42', name: 'Mac <apps>', description: 'Good ones', member_count: 1, mode: 'Private', followers_context: '1.2K followers', user_results: { result: F.user('amy', 'Amy') } } };
+  const com = { itemType: 'TimelineCommunity', community_results: { result: { __typename: 'Community', rest_id: '77', name: 'Makers', member_count: 2300, custom_banner_media: { media_info: { original_img_url: 'https://pbs.twimg.com/community_banner_img/1/a.jpg' } } } } };
+  const found = blocks([item(list, 'list-42'), { entryId: 'm', sortIndex: '8', content: { entryType: 'TimelineTimelineModule', displayType: 'Vertical', items: [{ item: { itemContent: com } }, { item: { itemContent: { itemType: 'TimelineUser' } } }] } }]);
+  eq(found.map((f) => [f.kind, f.items.map((x) => x.url)]), [['found', ['https://x.com/i/lists/42']], ['found', ['https://x.com/i/communities/77']]]);
+  const l = R.block(found[0], ctx());
+  ok(l.includes('Mac &lt;apps&gt;') && l.includes('List · @amy · 1 member · 1.2K followers'), 'list row');
+  ok(R.block(found[1], ctx()).includes('Community · 2.3K members') && R.block(found[1], ctx()).includes('community_banner_img'), 'community row');
+  // Still out: people X slips into a timeline, a List without a name, an ad.
+  eq(blocks([{ entryId: 'w', sortIndex: '7', content: { entryType: 'TimelineTimelineModule', displayType: 'Vertical', items: [{ item: { itemContent: { itemType: 'TimelineUser' } } }] } }, item({ itemType: 'TimelineTwitterList', list: { id_str: '1' } }, 'l'), item(Object.assign({ promotedMetadata: {} }, list), 'p')]).length, 0);
+});
+
+test('the Go menu and the command palette list the same pages of x.com', () => {
+  const fs = require('fs');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const rows = (s, from, to, re) => Array.from(s.slice(s.indexOf(from), s.indexOf(to, s.indexOf(from))).matchAll(re)).map((m) => [m[1], m[2]]);
+  const app = rows(read('extension/src/ui/app.js'), 'const X_AREAS', '];', /\['([^']+)', '(\/[^']+)'/g);
+  const mac = rows(read('safari/Sweeter/Sweeter/AppDelegate.swift'), 'let xAreas', '\n    ]', /\("([^"]+)", "(\/[^"]+)"/g);
+  ok(app.length > 5);
+  const syms = read('extension/src/ui/symbols.js');
+  const areas = read('extension/src/ui/app.js').split('const X_AREAS')[1].split('];')[0];
+  for (const m of areas.matchAll(/\['[^']+', '\/[^']+', '(\w+)'/g)) ok(syms.includes('\n    ' + m[1] + ':'), 'icon ' + m[1]);
+  eq(mac, app);
+});

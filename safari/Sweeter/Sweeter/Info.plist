@@ -9,7 +9,7 @@
 	<key>SUPublicEDKey</key>
 	<string>U6+FYn8Getv8QiOJ4kmm3+zSmRCs4emQPIv+D3Dth00=</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>X uses the microphone when you record a voice message in its window.</string>
+	<string>X uses the microphone when you record a voice message, speak in a Space, or talk to Grok in its window.</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUEnableInstallerLauncherService</key>

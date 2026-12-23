@@ -137,6 +137,8 @@
     'Favoriters',
     'Retweeters',
     'TweetEditHistory',
+    // The replies a post's author hid (rootTweetId).
+    'ModeratedTimeline',
     'ListByRestId',
     'SearchTimeline',
     'UserTweets',

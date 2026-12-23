@@ -247,8 +247,12 @@ private enum PaletteRanker {
 // MARK: - Floating Keyable Panel
 
 private final class PalettePanel: NSPanel {
+    var onCloseRequested: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    override func performClose(_ sender: Any?) {
+        onCloseRequested?()
+    }
 }
 
 // MARK: - Command Row Cell
@@ -413,6 +417,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private weak var parentWindow: NSWindow?
 
     var onRun: ((String) -> Void)?
+    var onClose: (() -> Void)?
     var isVisible: Bool { panel.isVisible }
     var window: NSWindow { panel }
 
@@ -438,6 +443,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         panel.hidesOnDeactivate = true
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.delegate = self
+        panel.onCloseRequested = { [weak self] in self?.close(restoreParent: true) }
     }
 
     private func buildUI() {
@@ -578,14 +584,16 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         panel.makeFirstResponder(searchField)
     }
 
-    func close(restoreParent: Bool = false) {
+    func close(restoreParent: Bool = false, notify: Bool = true) {
         guard !closing else { return }
+        let wasVisible = panel.isVisible
         closing = true
         panel.orderOut(nil)
         if restoreParent, let p = parentWindow, p.isVisible {
             p.makeKeyAndOrderFront(nil)
         }
         closing = false
+        if wasVisible && notify { onClose?() }
     }
 
     private func refreshResults() {
@@ -624,7 +632,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         recentIds.removeAll { $0 == item.id }
         recentIds.insert(item.id, at: 0)
         if recentIds.count > Self.maxRecent { recentIds.removeLast() }
-        close(restoreParent: true)
+        close(restoreParent: true, notify: false)
         onRun?(item.id)
     }
 
@@ -653,12 +661,9 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
             runSelected()
             return true
         case #selector(NSResponder.cancelOperation(_:)):
-            if !searchField.stringValue.isEmpty {
-                searchField.stringValue = ""
-                refreshResults()
-            } else {
-                close(restoreParent: true)
-            }
+            close(restoreParent: true)
+            return true
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
             return true
         default:
             return false

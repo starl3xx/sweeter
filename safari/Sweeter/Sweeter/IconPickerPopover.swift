@@ -28,6 +28,7 @@ struct IconPickerPayload: Decodable {
         let items: [IconItem]
     }
 
+    let token: Int
     let vid: String
     let title: String
     let defaultIcon: String
@@ -433,10 +434,11 @@ private final class IconPickerViewController: NSViewController, NSSearchFieldDel
 @MainActor
 final class IconPickerController: NSObject, NSPopoverDelegate {
     private var popover: NSPopover?
+    private var activeToken: Int?
     private var activeVid: String?
     private var committed = false
 
-    var onAction: ((String, String, String, String) -> Void)? // action, vid, icon, tint
+    var onAction: ((String, Int, String, String, String) -> Void)? // action, token, vid, icon, tint
     var isVisible: Bool { popover?.isShown == true }
 
     func show(json: String, anchor: NSView, preferredEdge: NSRectEdge) {
@@ -444,28 +446,31 @@ final class IconPickerController: NSObject, NSPopoverDelegate {
               let payload = try? JSONDecoder().decode(IconPickerPayload.self, from: data) else { return }
 
         if let old = popover {
+            let oldToken = activeToken
             let oldVid = activeVid
             let oldCommitted = committed
             popover = nil
+            activeToken = nil
             activeVid = nil
             committed = false
             old.delegate = nil
             old.performClose(nil)
-            if !oldCommitted, let oldVid {
-                onAction?("cancel", oldVid, "", "")
+            if !oldCommitted, let oldToken, let oldVid {
+                onAction?("cancel", oldToken, oldVid, "", "")
             }
         }
         committed = false
+        activeToken = payload.token
         activeVid = payload.vid
 
         let vc = IconPickerViewController(payload: payload)
         vc.onPreview = { [weak self] icon, tint in
-            self?.onAction?("preview", payload.vid, icon, tint)
+            self?.onAction?("preview", payload.token, payload.vid, icon, tint)
         }
         vc.onCommit = { [weak self] icon, tint in
             guard let self else { return }
             self.committed = true
-            self.onAction?("done", payload.vid, icon, tint)
+            self.onAction?("done", payload.token, payload.vid, icon, tint)
             self.popover?.performClose(nil)
         }
         vc.onCancel = { [weak self] in
@@ -488,13 +493,15 @@ final class IconPickerController: NSObject, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         guard (notification.object as? NSPopover) === popover else { return }
+        let token = activeToken
         let vid = activeVid
         let didCommit = committed
+        activeToken = nil
         activeVid = nil
         popover = nil
         committed = false
-        if !didCommit, let vid {
-            onAction?("cancel", vid, "", "")
+        if !didCommit, let token, let vid {
+            onAction?("cancel", token, vid, "", "")
         }
     }
 }

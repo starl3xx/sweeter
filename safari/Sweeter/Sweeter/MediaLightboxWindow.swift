@@ -211,6 +211,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private var looper: AVPlayerLooper?
     private var sharePicker: NSSharingServicePicker?
 
+    var onClose: (() -> Void)?
     var window: NSWindow { panel }
     var isVisible: Bool { panel.isVisible }
 
@@ -413,10 +414,12 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         renderCurrent()
     }
 
-    func close() {
+    func close(notify: Bool = true) {
+        let wasVisible = panel.isVisible
         teardownVideo()
         loadToken += 1
         panel.orderOut(nil)
+        if wasVisible && notify { onClose?() }
     }
 
     private func teardownVideo() {
@@ -714,6 +717,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         teardownVideo()
         loadToken += 1
+        onClose?()
     }
 }
 

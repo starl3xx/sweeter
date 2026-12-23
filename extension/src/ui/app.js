@@ -2132,15 +2132,18 @@
     // ---------- icon and color picker ----------
     // Changes show at once on the column; Cancel (or Esc) puts back what was
     // there when the picker opened.
-    let ipState = null; // { vid, icon0, tint0, native }
+    let ipSeq = 0;
+    let ipState = null; // { token, vid, icon0, tint0, native }
     function openIconPicker(c) {
       closePop();
       if (ipState) closePicker(false);
-      ipState = { vid: c.vid, icon0: (settings.colIcons || {})[c.vid] || '', tint0: (settings.colTints || {})[c.vid] || '', native: !!(native && native.openIconPicker) };
+      const token = ++ipSeq;
+      ipState = { token, vid: c.vid, icon0: (settings.colIcons || {})[c.vid] || '', tint0: (settings.colTints || {})[c.vid] || '', native: !!(native && native.openIconPicker) };
       if (ipState.native) {
         const s = store.get(c.key);
         const look = typeof macLook === 'function' ? macLook() : { dark: true, solid: '#4590E6' };
         native.openIconPicker({
+          token,
           vid: c.vid,
           title: titleOf(c.vid),
           defaultIcon: kindIcon(s),
@@ -4051,6 +4054,7 @@
       const at = items.indexOf((post.media || [])[index || 0]);
       const startIndex = at < 0 ? 0 : at;
       if (native && native.openLightbox) {
+        nativeLbOpen = true;
         const text = post.plain.length > 280 ? post.plain.slice(0, 280) + '…' : post.plain;
         native.openLightbox({
           items: items.map((m) => ({
@@ -4253,7 +4257,9 @@
       showLightbox();
     }
 
+    let nativeLbOpen = false;
     function closeLightbox() {
+      nativeLbOpen = false;
       if (native && native.closeLightbox) native.closeLightbox();
       lbEl.hidden = true;
       lb = null;
@@ -6593,7 +6599,7 @@
     // opened by hand counts as this launch’s greeting.
     let greeted = false;
     let greetTimer = 0;
-    const sheetOpen = () => !wcBack.hidden || cmpHere() || !profBack.hidden || !rdBack.hidden || !addBack.hidden || !askBack.hidden || !ovBack.hidden || !ipBack.hidden || !ntBack.hidden || !!(palette && palette.isOpen()) || !!lb || passthrough;
+    const sheetOpen = () => !wcBack.hidden || cmpHere() || !profBack.hidden || !rdBack.hidden || !addBack.hidden || !askBack.hidden || !ovBack.hidden || !!ipState || !ipBack.hidden || !ntBack.hidden || nativePaletteOpen || !!(palette && palette.isOpen()) || nativeLbOpen || !!lb || passthrough;
     function greet() {
       clearTimeout(greetTimer);
       if (greeted || booting || !settings.visible) return;
@@ -12740,10 +12746,13 @@
       return out;
     }
     let palettePending = null;
+    let nativePaletteOpen = false;
     const palette = Sweeter.palette ? Sweeter.palette.create({ root: app, icon, commands: paletteCommands, onClose: () => {
       if (!shadow.activeElement) app.focus({ preventScroll: true });
     } }) : null;
     function closePalette() {
+      nativePaletteOpen = false;
+      palettePending = null;
       if (native && native.closePalette) native.closePalette();
       if (palette && palette.isOpen()) palette.close();
     }
@@ -12752,6 +12761,7 @@
       if (native && native.openPalette) {
         const cmds = paletteCommands();
         palettePending = new Map(cmds.map((c) => [c.id, c.run]));
+        nativePaletteOpen = true;
         const look = typeof macLook === 'function' ? macLook() : { dark: true, solid: '#4590E6', onAccent: '#FFFFFF' };
         native.openPalette({
           dark: !!look.dark,
@@ -14171,12 +14181,12 @@
           // steps aside and comes back, as for its own Follow.
           case 'developer':
             if (!settings.visible) toggle(true);
-            if (palette && palette.isOpen()) closePalette();
+            if (nativePaletteOpen || (palette && palette.isOpen())) closePalette();
             if (!pop.hidden) closePop();
-            if (lb) closeLightbox();
+            if (nativeLbOpen || lb) closeLightbox();
             if (!ntBack.hidden) closeNotify();
             if (!askBack.hidden) closeAsk();
-            if (!ipBack.hidden) closePicker(false);
+            if (ipState || !ipBack.hidden) closePicker(false);
             if (!ovBack.hidden) closeOverview();
             if (!addBack.hidden) closeAddSheet();
             if (cmpHere()) closeCompose(true);
@@ -14194,8 +14204,8 @@
             if (!pop.hidden) return closePop();
             // Only what is in front: under a sheet, Back would close
             // something the reader cannot see.
-            if ((palette && palette.isOpen()) || cmpHere() || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !ovBack.hidden || !ipBack.hidden || !addBack.hidden) return;
-            if (lb) return closeLightbox();
+            if (nativePaletteOpen || (palette && palette.isOpen()) || cmpHere() || !wcBack.hidden || !ntBack.hidden || !askBack.hidden || !ovBack.hidden || !!ipState || !ipBack.hidden || !addBack.hidden) return;
+            if (nativeLbOpen || lb) return closeLightbox();
             if (!profBack.hidden) return closeProfile();
             const fc = focusCol();
             return fc && fc.detail ? closeDetail(fc) : undefined;
@@ -14264,7 +14274,17 @@
             if (col && target && !col.view && !col.merge && !target.view && !target.merge) return moveTo(col, target);
             return;
           }
+          case 'nativeClosed': {
+            if (arg === 'palette') {
+              nativePaletteOpen = false;
+              palettePending = null;
+            } else if (arg === 'lightbox') {
+              nativeLbOpen = false;
+            }
+            return;
+          }
           case 'paletteRun': {
+            nativePaletteOpen = false;
             const fn = palettePending && palettePending.get(arg);
             palettePending = null;
             if (fn) fn();
@@ -14277,22 +14297,21 @@
             } catch (e) {
               return;
             }
-            const { action, vid, icon: ic, tint } = msg;
+            const { action, token, vid, icon: ic, tint } = msg;
+            if (!ipState || ipState.token !== token || ipState.vid !== vid) return;
             if (!vid || !cols.get(vid)) {
-              if (ipState && ipState.vid === vid) ipState = null;
+              ipState = null;
               return;
             }
             if (action === 'preview' || action === 'done') {
               if (((settings.colIcons || {})[vid] || '') !== (ic || '')) setOwn('colIcons', vid, ic || '');
               if (((settings.colTints || {})[vid] || '') !== (tint || '')) setOwn('colTints', vid, tint || '');
-              if (action === 'done' && ipState && ipState.vid === vid) ipState = null;
+              if (action === 'done') ipState = null;
             } else if (action === 'cancel') {
-              if (ipState && ipState.vid === vid) {
-                const { icon0, tint0 } = ipState;
-                ipState = null;
-                if (((settings.colIcons || {})[vid] || '') !== icon0) setOwn('colIcons', vid, icon0);
-                if (((settings.colTints || {})[vid] || '') !== tint0) setOwn('colTints', vid, tint0);
-              }
+              const { icon0, tint0 } = ipState;
+              ipState = null;
+              if (((settings.colIcons || {})[vid] || '') !== icon0) setOwn('colIcons', vid, icon0);
+              if (((settings.colTints || {})[vid] || '') !== tint0) setOwn('colTints', vid, tint0);
             }
             return;
           }

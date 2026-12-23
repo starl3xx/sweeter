@@ -434,31 +434,33 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             let pal = commandPalette ?? {
                 let p = CommandPaletteController()
                 p.onRun = { [weak self] id in self?.command("paletteRun:\(id)") }
+                p.onClose = { [weak self] in self?.command("nativeClosed:palette") }
                 commandPalette = p
                 return p
             }()
             pal.show(json: body["json"] as? String ?? "", relativeTo: view.window)
             replyHandler(nil, nil)
         case "closePalette":
-            commandPalette?.close()
+            commandPalette?.close(notify: false)
             replyHandler(nil, nil)
         case "openLightbox":
             let lb = mediaLightbox ?? {
                 let w = MediaLightboxController()
+                w.onClose = { [weak self] in self?.command("nativeClosed:lightbox") }
                 mediaLightbox = w
                 return w
             }()
             lb.show(json: body["json"] as? String ?? "", relativeTo: view.window)
             replyHandler(nil, nil)
         case "closeLightbox":
-            mediaLightbox?.close()
+            mediaLightbox?.close(notify: false)
             replyHandler(nil, nil)
         case "openIconPicker":
             let json = body["json"] as? String ?? ""
             let picker = iconPicker ?? {
                 let p = IconPickerController()
-                p.onAction = { [weak self] action, vid, icon, tint in
-                    guard let data = try? JSONSerialization.data(withJSONObject: ["action": action, "vid": vid, "icon": icon, "tint": tint]),
+                p.onAction = { [weak self] action, token, vid, icon, tint in
+                    guard let data = try? JSONSerialization.data(withJSONObject: ["action": action, "token": token, "vid": vid, "icon": icon, "tint": tint]),
                           let text = String(data: data, encoding: .utf8) else { return }
                     self?.command("iconPick:\(text)")
                 }
@@ -863,6 +865,19 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         }
     }
 
+    /// Closes a floating native overlay if it is the current key window (⌘W).
+    func closeKeyOverlay(_ window: NSWindow) -> Bool {
+        if commandPalette?.window === window, commandPalette?.isVisible == true {
+            commandPalette?.close(restoreParent: true)
+            return true
+        }
+        if mediaLightbox?.window === window, mediaLightbox?.isVisible == true {
+            mediaLightbox?.close()
+            return true
+        }
+        return false
+    }
+
     /// Closes the page's top sheet, if one is open (true then).
     func closeTop(_ done: @escaping (Bool) -> Void) {
         if commandPalette?.isVisible == true {
@@ -871,6 +886,10 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         }
         if iconPicker?.isVisible == true {
             iconPicker?.close(commit: false)
+            return done(true)
+        }
+        if mediaLightbox?.isVisible == true {
+            mediaLightbox?.close()
             return done(true)
         }
         webView.evaluateJavaScript("!!(Sweeter.native && Sweeter.native.closeTop && Sweeter.native.closeTop())", in: nil, in: world) { result in

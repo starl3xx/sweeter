@@ -517,6 +517,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// profile…) closes first, as a Mac sheet would; then the window.
     @objc func closeFront(_ sender: Any?) {
         guard let window = NSApp.keyWindow else { return }
+        if Accounts.all.contains(where: { $0.closeKeyOverlay(window) }) { return }
         guard let vc = Accounts.all.first(where: { $0.view.window === window }) else { return window.performClose(sender) }
         vc.closeTop { closed in
             if !closed { window.performClose(sender) }

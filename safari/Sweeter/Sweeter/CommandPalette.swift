@@ -65,6 +65,20 @@ private enum PaletteRanker {
     private static let tierWord: Double = 100
     private static let tierInside: Double = 50
     private static let keywordWeight: Double = 0.5
+    private static let postSynonymRegex = try! NSRegularExpression(pattern: "\\b(re)?post(s|ed|ing)?\\b", options: .caseInsensitive)
+
+    private static func synonymText(_ raw: String) -> String? {
+        let ns = raw as NSString
+        let matches = postSynonymRegex.matches(in: raw, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return nil }
+        let out = NSMutableString(string: raw)
+        for m in matches.reversed() {
+            let isRepost = m.range(at: 1).location != NSNotFound
+            let suffix = m.range(at: 2).location != NSNotFound ? ns.substring(with: m.range(at: 2)) : ""
+            out.replaceCharacters(in: m.range, with: (isRepost ? "retweet" : "tweet") + suffix)
+        }
+        return out as String
+    }
 
     private static func fold(_ raw: String) -> Folded {
         var chars: [Character] = []
@@ -225,7 +239,12 @@ private enum PaletteRanker {
         for (idx, cmd) in commands.enumerated() {
             let titleMatch = match(query: qChars, qFlat: foldedQuery.flat, target: fold(cmd.title))
             var bestScore = titleMatch?.score ?? -Double.infinity
+            var kws = cmd.keywords ?? []
+            if let titleAlt = synonymText(cmd.title) { kws.append(titleAlt) }
             for kw in cmd.keywords ?? [] {
+                if let kwAlt = synonymText(kw) { kws.append(kwAlt) }
+            }
+            for kw in kws {
                 if let km = match(query: qChars, qFlat: foldedQuery.flat, target: fold(kw)),
                    km.score * keywordWeight > bestScore {
                     bestScore = km.score * keywordWeight

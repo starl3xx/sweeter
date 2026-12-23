@@ -589,19 +589,16 @@
       // X Pro's page keeps running under Sweeter. visibility:hidden stops it
       // painting and decoding images nobody sees (its layout, polls and
       // buttons still work); xpro.js lifts it ('sweeter-acting') only while
-      // it types into X Pro, since focus and innerText need it visible. In
-      // the Mac app the sidebar is a real translucent macOS sidebar drawn
-      // behind the page, so the page's background goes too. The page never
-      // scrolls under Sweeter: when the last of x.com's dialogs closes (a
-      // sheet or picker Sweeter drove), x.com sets the root to
+      // it types into X Pro, since focus and innerText need it visible. The
+      // page never scrolls under Sweeter: when the last of x.com's dialogs
+      // closes (a sheet or picker Sweeter drove), x.com sets the root to
       // overflow-y:scroll until X Pro's next route change, which drew a
       // scrollbar down Sweeter's right edge.
       const pageStyle = document.createElement('style');
       pageStyle.textContent =
         'html.sweeter-cover{overflow:hidden !important}' +
         'html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host){visibility:hidden !important}' +
-        'html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host),html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host) *{animation:none !important;transition:none !important}' +
-        (native ? 'html.sweeter-cover,html.sweeter-cover body{background:transparent !important}html.sweeter-cover body>*:not(#sweeter-host){opacity:0 !important}' : '');
+        'html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host),html.sweeter-cover:not(.sweeter-acting) body>*:not(#sweeter-host) *{animation:none !important;transition:none !important}';
       (document.head || document.documentElement).appendChild(pageStyle);
     }
     if ('adoptedStyleSheets' in shadow && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
@@ -1040,6 +1037,7 @@
       if (avatar) meEl.style.backgroundImage = 'url("' + safeUrl(avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) + '")';
       meEl.title = 'Your profile (@' + v.handle + ')';
       if (native) reportState();
+      pushSidebarSoon();
     }
 
     // The last problem Sweeter showed, for Report a Problem (an hour).
@@ -2962,13 +2960,94 @@
       accounts = Array.isArray(list) ? list : [];
       const o = accounts.find((a) => !a.me);
       otherEl.hidden = !o;
-      if (!o) return;
-      const n = Number(o.notes) || 0;
-      otherEl.dataset.id = o.id;
-      otherEl.style.backgroundImage = o.avatar ? 'url("' + safeUrl(o.avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) + '")' : '';
-      otherEl.innerHTML = (o.avatar ? '' : h(o.name.replace('@', '').slice(0, 1).toUpperCase())) + (n ? '<span class="num">' + (n > 99 ? '99+' : n) + '</span>' : '');
-      otherEl.title = 'Switch to ' + o.name + ' (⌃⌘A)';
-      otherEl.setAttribute('aria-label', 'Switch to ' + o.name + (n ? ', ' + n + ' unread notification' + (n === 1 ? '' : 's') : ''));
+      if (o) {
+        const n = Number(o.notes) || 0;
+        otherEl.dataset.id = o.id;
+        otherEl.style.backgroundImage = o.avatar ? 'url("' + safeUrl(o.avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) + '")' : '';
+        otherEl.innerHTML = (o.avatar ? '' : h(o.name.replace('@', '').slice(0, 1).toUpperCase())) + (n ? '<span class="num">' + (n > 99 ? '99+' : n) + '</span>' : '');
+        otherEl.title = 'Switch to ' + o.name + ' (⌃⌘A)';
+        otherEl.setAttribute('aria-label', 'Switch to ' + o.name + (n ? ', ' + n + ' unread notification' + (n === 1 ? '' : 's') : ''));
+      }
+      pushSidebarSoon();
+    }
+
+    // Native AppKit sidebar state push (rAF-coalesced, diffed by JSON).
+    let sidebarRaf = 0;
+    let lastSidebarJson = '';
+    function pushSidebarSoon() {
+      if (!native || !native.sidebar || sidebarRaf) return;
+      sidebarRaf = requestAnimationFrame(() => {
+        sidebarRaf = 0;
+        pushSidebar();
+      });
+    }
+    function pushSidebar() {
+      if (!native || !native.sidebar) return;
+      const look = typeof macLook === 'function' ? macLook() : null;
+      const o = accounts.find((a) => !a.me);
+      const { act } = decksNow();
+      const shownCols = shown().map((x) => cols.get(x.vid)).filter(Boolean);
+      const wide = !!viewIO && shownCols.some((c) => c.inView === false);
+      const inViewSet = new Set(wide ? shownCols.filter((c) => c.inView).map((c) => c.vid) : []);
+      let n = 0;
+      const tabs = [];
+      for (const e of layout) {
+        if (removing.has(e.vid) || !inGroup(e.vid)) continue;
+        const s = store.get(e.key);
+        if (!s) continue;
+        const c = cols.get(e.vid);
+        const hid = modeOf(e.vid) === 'hidden';
+        const i = hid ? -1 : n++;
+        const label = titleOf(e.vid) + (hid ? ' (hidden: click to show)' : i < 9 ? ' (' + (i + 1) + ')' : '');
+        const tint = TINTS.find((t) => t[0] === (settings.colTints || {})[e.vid]);
+        const movable = !!(c && !c.view && !c.merge && actingAs(c.vid) === null && removable(mapOf(c)));
+        tabs.push({
+          vid: e.vid,
+          icon: (settings.colIcons || {})[e.vid] || kindIcon(s),
+          title: label,
+          active: e.vid === focusVid,
+          inView: inViewSet.has(e.vid),
+          hidden: hid,
+          isView: !!e.view,
+          isMerge: !!e.merge,
+          unread: c ? unreadCount(c) : 0,
+          tint: tint ? tint[3] : null,
+          movable,
+        });
+      }
+      const v = settings.updateLatest;
+      const payload = {
+        accent: (look && look.solid) || '#4590E6',
+        onAccent: (look && look.onAccent) || '#FFFFFF',
+        me: viewer && viewer.handle
+          ? {
+              handle: viewer.handle,
+              avatar: viewer.avatar ? safeUrl(viewer.avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) : '',
+              title: 'Your profile (@' + viewer.handle + ')',
+            }
+          : null,
+        other: o
+          ? {
+              id: String(o.id || ''),
+              name: String(o.name || ''),
+              avatar: o.avatar ? safeUrl(o.avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) : '',
+              notes: Number(o.notes) || 0,
+              title: 'Switch to ' + o.name + ' (⌃⌘A)',
+            }
+          : null,
+        deck: act
+          ? {
+              icon: act.icon || '★',
+              title: 'Deck: ' + (act.title || 'Untitled') + ' (click for decks)',
+            }
+          : null,
+        tabs,
+        updateVersion: v && version && isNewer(v, version) ? v : null,
+      };
+      const json = JSON.stringify(payload);
+      if (json === lastSidebarJson) return;
+      lastSidebarJson = json;
+      native.sidebar(payload);
     }
 
     // Native app: what the menus need (theme checkmark, column names).
@@ -3069,6 +3148,7 @@
         const dot = tab.querySelector('.dot');
         if (dot) dot.hidden = n === 0;
       }
+      pushSidebarSoon();
     }
 
     function checkRead(c) {
@@ -3226,6 +3306,7 @@
       const wide = !!viewIO && list.some((c) => c.inView === false);
       const seen = new Set(wide ? list.filter((c) => c.inView).map((c) => c.vid) : []);
       for (const t of tabsEl.querySelectorAll('.tab')) t.classList.toggle('inview', seen.has(t.dataset.vid));
+      pushSidebarSoon();
     }
 
     function renderTabs() {
@@ -3735,6 +3816,7 @@
       if (changed && native) setTimeout(reportState, 0);
       for (const c of cols.values()) c.el.classList.toggle('focus', c.vid === vid);
       for (const t of tabsEl.querySelectorAll('.tab')) t.classList.toggle('on', t.dataset.vid === vid);
+      pushSidebarSoon();
     }
 
     function focusCol() {
@@ -5966,7 +6048,10 @@
     function paintDeck() {
       const { act } = decksNow();
       deckEl.hidden = !act;
-      if (!act) return;
+      if (!act) {
+        pushSidebarSoon();
+        return;
+      }
       // Another deck than the last one painted (not the first): fit the
       // window to it (Mac app), if it shows another number of columns.
       if (paintedDeck && act.id !== paintedDeck) {
@@ -5983,6 +6068,7 @@
       deckEl.textContent = act.icon || '★';
       deckEl.title = 'Deck: ' + (act.title || 'Untitled') + ' (click for decks)';
       deckEl.setAttribute('aria-label', deckEl.title);
+      pushSidebarSoon();
     }
     // A deck change waits for any column change, and drops the Add
     // sheet’s placeholder column first (it belongs to this deck).
@@ -6338,9 +6424,11 @@
       const b = shadow.querySelector('.round.upd');
       const v = settings.updateLatest;
       b.hidden = !(v && version && isNewer(v, version));
-      if (b.hidden) return;
-      b.title = 'Sweeter ' + v + ' is available';
-      b.setAttribute('aria-label', b.title);
+      if (!b.hidden) {
+        b.title = 'Sweeter ' + v + ' is available';
+        b.setAttribute('aria-label', b.title);
+      }
+      pushSidebarSoon();
     }
     paintUpdate();
     function autoCheckUpdates() {
@@ -6602,7 +6690,7 @@
       if (apply) fitApplyPending = true;
       fitTimer = setTimeout(() => {
         const side = shadow.querySelector('.side');
-        let w = side ? side.getBoundingClientRect().width : 76;
+        let w = native && native.sidebar ? 76 : side ? side.getBoundingClientRect().width : 76;
         let n = 0;
         for (const el of colsEl.children) {
           if (!el.classList.contains('col') || el.classList.contains('hiddencol')) continue;
@@ -9643,7 +9731,9 @@
     }
     onLook = () => {
       const was = JSON.stringify(macLookNow);
-      if (!macCmp || !native || !native.composeState || JSON.stringify(macLook()) === was) return;
+      const changed = JSON.stringify(macLook()) !== was;
+      if (changed) pushSidebarSoon();
+      if (!macCmp || !native || !native.composeState || !changed) return;
       native.composeState(macState());
     };
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => onLook());
@@ -13929,10 +14019,11 @@
     if (settings.visible) app.focus({ preventScroll: true });
 
     if (native) app.classList.add('native');
+    if (native && native.sidebar) {
+      app.classList.add('native-side');
+      pushSidebar();
+    }
     if (native && native.accounts) Promise.resolve(native.accounts()).then(showAccounts, () => {});
-    // Only when the app could turn off the web view’s own background does the
-    // translucent AppKit sidebar show through; otherwise keep the solid one.
-    if (native && native.translucent) app.classList.add('translucent');
     return {
       onWindowKey,
       toggle,
@@ -14081,8 +14172,30 @@
             return focusCol() ? removeColumnAsk(focusVid, true) : toast('Select a column first.', 'info');
           case 'colWidth':
             return focusCol() && setColWidth(focusVid, Number(arg) || 0);
+          case 'me':
+            paintMe();
+            if (viewer && viewer.handle) return openProfile(viewer.handle);
+            return toast('X Pro hasn’t shown which account is signed in yet.', 'info');
+          case 'deckmenu':
+            return showDeckMenu(deckEl);
+          case 'focusCol': {
+            const vid = arg;
+            if (!vid) return;
+            if (modeOf(vid) === 'hidden') setMode(vid, null);
+            setFocus(vid);
+            const cc = cols.get(vid);
+            if (cc) cc.el.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+            return;
+          }
+          case 'reorderCol': {
+            const [fromVid, toVid] = String(arg || '').split('\n');
+            const col = fromVid && cols.get(fromVid);
+            const target = toVid && layout.find((x) => x.vid === toVid);
+            if (col && target && !col.view && !col.merge && !target.view && !target.merge) return moveTo(col, target);
+            return;
+          }
           case 'colMenu': {
-            const fc = focusCol();
+            const fc = arg ? cols.get(arg) : focusCol();
             return fc && showColumnMenu(fc, fc.el.querySelector('.cmenu'));
           }
           case 'nextUnread':

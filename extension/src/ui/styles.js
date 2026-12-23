@@ -1272,7 +1272,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 
 /* loading screen: the Sweeter mark over a bouncing amber VU meter */
 /* The loading screen, drawn like the About window: starl3xx's bird flaps
-   on a glow of the icon's sky and pink (eight poses, 130 ms each, from
+   on a glow of the icon's sky and pink (24 frames a flap, 1040 ms, from
    loader.js), and a line fills as columns load. The Mac app's LaunchCover
    (ViewController.swift) draws the same before it. */
 .boot{position:absolute;inset:0 0 0 76px;z-index:3;display:grid;place-items:center;background:radial-gradient(circle 240px at calc(50% - 40px) calc(50% - 60px),var(--glow-sky),transparent),radial-gradient(circle 220px at calc(50% + 40px) calc(50% - 40px),var(--glow-pink),transparent),var(--bg);transition:opacity .4s ease,transform .4s ease}
@@ -1281,8 +1281,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 /* The strip slides by transform, which the compositor runs even while the
    page is busy loading columns (a moving background-position waits on it). */
 .boot-bird{width:120px;height:120px;overflow:hidden}
-.boot-bird i{display:block;width:960px;height:120px;background:0 0/960px 120px no-repeat;will-change:transform;animation:sweeter-flap 1040ms steps(8) infinite}
-@keyframes sweeter-flap{to{transform:translateX(-960px)}}
+.boot-bird i{display:block;width:2880px;height:120px;background:0 0/2880px 120px no-repeat;will-change:transform;animation:sweeter-flap 1040ms steps(24) infinite}
+@keyframes sweeter-flap{to{transform:translateX(-2880px)}}
 .boot-mark{width:104px;height:104px;display:block;margin-bottom:16px;filter:drop-shadow(0 8px 8px var(--glow-shadow))}
 .boot-t{font:600 24px/29px ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,sans-serif;color:var(--t1)}
 .boot-bar{position:relative;width:160px;height:4px;margin-top:18px;border-radius:2px;background:var(--div);overflow:hidden}

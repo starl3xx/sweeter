@@ -288,7 +288,7 @@ struct AboutView: View {
                     Updater.shared.check()
                 }
                 Button("Release Notes") {
-                    NSWorkspace.shared.open(URL(string: "https://github.com/starl3xx/sweeter/releases")!)
+                    ReleaseNotesWindowController.shared.show()
                 }
             }
             .controlSize(.regular)

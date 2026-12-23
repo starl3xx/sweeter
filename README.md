@@ -109,7 +109,7 @@ node license/test.mjs        # the license server (license/README.md)
 scripts/build-safari.sh      # builds and installs /Applications/Sweeter.app
 ```
 
-Without a Team ID the build is signed ad hoc. To sign with your own Apple Development certificate, put `SWEETER_TEAM=<your Team ID>` in `scripts/local.env` (git ignores it). `scripts/release.sh notes.md` makes the downloadable zip and `appcast.xml`, the feed the app reads for updates, with the zip’s signature; both go on the GitHub release.
+Without a Team ID the build is signed ad hoc. To sign with your own Apple Development certificate, put `SWEETER_TEAM=<your Team ID>` in `scripts/local.env` (git ignores it). `RELEASE-NOTES.md` has every version’s notes, and the app shows it in **About Sweeter ▸ Release Notes**: add a new version’s part when you raise the version. `scripts/release.sh notes.md` checks that `notes.md` says the same, and makes the downloadable zip and `appcast.xml`, the feed the app reads for updates, with the zip’s signature; both go on the GitHub release.
 
 `scripts/public.js` checks that this page, the GitHub page, and [starl3xx.fun/sweeter](https://starl3xx.fun/sweeter) are right for the source: the macOS it needs, themes, settings, keys, and pictures. The tests run the part about this page, `release.sh` runs all of it before a release, and a workflow runs it each day and keeps one issue open while something is out of date. After a change people can see, fix the words and run `node scripts/public.js --reviewed`. `scripts/shots.sh` takes new pictures.
 

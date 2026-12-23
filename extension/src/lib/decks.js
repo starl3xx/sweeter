@@ -104,8 +104,8 @@
       const quoted = /^quoted_tweet_id:(\d+)$/.exec(q.trim());
       if (quoted) return 'quotes:' + quoted[1];
       // “Search instead for” (normalize.js productOf).
-      if (!P[u.searchParams.get('f')] && /^spelling_\w+_revert_click$/.test(u.searchParams.get('src') || '')) return 'search:' + q + ':Top!';
-      return 'search:' + q + ':' + (P[u.searchParams.get('f')] || 'Top');
+      const typed = /^spelling_(\w+_revert|correction)_click$/.test(u.searchParams.get('src') || '') ? '!' : '';
+      return 'search:' + q + ':' + (P[u.searchParams.get('f')] || 'Top') + typed;
     }
     if (path === '/i/bookmarks' || path === '/i/bookmarks/all') return 'bookmarks';
     const folder = /^\/i\/bookmarks\/(\d+)$/.exec(path);

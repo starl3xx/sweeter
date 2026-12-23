@@ -343,9 +343,9 @@
     await listAway();
     const scope = scopeOf(o.mapping);
     if (!scope) return { ok: false, reason: 'notfound' };
-    const find = () => Array.from(scope.querySelectorAll('a[href^="/search"]')).filter((a) => {
+    const find = () => Array.from(scope.querySelectorAll('a[href*="/search?"]')).filter((a) => {
       const u = hrefPath(a);
-      return !!u && /^spelling_/.test(u.searchParams.get('src') || '') && (u.searchParams.get('q') || '') === o.words && a.getClientRects().length > 0;
+      return !!u && u.pathname === '/search' && /^spelling_/.test(u.searchParams.get('src') || '') && (u.searchParams.get('q') || '') === o.words && a.getClientRects().length > 0;
     }).pop();
     let link = find();
     // It stands above the results: X Pro draws it once they are at the top.
@@ -364,11 +364,36 @@
     return { ok: true };
   }
 
-  // A tab of the list on top: by its words, or by how its link ends.
-  async function listTab(mapping, want, ms) {
+  // The words a search tab's link asks for, and whether as typed (its source
+  // says so on every tab: X Pro's Search, _renderTabs).
+  const REVERT = /^spelling_(\w+_revert|correction)_click$/;
+  function searchOf(t) {
+    const u = hrefPath(t);
+    if (!u || !t.getAttribute('href')) return null;
+    const hash = /^\/hashtag\/([^/]+)$/.exec(u.pathname);
+    if (!hash && u.pathname !== '/search') return null;
+    const words = hash ? '#' + decodeURIComponent(hash[1]) : u.searchParams.get('q') || '';
+    return { words: words.trim().toLowerCase(), exact: REVERT.test(u.searchParams.get('src') || '') };
+  }
+
+  // A tab of the list on top: by its words, or by how its link ends. `search`
+  // ({ words, exact }): only in the row of tabs for that search, as a search
+  // column under it has a row with the same words. The tab one is on may have
+  // no link, so the row is what is looked for.
+  async function listTab(mapping, want, ms, search) {
+    const fits = (t) => (want[0] === '/' ? (t.getAttribute('href') || '').replace(/[?#].*$/, '').toLowerCase().endsWith(want.toLowerCase()) : (t.textContent || '').trim() === want);
+    const words = search && search.words.trim().toLowerCase();
+    const mine = (t) => {
+      const s = searchOf(t);
+      return !!s && s.words === words && s.exact === !!search.exact;
+    };
     const find = () => {
       const scope = scopeOf(mapping);
-      return (scope && Array.from(scope.querySelectorAll('[role="tab"]')).find((t) => (want[0] === '/' ? (t.getAttribute('href') || '').replace(/[?#].*$/, '').toLowerCase().endsWith(want.toLowerCase()) : (t.textContent || '').trim() === want))) || null;
+      if (!scope) return null;
+      const all = (root) => Array.from(root.querySelectorAll('[role="tab"]'));
+      if (!search) return all(scope).find(fits) || null;
+      const row = Array.from(scope.querySelectorAll('[role="tablist"]')).filter((r) => all(r).some(mine)).pop();
+      return (row && all(row).find(fits)) || null;
     };
     const tab = await waitFor(find, ms || 5000);
     if (!tab) return false;

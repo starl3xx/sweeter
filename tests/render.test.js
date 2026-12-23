@@ -299,9 +299,11 @@ test('search results: another spelling, Lists and Communities', () => {
   const spell = (spellingAction) => item({ itemType: 'TimelineSpelling', spellingAction, originalQuery: 'swet<er', spellingResult: { text: 'sweeter', hitHighlights: [] } }, 'spelling-1');
   const [a] = blocks([spell('Expand')]);
   const html = R.block(a, ctx());
-  ok(html.includes('Showing results for sweeter') && html.includes('data-spell="swet&lt;er"') && html.includes('data-exact="1"'), 'searched the other one');
+  ok(html.includes('Including results for “sweeter”') && html.includes('data-spell="swet&lt;er"') && html.includes('data-exact="1"'), 'searched the other one');
+  const swap = R.block(blocks([spell('Replace')])[0], ctx());
+  ok(swap.includes('Showing results for “sweeter”') && swap.includes('data-exact="1"'), 'searched it instead');
   const [b] = blocks([spell('Suggest')]);
-  ok(R.block(b, ctx()).includes('Did you mean: ') && R.block(b, ctx()).includes('data-spell="sweeter"') && !R.block(b, ctx()).includes('data-exact'), 'only suggests it');
+  ok(R.block(b, ctx()).includes('Did you mean “') && R.block(b, ctx()).includes('data-spell="sweeter"') && !R.block(b, ctx()).includes('data-exact'), 'only suggests it');
   const list = { itemType: 'TimelineTwitterList', list: { id_str: '42', name: 'Mac <apps>', description: 'Good ones', member_count: 1, mode: 'Private', followers_context: '1.2K followers', user_results: { result: F.user('amy', 'Amy') } } };
   const com = { itemType: 'TimelineCommunity', community_results: { result: { __typename: 'Community', rest_id: '77', name: 'Makers', member_count: 2300, custom_banner_media: { media_info: { original_img_url: 'https://pbs.twimg.com/community_banner_img/1/a.jpg' } } } } };
   const found = blocks([item(list, 'list-42'), { entryId: 'm', sortIndex: '8', content: { entryType: 'TimelineTimelineModule', displayType: 'Vertical', items: [{ item: { itemContent: com } }, { item: { itemContent: { itemType: 'TimelineUser' } } }] } }]);
@@ -320,5 +322,8 @@ test('the Go menu and the command palette list the same pages of x.com', () => {
   const app = rows(read('extension/src/ui/app.js'), 'const X_AREAS', '];', /\['([^']+)', '(\/[^']+)'/g);
   const mac = rows(read('safari/Sweeter/Sweeter/AppDelegate.swift'), 'let xAreas', '\n    ]', /\("([^"]+)", "(\/[^"]+)"/g);
   ok(app.length > 5);
+  const syms = read('extension/src/ui/symbols.js');
+  const areas = read('extension/src/ui/app.js').split('const X_AREAS')[1].split('];')[0];
+  for (const m of areas.matchAll(/\['[^']+', '\/[^']+', '(\w+)'/g)) ok(syms.includes('\n    ' + m[1] + ':'), 'icon ' + m[1]);
   eq(mac, app);
 });

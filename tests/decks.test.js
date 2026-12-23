@@ -73,7 +73,11 @@ test('a search X corrected, and the same words as typed, are two sources', () =>
   const typed = { rawQuery: 'swetter', product: 'Top', querySource: 'spelling_expansion_revert_click' };
   eq([k('/search?q=swetter&src=typed_query'), N.sourceFor('SearchTimeline', { rawQuery: 'swetter', product: 'Top', querySource: 'typed_query' }).key], ['search:swetter:Top', 'search:swetter:Top']);
   eq([k('/search?q=swetter&src=spelling_expansion_revert_click'), N.sourceFor('SearchTimeline', typed).key, N.listFor('SearchTimeline', typed)], ['search:swetter:Top!', 'search:swetter:Top!', 'search:swetter:Top!']);
-  eq([k('/search?q=swetter&src=spelling_expansion_revert_click&f=live'), N.listFor('SearchTimeline', Object.assign({}, typed, { product: 'Latest' }))], ['search:swetter:Latest', 'search:swetter:Latest']);
+  // After a search X replaced, X Pro's link names it another way.
+  eq([k('/search?q=swetter&src=spelling_correction_click'), N.listFor('SearchTimeline', Object.assign({}, typed, { querySource: 'spelling_correction_click' }))], ['search:swetter:Top!', 'search:swetter:Top!']);
+  // The other spelling itself, only suggested, is a plain search.
+  eq(k('/search?q=sweeter&src=spelling_suggestion_click'), 'search:sweeter:Top');
+  eq([k('/search?q=swetter&src=spelling_expansion_revert_click&f=live'), N.listFor('SearchTimeline', Object.assign({}, typed, { product: 'Latest' }))], ['search:swetter:Latest!', 'search:swetter:Latest!']);
 });
 
 test('every other X Pro column type gets a placeholder of its own', () => {

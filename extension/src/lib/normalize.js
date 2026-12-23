@@ -16,11 +16,14 @@
 
   // X's own search for a post's quotes.
   const QUOTES = /^quoted_tweet_id:(\d+)$/;
-  // A Top search “instead”, exactly as typed (X corrects the spelling of the
-  // plain one): another answer to the same words, so a source of its own.
+  // A search “instead”, exactly as typed (X corrects the spelling of the
+  // plain one): another answer to the same words, so a source of its own,
+  // marked with “!”. X Pro's tabs keep the link's source, so each tab is one.
+  // X Pro's link after a replaced search says correction_click, without
+  // “revert” (its loader.spellingHandler, module 41080).
   const productOf = (v) => {
     const p = v.product || 'Top';
-    return p === 'Top' && /^spelling_\w+_revert_click$/.test(v.querySource || '') ? 'Top!' : p;
+    return /^spelling_(\w+_revert|correction)_click$/.test(v.querySource || '') ? p + '!' : p;
   };
   function sourceFor(op, vars) {
     const v = vars || {};
@@ -992,8 +995,8 @@
       if (ic.itemType === 'TimelineSpelling') {
         const words = String((ic.spellingResult && ic.spellingResult.text) || '');
         const typed = String(ic.originalQuery || '');
-        const did = ic.spellingAction !== 'Suggest';
-        return words && (typed || !did) ? Object.assign(base, { kind: 'spell', words, typed, did, exact: ic.spellingAction === 'Expand' }) : null;
+        const did = ic.spellingAction === 'Suggest' ? '' : ic.spellingAction === 'Expand' ? 'added' : 'replaced';
+        return words && (typed || !did) ? Object.assign(base, { kind: 'spell', words, typed, did }) : null;
       }
       const f = found(ic);
       return f ? Object.assign(base, { kind: 'found', items: [f] }) : null;

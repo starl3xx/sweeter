@@ -651,10 +651,11 @@
       '</div></article>';
   }
 
-  // X searched another spelling, or suggests one (app.js opens its search).
+  // X searched another spelling, as well or instead, or suggests one, in
+  // x.com's words (app.js opens its search).
   function spelling(b) {
     const link = (q) => '<a href="https://x.com/search?q=' + encodeURIComponent(q) + '" data-spell="' + h(q) + '" target="_blank" rel="noopener noreferrer">' + h(q) + '</a>';
-    return '<div class="spell"' + (b.exact ? ' data-exact="1"' : '') + '>' + (b.did ? '<b>Showing results for ' + h(b.words) + '</b><span>Search instead for ' + link(b.typed) + '</span>' : '<span>Did you mean: ' + link(b.words) + '</span>') + '</div>';
+    return '<div class="spell"' + (b.did ? ' data-exact="1"' : '') + '>' + (b.did ? '<b>' + (b.did === 'added' ? 'Including' : 'Showing') + ' results for “' + h(b.words) + '”</b><span>Search instead for “' + link(b.typed) + '”</span>' : '<span>Did you mean “' + link(b.words) + '”?</span>') + '</div>';
   }
 
   // A List or a Community among search results.

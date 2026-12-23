@@ -136,7 +136,7 @@
     ['Grok', '/i/grok', 'spark', 'ai ask'],
     ['Find Lists', '/i/lists/suggested', 'list', 'discover new lists'],
     ['Find Communities', '/i/communities/suggested', 'people', 'discover join community'],
-    ['Who to Follow', '/i/connect_people', 'userAdd', 'suggested people accounts connect'],
+    ['Who to Follow', '/i/connect_people', 'follow', 'suggested people accounts connect'],
   ];
   const placeholderOf = (key) => PLACEHOLDERS[String(key).slice(2).split(':')[0]] || ['X Pro column', 'open'];
   // A column's icon before the person picks one: its kind's, or its placeholder type's.
@@ -1925,7 +1925,7 @@
       if (!e || e.view || e.merge || !e.m || actingAs(e.vid) !== null) return false;
       const s = store.get(e.key);
       if (!s) return false;
-      return e.key === 'home' || (s.kind === 'list' && !e.key.startsWith('listtop:')) || s.kind === 'user' || (s.kind === 'search' && /:Latest$/.test(e.key));
+      return e.key === 'home' || (s.kind === 'list' && !e.key.startsWith('listtop:')) || s.kind === 'user' || (s.kind === 'search' && /:Latest!?$/.test(e.key));
     }
     // The newest post id in a block: its time, as X numbers posts.
     function idOf(b) {
@@ -2482,7 +2482,7 @@
         // Another spelling, a List or a Community: not a post, so no filter
         // asks for one. Find looks at its words.
         if (b.kind === 'spell' || b.kind === 'found') {
-          if (pred || (b.kind === 'spell' && (fp || cleared))) continue;
+          if (pred || (b.kind === 'spell' && fp)) continue;
           if (fp && !(c.findTerms && c.findTerms.length && b.items.some((f) => foundFits(f, c.findTerms)))) continue;
           out.push({ b, posts: null });
           continue;
@@ -4727,7 +4727,7 @@
       c.dscroll.scrollTop = 0;
       await d.asked;
       if (c.detail !== d || d.id !== tab.id) return;
-      const ok = await xpro.listTab(mapOf(c), tab.x);
+      const ok = await xpro.listTab(mapOf(c), tab.x, 0, d.list.search);
       if (c.detail !== d || d.id !== tab.id) return;
       if (!ok) return listFailed(c, d, 'notab');
       listWaits(c, d);
@@ -4778,6 +4778,7 @@
         url: 'https://x.com/search?q=' + encodeURIComponent(tag),
         empty: 'No results for ' + tag + '.',
         column: true,
+        search: { words: tag, exact: false },
         tabs,
         open: async (mapping, still) => {
           if (under) await under.ready;
@@ -4791,12 +4792,13 @@
     // over the search it stands in). `exact`: for the words as typed, which X
     // had corrected.
     function openSpelling(c, words, exact) {
-      const tabs = [['Top' + (exact ? '!' : ''), 'Top'], ['Latest', 'Latest'], ['People', 'People'], ['Media', 'Media']].map(([x, label]) => ({ id: 'search:' + words.trim().toLowerCase() + ':' + x, label, x: label }));
+      const tabs = ['Top', 'Latest', 'People', 'Media'].map((x) => ({ id: 'search:' + words.trim().toLowerCase() + ':' + x + (exact ? '!' : ''), label: x, x }));
       openList(c, {
         title: words,
         url: 'https://x.com/search?q=' + encodeURIComponent(words) + (exact ? '&src=spelling_expansion_revert_click' : ''),
         empty: 'No results for ' + words + '.',
         column: true,
+        search: { words, exact: !!exact },
         tabs,
         open: (mapping, still) => xpro.openSpelling({ words, mapping, still }),
       });

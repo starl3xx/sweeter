@@ -68,6 +68,18 @@ swiftc -o /tmp/check safari/Sweeter/Sweeter/Licensing.swift /tmp/main.swift && /
 
 KV can take up to a minute to show a new key to a Mac that has been asking for it, so the app may unlock that much after the payment; the thanks page shows the key at once.
 
+## A lost key
+
+The buyer writes, and the maintainer makes the same key again from the purchase in Stripe, on their own Mac:
+
+```sh
+STRIPE_KEY_FILE=… SIGNING_KEY_FILE=… node license/recover.mjs --live buyer@example.com
+```
+
+It prints the purchase and a reply to send. Send it only to the address in Stripe, not to whoever asked: anyone can claim to have bought it. If they don’t know which email they used, find the payment in Stripe (its day, the card’s last four digits) and give its `pi_…` id instead. A refunded or disputed purchase gets no key unless `--anyway` is added. The Stripe key can be a restricted one that only reads (Checkout Sessions, PaymentIntents, Charges). Nothing is stored, sent or changed.
+
+Without `--live` it looks in the sandbox, and then refuses the real signing key: sandbox purchases are free, so their keys must not unlock Sweeter.
+
 ## Before turning it on
 
 Countermeasures, honestly: with the source public, nobody can be stopped from building their own copy without the check. What the plumbing does is make the official build need a key that can’t be forged, keep the check out of anything the page can change, and make getting around it a breach of the license.
@@ -78,6 +90,6 @@ Countermeasures, honestly: with the source public, nobody can be stopped from bu
 4. **The Safari extension.** It needs the same gate: the extension asks its native handler (`SafariWebExtensionHandler`) whether Sweeter may show, and the handler reads the license from a Keychain access group the app and the extension share. It must let early users in as well. Not built yet.
 5. **Stripe.** In an account of Sweeter’s own, under Starl3xx Labs LLC: Managed Payments is on and the public name is Sweeter (2026-12-22). Still to do: run `STRIPE_SECRET_KEY=… node license/stripe-setup.mjs --live` for the product and its $12 price, make a restricted key (try one in the sandbox first: without PaymentIntents, read, webhooks would fail), and a webhook endpoint for `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
 6. **Deploy this Worker** with the environment above, at `starl3xx.fun/sweeter/license` (`Licensing.server`).
-7. **Lost keys.** A way to get a key again (for example, by the email used at checkout, sent by email). A key can be made again from its checkout, so nothing more needs storing. Not built yet.
+7. **Lost keys.** `license/recover.mjs` makes one again (below). Still to do: say in the app, on the thanks page and in the README where to write.
 8. **The words.** PRIVACY.md (Stripe and this server, what each keeps), TERMS.md (the purchase, refunds), the README, the website, and a trial count in Sweeter’s own view.
 9. **Turn it on:** `Licensing.enforced = true`, and `Licensing.freeUntil` set to that release’s day, in a release that does 1–8. Check on a Mac with a free build that the signed build still finds its settings.

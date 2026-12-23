@@ -156,17 +156,23 @@ async function webhook(request, env) {
   return json({ received: true });
 }
 
-function isPaid(s) {
+export function isPaid(s) {
   return s.status === 'complete' && s.payment_status === 'paid' && !!s.metadata && s.metadata.product === 'sweeter';
 }
 
 // The session's key, made from the session alone: signing it again (a
 // repeated event, or the thanks page at the same moment) gives the same key.
-async function issue(session, env) {
+// license/recover.mjs makes a lost one again the same way.
+export async function licenseKey(session, signingKey) {
   const h = await sha256hex('sweeter-license:' + session.id);
   const id = [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
   const edition = Number(session.metadata.edition) || EDITION;
-  const key = await signLicense({ v: 1, id, p: 'sweeter', e: edition, t: session.created }, env.LICENSE_SIGNING_KEY);
+  return signLicense({ v: 1, id, p: 'sweeter', e: edition, t: session.created }, signingKey);
+}
+
+// Signs a paid session's key and files it.
+async function issue(session, env) {
+  const key = await licenseKey(session, env.LICENSE_SIGNING_KEY);
   const puts = [env.LICENSES.put('session:' + session.id, key)];
   if (HEX64.test(session.client_reference_id || '')) {
     puts.push(env.LICENSES.put('claim:' + session.client_reference_id, key, { expirationTtl: CLAIM_TTL }));

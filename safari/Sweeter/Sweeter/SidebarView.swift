@@ -492,6 +492,12 @@ private final class SidebarAvatarButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
 
     func configure(avatarURL: String, fallbackInitial: String, title: String, unread: Int = 0, accent: NSColor = .controlAccentColor, onAccent: NSColor = .white) {
         toolTip = title
@@ -581,6 +587,12 @@ private final class SidebarDeckButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
 
     func configure(icon: String, title: String) {
         label.stringValue = icon.isEmpty ? "★" : icon
@@ -694,6 +706,16 @@ private final class SidebarTabRow: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?(tab.vid)
+        return true
+    }
+    override func accessibilityPerformShowMenu() -> Bool {
+        onContextMenu?(tab.vid)
+        return true
+    }
 
     func apply(_ next: SidebarState.Tab, accent: NSColor) {
         let iconChanged = tab.icon != next.icon || iconView.image == nil
@@ -859,6 +881,12 @@ private final class SidebarRoundButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
 
     func updateColors(accent: NSColor, onAccent: NSColor) {
         accentColor = accent
@@ -901,6 +929,25 @@ private final class SidebarRoundButton: NSView {
 
 private final class TopClipView: NSClipView {
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            window?.performZoom(nil)
+        } else {
+            window?.performDrag(with: event)
+        }
+    }
+}
+
+private final class DraggableScrollView: NSScrollView {
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            window?.performZoom(nil)
+        } else {
+            window?.performDrag(with: event)
+        }
+    }
 }
 
 private final class FlippedStackHost: NSView {
@@ -934,7 +981,7 @@ final class SidebarView: NSVisualEffectView {
     private let meButton = SidebarAvatarButton(diameter: 40, subdued: false)
     private let otherButton = SidebarAvatarButton(diameter: 28, subdued: true)
     private let deckButton = SidebarDeckButton()
-    private let tabsScroll = NSScrollView()
+    private let tabsScroll = DraggableScrollView()
     private let tabsHost = FlippedStackHost()
     private let tabsStack = NSStackView()
     private let dropIndicator = NSView()
@@ -956,6 +1003,8 @@ final class SidebarView: NSVisualEffectView {
         state = .followsWindowActiveState
         appearance = NSAppearance(named: .darkAqua)
         translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Sidebar")
 
         buildLayout()
         wireCallbacks()
@@ -1164,10 +1213,12 @@ final class SidebarView: NSVisualEffectView {
         let movables = tabRows.filter { $0.tab.movable }
         guard movables.count > 1, let srcIdx = movables.firstIndex(where: { $0 === source }) else { return nil }
 
-        // Insertion slot in 0...movables.count based on midpoint of each movable tab.
+        // Insertion slot in 0...movables.count using row frames converted into
+        // flipped tabsHost coordinates (tabsStack itself is unflipped).
+        let frames = movables.map { $0.convert($0.bounds, to: tabsHost) }
         var insertIdx = movables.count
-        for (i, row) in movables.enumerated() {
-            if pt.y < row.frame.midY {
+        for (i, r) in frames.enumerated() {
+            if pt.y < r.midY {
                 insertIdx = i
                 break
             }
@@ -1177,10 +1228,10 @@ final class SidebarView: NSVisualEffectView {
 
         let targetRow = insertIdx > srcIdx ? movables[insertIdx - 1] : movables[insertIdx]
         let indicatorY: CGFloat
-        if insertIdx < movables.count {
-            indicatorY = movables[insertIdx].frame.minY - 2
+        if insertIdx < frames.count {
+            indicatorY = frames[insertIdx].minY - 2
         } else {
-            indicatorY = movables[movables.count - 1].frame.maxY + 1
+            indicatorY = frames[frames.count - 1].maxY + 1
         }
         return (targetRow.tab.vid, indicatorY)
     }

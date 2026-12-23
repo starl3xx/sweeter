@@ -441,7 +441,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private var onAccentColor: NSColor = .white
     private var closing = false
     private var positioning = false
-    private var userTopLeft: NSPoint?
+    private var userPlacement: (topLeft: NSPoint, screenID: CGDirectDisplayID?)?
     private var activeToken = 0
     private weak var parentWindow: NSWindow?
 
@@ -648,25 +648,37 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         return .zero
     }
 
+    private static func screenID(for screen: NSScreen?) -> CGDirectDisplayID? {
+        guard let num = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+            return nil
+        }
+        return CGDirectDisplayID(num.uint32Value)
+    }
+
     private func targetOrigin(height: CGFloat, parent: NSWindow?) -> NSPoint {
-        if let saved = userTopLeft {
-            let savedRect = NSRect(x: saved.x, y: saved.y - height, width: Self.panelWidth, height: height)
-            let bestScreen = NSScreen.screens
+        if let saved = userPlacement {
+            let topBar = NSRect(x: saved.topLeft.x, y: saved.topLeft.y - 50, width: Self.panelWidth, height: 50)
+            let matchedByID = saved.screenID.flatMap { id in
+                NSScreen.screens.first { Self.screenID(for: $0) == id && $0.frame.intersects(topBar) }
+            }
+            let matchedByTopBar = matchedByID ?? NSScreen.screens
                 .map { screen -> (NSScreen, CGFloat) in
-                    let overlap = screen.frame.intersection(savedRect)
+                    let overlap = screen.frame.intersection(topBar)
                     let area = overlap.isNull ? 0 : overlap.width * overlap.height
                     return (screen, area)
                 }
                 .filter { $0.1 > 0 }
                 .max(by: { $0.1 < $1.1 })?.0
-            let screen = bestScreen ?? parent?.screen ?? NSScreen.main
-            return clamp(savedRect.origin, height: height, to: screen)
+            if let screen = matchedByTopBar {
+                let raw = NSPoint(x: saved.topLeft.x, y: saved.topLeft.y - height)
+                return clamp(raw, height: height, to: screen)
+            }
         }
         return centeredOrigin(height: height, parent: parent)
     }
 
     private func resetPosition() {
-        userTopLeft = nil
+        userPlacement = nil
         let origin = centeredOrigin(height: panel.frame.height, parent: parentWindow)
         positioning = true
         panel.setFrameOrigin(origin)
@@ -689,7 +701,9 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private func refreshResults() {
         let all = PaletteRanker.rank(query: searchField.stringValue, commands: commands, recent: recentIds)
         ranked = Array(all.prefix(Self.maxRows))
-        emptyLabel.isHidden = !ranked.isEmpty
+        let empty = ranked.isEmpty
+        emptyLabel.isHidden = !empty
+        scrollView.isHidden = empty
         tableView.reloadData()
         if let first = ranked.firstIndex(where: { $0.item.isEnabled }) {
             tableView.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
@@ -765,7 +779,10 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
 
     func windowDidMove(_ notification: Notification) {
         guard !positioning, panel.isVisible else { return }
-        userTopLeft = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        userPlacement = (
+            topLeft: NSPoint(x: panel.frame.minX, y: panel.frame.maxY),
+            screenID: Self.screenID(for: panel.screen)
+        )
     }
 
     func windowDidResignKey(_ notification: Notification) {

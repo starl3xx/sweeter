@@ -50,6 +50,7 @@ final class XPageWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         web.navigationDelegate = self
         web.uiDelegate = self
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         window.title = "X"
         window.tabbingMode = .disallowed
         // Beside Sweeter in full screen too, as the compose window is.

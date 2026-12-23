@@ -11990,6 +11990,9 @@
       const who = t.closest('a.avl, a.nm, a.hd, .tx a.m, .rd-body a.m, .minis a, a.who, .rtop a');
       if (who && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         const handle = who.dataset.user || handleOf(who.getAttribute('href'));
+        // Someone only an article names: X Pro has no link to open them by,
+        // and Sweeter nothing to show, so theirs is a link to x.com.
+        if (handle && who.closest('.rd-body') && !personOf(handle) && !xpro.linksTo(handle)) return;
         if (handle) {
           e.preventDefault();
           const pc = who.closest('.cell[data-id]');

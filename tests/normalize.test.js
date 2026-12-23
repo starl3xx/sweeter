@@ -248,6 +248,9 @@ test('an article’s mentions, tags, addresses, tables and code (X shapes, 2026-
   s = 'by @maralind';
   html = body([p(s, { mentions: [{ from_index: 3, to_index: 12, text: 'maralind' }] }, { inlineStyleRanges: [{ offset: 0, length: 12, style: 'Bold' }] })])[0].html;
   eq(strip(html), '<strong>by </strong><a class="m" href="https://x.com/maralind" data-user="maralind"><strong>@maralind</strong></a>');
+  // A tag inside an address is part of the address.
+  s = 'https://example.com/#menu';
+  eq(strip(body([p(s, { hashtags: [at(s, '#menu', 'menu')], urls: [at(s, s)] })])[0].html), '<a class="u" href="https://example.com/#menu">https://example.com/#menu</a>');
   // The author's link wins over the whole tag; a range that isn't over its
   // text, or isn't a handle, is left as text.
   s = 'see @maralind now';

@@ -332,12 +332,13 @@
   // opens the profile, a tag a search, and only a full web address links
   // (X marks a bare "main.py" or "example.com" too, and leaves it as text).
   // The range takes in the @, # or $ that `text` can leave out.
+  // Addresses first: a # or @ inside one is part of it.
   const BLANK = '" target="_blank" rel="noopener noreferrer"';
   const ART_TAGS = {
+    urls: (t) => (/^https?:\/\/[^\s/]/i.test(t) ? markdown.link(t, '').replace('</a>', '') : ''),
     mentions: (t) => (/^@?[A-Za-z0-9_]{1,15}$/.test(t) ? '<a class="m" href="https://x.com/' + t.replace('@', '') + BLANK + ' data-user="' + t.replace('@', '') + '">' : ''),
     hashtags: (t) => '<a class="h" href="https://x.com/hashtag/' + encodeURIComponent(t.replace(/^[#＃]/, '')) + BLANK + '>',
     cashtags: (t) => '<a class="h" href="https://x.com/search?q=%24' + encodeURIComponent(t.replace(/^\$/, '')) + BLANK + '>',
-    urls: (t) => (/^https?:\/\/[^\s/]/i.test(t) ? markdown.link(t, '').replace('</a>', '') : ''),
   };
   function articleTags(data, cps) {
     const out = [];
@@ -345,7 +346,8 @@
       const list = data && data[kind];
       for (const r of Array.isArray(list) ? list : []) {
         const t = String((r && r.text) || '');
-        // X Pro writes fromIndex, X's public reader from_index.
+        // fromIndex in the article data seen so far (2026-12-22), from_index
+        // in what X's public web reader reads.
         const s = r && (r.fromIndex != null ? r.fromIndex : r.from_index);
         const e = r && (r.toIndex != null ? r.toIndex : r.to_index);
         if (!t || !Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e <= s || e > cps.length) continue;

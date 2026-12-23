@@ -1633,16 +1633,19 @@ final class NativeStorage {
     private let writeQueue = DispatchQueue(label: "fun.starl3xx.Sweeter.storage", qos: .utility)
     private var pendingWrite: DispatchWorkItem?
     private var dirty = false
+    private var writeGeneration = 0
 
     func set(json: String, immediate: Bool = false) {
         guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         for (k, v) in o { data[k] = v }
         guard writable else { return }
+        dirty = true
+        writeGeneration += 1
+        let gen = writeGeneration
         if immediate {
             flush()
             return
         }
-        dirty = true
         pendingWrite?.cancel()
         // Snapshot JSON serialization off the main thread after a short coalesce window.
         let snapshot = data
@@ -1652,7 +1655,10 @@ final class NativeStorage {
                 try? out.write(to: targetURL, options: .atomic)
             }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.dirty = false }
+                MainActor.assumeIsolated {
+                    guard let self, self.writeGeneration == gen else { return }
+                    self.dirty = false
+                }
             }
         }
         pendingWrite = item
@@ -1664,6 +1670,7 @@ final class NativeStorage {
         pendingWrite?.cancel()
         pendingWrite = nil
         guard writable, dirty || !FileManager.default.fileExists(atPath: url.path) else { return }
+        writeGeneration += 1
         dirty = false
         let snapshot = data
         let targetURL = url

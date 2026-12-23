@@ -124,8 +124,6 @@ enum DeckSpaces {
         case preserved(fallbackUUID: String)
         /// Restored and tracking Space changes normally.
         case ready
-        /// SkyLight Space queries failed for this deck; do not yank or overwrite.
-        case disabled
     }
 
     private static var observing = false
@@ -203,18 +201,13 @@ enum DeckSpaces {
     }
 
     private static var canRecordAny: Bool {
-        states.values.contains { state in
-            switch state {
-            case .ready, .preserved: return true
-            case .pendingRestore, .verifyingMove, .disabled: return false
-            }
-        }
+        states.values.contains { isRecordable($0) }
     }
 
     private static func isRecordable(_ state: State?) -> Bool {
         switch state {
         case .ready, .preserved: return true
-        case .pendingRestore, .verifyingMove, .disabled, nil: return false
+        case .pendingRestore, .verifyingMove, nil: return false
         }
     }
 
@@ -317,9 +310,10 @@ enum DeckSpaces {
                 if retriesLeft > 0 {
                     restoreIfPending(vc, delay: 0.25, retriesLeft: retriesLeft - 1)
                 } else {
-                    // Visible window never resolved a Space ID: stop retrying
-                    // so a later event can't yank it back to an old Space.
-                    states[id] = UserDefaults.standard.string(forKey: spaceKey(for: vc.account)) == nil ? .ready : .disabled
+                    // Visible window never resolved a Space ID: stop retrying so
+                    // a later event can't yank it, while allowing future moves
+                    // to record once WindowServer responds.
+                    states[id] = .ready
                 }
             }
         case .allDesktops:
@@ -380,7 +374,7 @@ enum DeckSpaces {
                 for id in launched { retrying.remove(id) }
                 guard let api, let snap = snapshot(), case let cid = api.mainConnection(), cid != 0 else {
                     for vc in Accounts.all where states[vc.account.id] == .pendingRestore {
-                        states[vc.account.id] = .disabled
+                        states[vc.account.id] = .ready
                     }
                     return
                 }
@@ -423,7 +417,7 @@ enum DeckSpaces {
                 retrying.remove(id)
                 guard states[id] == .pendingRestore, let live = Accounts.with(id: id) else { return }
                 guard let api, let snap = snapshot(), case let cid = api.mainConnection(), cid != 0 else {
-                    states[id] = .disabled
+                    states[id] = .ready
                     return
                 }
                 let validIDs = Set(snap.userSpaces.map(\.id))

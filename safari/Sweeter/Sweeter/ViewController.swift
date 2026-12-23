@@ -1266,7 +1266,10 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     /// (behind another full-screen app or hidden), keeping unread counts alive.
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard let win = notification.object as? NSWindow, win === view.window else { return }
-        if win.isVisible, !win.isMiniaturized { DeckSpaces.scheduleRecord() }
+        if win.isVisible, !win.isMiniaturized {
+            if !win.styleMask.contains(.fullScreen) { DeckSpaces.restoreIfPending(self) }
+            DeckSpaces.scheduleRecord()
+        }
         guard mounted else { return }
         let occluded = !win.occlusionState.contains(.visible)
         run("Sweeter.native && Sweeter.native.occluded && Sweeter.native.occluded(\(occluded ? "true" : "false"))")

@@ -7906,6 +7906,7 @@
 
     let compose = null;
     let posting = false;
+    let postWord = 'Post'; // the button's word while nothing is being sent
     let altAsk = null; // the compose waiting on X Pro's image description reminder
     // Drafts: one per reply or quote target, and as many new posts as you
     // keep (each New Post starts its own). Saved on this Mac as you write,
@@ -8567,7 +8568,7 @@
       cmpSplit.hidden = parts < 2;
       if (parts >= 2) cmpSplit.textContent = 'Split into ' + parts + ' posts';
       cmpCount.className = 'cmp-count' + (n > 25000 ? ' over' : n > 280 ? ' long' : '');
-      cmpPost.disabled = posting;
+      showPosting();
       if (cmpText.getAttribute('aria-invalid') === 'true' && (cmpText.value.trim() || (compose && (compose.files.length || compose.gif))) && n <= 25000) {
         cmpText.removeAttribute('aria-invalid');
         cmpStatus.textContent = '';
@@ -8623,11 +8624,12 @@
 
     // The text box shows the draft's bold and italic as its own spans,
     // redrawn only when they no longer match (editor.js), and underlines
-    // links without touching the text.
+    // links and colors handles without touching the text.
     function paintLinks() {
       const st = compose && compose.styles ? compose.styles : { bold: [], italic: [] };
       cmpText.syncStyles(st);
-      cmpText.underline(Sweeter.text.draftLinks(cmpText.value));
+      const links = Sweeter.text.draftLinks(cmpText.value);
+      cmpText.underline(links, Sweeter.people.mentionRanges(cmpText.value, links));
     }
 
     // Where the person put the window (settings.composePos: px from its
@@ -9256,7 +9258,28 @@
       const c = compose;
       if (!c) return;
       const many = c.thread && c.thread.length > 1;
-      cmpPost.textContent = c.kind === 'edit' ? 'Update' : c.when ? 'Schedule' : c.kind === 'reply' ? (many ? 'Reply all' : 'Reply') : many ? 'Post all' : 'Post';
+      postWord = c.kind === 'edit' ? 'Update' : c.when ? 'Schedule' : c.kind === 'reply' ? (many ? 'Reply all' : 'Reply') : many ? 'Post all' : 'Post';
+      showPosting();
+    }
+    // The button itself says that the post is on its way (the Mac window
+    // draws its own: ComposeAccentButton). X Pro's image question holds the
+    // post until it is answered.
+    function showPosting() {
+      const sending = posting && !altAsk;
+      const going = { Update: 'Updating…', Schedule: 'Scheduling…', Reply: 'Replying…', 'Reply all': 'Replying…' };
+      cmpPost.textContent = sending ? going[postWord] || 'Posting…' : postWord;
+      cmpPost.classList.toggle('busy', sending);
+      cmpPost.disabled = posting;
+    }
+    // Beside it, only what the button can't say, or that X Pro is slow.
+    let slowTimer = 0;
+    function postingNote(c, text) {
+      cmpStatus.textContent = text;
+      clearTimeout(slowTimer);
+      if (text) return;
+      slowTimer = setTimeout(() => {
+        if (posting && compose === c && cmpAsk.hidden && !cmpStatus.textContent) cmpStatus.textContent = 'X Pro is taking longer than usual…';
+      }, 5000);
     }
     function renderWhen() {
       const w = compose && compose.when;
@@ -9383,7 +9406,7 @@
       }
       posting = true;
       updateCount();
-      cmpStatus.textContent = 'Updating through X Pro…';
+      postingNote(c, '');
       await xWork;
       let r = await xpro.openComposer('edit', c.id, target(c.key).m, hintFor(c.id, c.key));
       if (r.ok) r = await xpro.fillAndPost(p.text, { styles: styled(p), edit: true, lastEdit: !!c.lastEdit });
@@ -9428,7 +9451,8 @@
       // stay as they are (X Pro's Edit keeps them).
       if (kind === 'edit') Object.assign(compose, { orig: (p.editable && p.editable.text) || '', origStyles: { bold: (p.editable && p.editable.bold) || [], italic: (p.editable && p.editable.italic) || [] }, media: !!(p.media && p.media.length), quotes: !!p.quote, editCtl: p.editCtl || null, lastEdit: !!(p.editCtl && p.editCtl.left === 1) });
       cmpTitle.textContent = kind === 'reply' ? 'Reply' : kind === 'quote' ? 'Quote post' : kind === 'edit' ? 'Edit post' : 'New post';
-      cmpPost.textContent = kind === 'reply' ? 'Reply' : 'Post';
+      postWord = kind === 'reply' ? 'Reply' : 'Post';
+      showPosting();
       cmpCtx.innerHTML = kind === 'edit' ? editNote(compose) : p ? contextHTML(kind, p) : '';
       cmpBox.classList.toggle('editing', kind === 'edit');
       if (viewer && viewer.avatar) cmpAv.style.backgroundImage = 'url("' + safeUrl(viewer.avatar.replace(/_(normal|bigger|mini|x96)\./, '_200x200.')) + '")';
@@ -9728,7 +9752,7 @@
       await gifWork;
       await xWork;
       const first = posts[0];
-      cmpStatus.textContent = c.when ? 'Scheduling through X Pro…' : many ? 'Posting the thread through X Pro…' : first.files.length ? 'Uploading and posting through X Pro…' : first.gif ? 'Adding the GIF and posting through X Pro…' : 'Posting through X Pro…';
+      postingNote(c, many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
       let r = await xpro.openComposer(c.kind, c.id, target(c.key).m, c.id ? hintFor(c.id, c.key) : null);
       if (native && r.ms > 2000) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open');
       if (r.ok) r = await xpro.fillAndPost(first.text, { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p) })) });
@@ -9747,6 +9771,8 @@
 
     function composeResult(c, r) {
       posting = false;
+      clearTimeout(slowTimer);
+      showPosting();
       if (r.ok) {
         const thread = r.ids && r.ids.length > 1;
         atKeep(Sweeter.people.handlesIn((c.thread || []).map((p) => p.text).join('\n')).slice(0, 20));
@@ -9804,6 +9830,7 @@
       }
       altAsk = c;
       cmpStatus.textContent = '';
+      showPosting();
       cmpAsk.hidden = false;
       cmpAsk.querySelector('[data-cmd="cmp-alt-add"]').focus();
     }
@@ -9813,7 +9840,8 @@
       altAsk = null;
       cmpAsk.hidden = true;
       if (choice === 'post') {
-        if (compose === c) cmpStatus.textContent = 'Posting through X Pro…';
+        showPosting();
+        if (compose === c) postingNote(c, '');
         return composeResult(c, await xpro.answerAltPrompt('post'));
       }
       if (choice === 'add') {
@@ -10041,7 +10069,7 @@
         contextAvatar: macCtxPic !== macCtxPicSent ? (macCtxPicSent = macCtxPic) : undefined,
         status,
         busy: !!posting,
-        post: cmpPost.textContent || 'Post',
+        post: postWord,
         count: cmpCount.textContent || '',
         level: cmpCount.classList.contains('over') ? 'over' : cmpCount.classList.contains('long') ? 'long' : '',
         links: Sweeter.text.draftLinks(cmpText.value).map((l) => [l.start, l.end]),

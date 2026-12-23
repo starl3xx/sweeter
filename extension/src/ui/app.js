@@ -4513,7 +4513,7 @@
       // Closed before X Pro found the post: X Pro opens nothing (still).
       const still = () => c.detail === d;
       const loaded = () => (store.detail(post.id) || { updated: 0 }).updated > t0;
-      const ask = () => (note ? xpro.openNotified({ id: post.id, who: note.who, text: note.text, mapping: mapOf(c), hint, still, loaded }) : xpro.openDetail({ id: post.id, handle: post.author.handle, parentId: parentId || null, mapping: mapOf(c), hint, still }));
+      const ask = () => (note ? xpro.openNotified({ id: post.id, who: note.who, line: note.line, text: note.text, mapping: mapOf(c), hint, still, loaded }) : xpro.openDetail({ id: post.id, handle: post.author.handle, parentId: parentId || null, mapping: mapOf(c), hint, still }));
       const go = async () => {
         await c.leaving;
         let r = await ask();
@@ -4526,6 +4526,7 @@
         return r;
       };
       const r = await (d.asked = go());
+      d.openedAt = Date.now();
       if (c.detail === d && !r.ok) {
         c.detail.failed = r.reason || 'unknown';
         if (native) native.log('conversation failed: ' + c.detail.failed + (parentId ? ' (quote)' : ''));
@@ -4616,6 +4617,7 @@
         return spec.open(mapOf(c), () => c.detail === d);
       };
       const r = await (d.asked = go());
+      d.openedAt = Date.now();
       if (c.detail !== d) return;
       if (!r.ok) return listFailed(c, d, r.reason);
       listWaits(c, d);
@@ -4682,7 +4684,9 @@
     }
 
     // A hashtag or cashtag of a post, as X's own search of it.
-    function openTag(c, tag, postId) {
+    // under: the person whose profile it is in, and how many levels of X
+    // Pro's stack that profile keeps under the search.
+    function openTag(c, tag, postId, under) {
       const tabs = [['Top', 'Top'], ['Latest', 'Latest'], ['People', 'People'], ['Media', 'Media']].map(([x, label]) => ({ id: 'search:' + tag.toLowerCase() + ':' + x, label, x }));
       const hint = hintFor(postId, c.key);
       openList(c, {
@@ -4691,8 +4695,28 @@
         empty: 'No results for ' + tag + '.',
         column: true,
         tabs,
-        open: (mapping, still) => xpro.openTag({ id: postId, tag, mapping, hint, still }),
+        open: async (mapping, still) => {
+          const r = await xpro.openTag({ id: postId, who: under && under.who, tag, mapping, hint, still });
+          return under ? Object.assign(r, { levels: under.levels + (r.ok ? 1 : 0), pushed: true }) : r;
+        },
       });
+    }
+
+    // A tag in a profile: the sheet closes, and the search opens over the
+    // column the profile came from. X Pro's profile stays under it (its link
+    // is there) until Back.
+    function tagFromProfile(tag, postId) {
+      const p = prof;
+      const ps = profStack;
+      if (!p || !p.xpro || p.list || !ps) return false;
+      const own = (x) => x && x.el.isConnected && x.el.offsetWidth > 0 && (ps.col ? (mapOf(x) || {}).id === ps.col : x.key === ps.key);
+      const c = [cols.get(p.key)].concat(Array.from(cols.values())).find(own);
+      if (!c) return false;
+      profStack = null;
+      closeProfile(true);
+      setFocus(c.vid);
+      openTag(c, tag, postId, { who: p.handle, levels: ps.levels });
+      return true;
     }
 
     // Who reposted, liked or quoted a post, or its earlier versions.
@@ -4835,27 +4859,39 @@
     function goBack(c) {
       const d = c && c.detail;
       if (!d) return Promise.resolve();
-      if (!d.back) return Promise.resolve(closeDetail(c));
+      if (!d.back) return closeDetail(c);
       hideCard();
       letDetailGo(d);
       const to = (c.detail = d.back);
       renderDetail(c, true);
       c.dscroll.scrollTop = to.top || 0;
-      return (c.leaving = Promise.resolve(d.asked)
-        .then((r) => r && (r.ok || r.pushed) && xpro.backTo(mapOf(c), to.list ? null : to.id))
+      return (c.leaving = Promise.all([d.asked, c.leaving])
+        .then(([r]) => r && (r.ok || r.pushed) && xpro.backTo(mapOf(c), r.levels))
         .catch(() => {}));
     }
 
+    // Everything open over the column closes, here and in X Pro. What opens
+    // next waits for that (leaving), or X Pro would close it too.
     function closeDetail(c) {
-      if (!c || !c.detail) return;
+      if (!c || !c.detail) return Promise.resolve();
       const d = c.detail;
       dropDetail(c);
-      xpro.closeDetail(mapOf(c));
-      // A list X Pro was still opening closes once it is there.
-      if (d.asked) d.asked.then((r) => !c.detail && r && (r.ok || r.pushed) && xpro.stacked(mapOf(c)) && xpro.closeDetail(mapOf(c)), () => {});
+      const at = mapOf(c);
+      if (at) xpro.closeDetail(at);
+      c.leaving = Promise.resolve(at && d.asked)
+        .then(async (r) => {
+          if (!at) return;
+          await xpro.unstacked(at);
+          // One X Pro was still opening closes once it is there.
+          if (!r || !(r.ok || r.pushed) || Date.now() - (d.openedAt || Infinity) > 1500 || !(await xpro.stackedSoon(at))) return;
+          xpro.closeDetail(at);
+          await xpro.unstacked(at);
+        })
+        .catch(() => {});
       setTimeout(() => {
         if (remap(true)) for (const cc of cols.values()) renderColumn(cc, false);
       }, 700);
+      return c.leaving;
     }
 
     function markAllRead(c) {
@@ -5123,9 +5159,29 @@
       if (pr) return pr;
       const hl = handle.toLowerCase();
       let found = null;
+      // The first copy that says more than a name.
+      const see = (u) => {
+        if (u && u.handle && u.handle.toLowerCase() === hl && (!found || (found.fans == null && u.fans != null))) found = u;
+      };
       eachPost((p) => {
-        if (!found && p && !p.unavailable && p.author.handle.toLowerCase() === hl) found = p.author;
+        if (p.unavailable) return;
+        see(p.author);
+        see(p.repostedBy);
       });
+      if (found && found.fans != null) return found;
+      // Who a notification names, and rows of people.
+      const rows = (blocks) => {
+        for (const b of blocks || []) {
+          if (b.kind === 'person') see(b.person);
+          else if (b.kind === 'notification' && b.n) {
+            for (const u of b.n.users || []) see(u);
+            for (const x of b.n.parts || []) see(x.user);
+          }
+        }
+      };
+      for (const s of store.all()) rows(s.sorted);
+      const lists = Array.from(cols.values(), (c) => c.detail && c.detail.list && c.detail.id).concat(prof && prof.list ? peopleId(prof) : null);
+      for (const id of lists) if (id) rows((store.detail(id) || {}).blocks);
       return found;
     }
 
@@ -5257,7 +5313,7 @@
         if (!p.pushed || prof !== p) return;
         p.pushed = false;
         if (profStack) profStack.levels--;
-        await xpro.backTo(profCol(p), null);
+        await xpro.backTo(profCol(p), 1);
       });
     }
     // Further down the sheet: X Pro's own copy scrolls too, and loads more.
@@ -12780,6 +12836,9 @@
           selectCell(tcell, false);
           return openTag(tcol, said, tcell.dataset.id);
         }
+        const sheet = tag.closest('.prof');
+        const scell = tag.closest('.cell[data-id]');
+        if (sheet && /^[#$][^\s]+$/.test(said) && tagFromProfile(said, scell && scell.dataset.id)) return e.preventDefault();
       }
       if (t.closest('a[href]')) return; // links open in a new tab by themselves
       const prof = t.closest('[data-profile]');
@@ -12894,7 +12953,7 @@
         if (!nb || !nb.n.target || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return openUrl(q.dataset.url);
         selectCell(row, false);
         const rows = cellsOf(hostCol);
-        return openDetail(hostCol, nb.n.target, null, { who: nb.n.users[0] && nb.n.users[0].handle, text: nb.n.target.plain || q.textContent, hint: rows.indexOf(row) / Math.max(1, rows.length) });
+        return openDetail(hostCol, nb.n.target, null, { who: nb.n.users[0] && nb.n.users[0].handle, line: nb.n.plain, text: nb.n.target.plain || q.textContent, hint: rows.indexOf(row) / Math.max(1, rows.length) });
       }
       const cell = t.closest('.cell');
       if (cell) selectCell(cell, false);

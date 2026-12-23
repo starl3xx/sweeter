@@ -1286,8 +1286,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         let handles = (Self.mention?.matches(in: text, range: all).map(\.range) ?? []).filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } }
         for r in links + handles { lm.addTemporaryAttribute(.foregroundColor, value: SweeterColor.link, forCharacterRange: r) }
     }
-    /// The page's rule for a mention (people.js mentionRanges).
-    private static let mention = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_!#$%&*@＠])@[A-Za-z0-9_]{1,15}(?![A-Za-z0-9_@＠])")
+    /// The page's rule for a mention (people.js mentionRanges): not after a
+    /// letter, unless that is a repost's “RT”.
+    private static let mention = try? NSRegularExpression(pattern: "(?:(?<![A-Za-z0-9_!#$%&*@＠])|(?<=(?:^|[^A-Za-z0-9_+~.-])[Rr][Tt]))[@＠][A-Za-z0-9_]{1,15}(?![A-Za-z0-9_@＠À-ÖØ-öø-ɏ]|://)")
 
     private var lastCard: ComposeState.Card?
     private var cardToken = 0
@@ -1743,8 +1744,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         guard isOpen, !busy else { return }
         guard !held else { return }
         if waits(sends: true, { [weak self] in
-            self?.held = false
-            self?.post()
+            // Let go meanwhile (another draft, or a move to X Pro): not sent.
+            guard let self, self.held else { return }
+            self.held = false
+            self.post()
         }) {
             held = true
             sending = true
@@ -1761,7 +1764,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         syncTimer = nil
         busy = true
         // At once, before the page answers.
-        if op == "post" { sending = true } else { postButton.isEnabled = false }
+        if op == "post" {
+            sending = true
+        } else {
+            // A post pressed after this one waits no longer: the draft goes to X Pro.
+            letGo()
+            postButton.isEnabled = false
+        }
         textView.isEditable = false
         replyPill.isEnabled = false
         addRow.isEnabled = false
@@ -1804,11 +1813,12 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private func endUpload() {
         afterBytes = []
         savingToClose = false
+        // A post held for a photo belongs to the draft that was open.
+        letGo()
         guard uploading else { return }
         uploadRun += 1
         uploading = false
         busy = false
-        held = false
         sending = false
         spinner.stopAnimation(nil)
     }
@@ -2015,8 +2025,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.afterChange = []
             // Another draft is open, or none: a close that waited is off too.
             guard self.isOpen, self.key == key else {
-                self.letGo()
-                return self.savingToClose = false
+                self.savingToClose = false
+                // Post pressed in the draft that is open now, which waited too.
+                if self.isOpen, self.held {
+                    self.held = false
+                    self.post()
+                }
+                return
             }
             // One at a time: the rest wait for the bytes a Save sends.
             let go = { (sends: Bool) in
@@ -2363,7 +2378,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         showPostTitle()
         let count: [NSView] = [countDivider, countRing, countLabel]
         for v in count {
-            v.isHidden = sending
+            v.isHidden = sending || (v === countRing && countLabel.stringValue.isEmpty)
             v.alphaValue = sending || !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 1
         }
         if !sending {

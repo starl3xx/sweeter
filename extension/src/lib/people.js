@@ -108,11 +108,11 @@
   }
 
   // Where a post being written mentions someone, as X will link it: [start,
-  // end) in UTF-16 units. “.@name” counts; an email address and a handle too
-  // long for X don't. links: draftLinks' ranges, whose @ is the address's.
+  // end) in UTF-16 units. “.@name” and “RT@name” count; an email address and
+  // a handle too long for X don't. links: draftLinks' ranges, whose @ is the address's.
   function mentionRanges(text, links) {
     const out = [];
-    for (const m of String(text || '').matchAll(/(^|[^\w!#$%&*@＠])@\w{1,15}(?![\w@＠])/g)) {
+    for (const m of String(text || '').matchAll(/(^|[^\w!#$%&*@＠]|(?:^|[^\w+~.-])[Rr][Tt])[@＠]\w{1,15}(?![\w@＠À-ÖØ-öø-ɏ]|:\/\/)/g)) {
       const start = m.index + m[1].length;
       const end = m.index + m[0].length;
       if (!(links || []).some((l) => start < l.end && end > l.start)) out.push({ start, end });

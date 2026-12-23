@@ -2242,6 +2242,8 @@
 
     // Mutes hide first; then the column’s filters and Find choose what to
     // show from what is left. Notifications take Find but no filters.
+    let postMutVer = 0;
+
     function visibleBlocks(s, c) {
       // Post filters fit posts: notifications and people have their own Find.
       const filter = s.kind !== 'notifications' && s.kind !== 'people';
@@ -2259,6 +2261,7 @@
         cache &&
         cache.sorted === s.sorted &&
         cache.readSort === s.readSort &&
+        cache.postMutVer === postMutVer &&
         cache.match === match &&
         cache.nm === nm &&
         cache.muteNotes === !!settings.muteNotes &&
@@ -2302,6 +2305,7 @@
         c._visCache = {
           sorted: s.sorted,
           readSort: s.readSort,
+          postMutVer,
           match,
           nm,
           muteNotes: !!settings.muteNotes,
@@ -3411,6 +3415,7 @@
     );
 
     function rebuildAll() {
+      postMutVer++;
       for (const c of cols.values()) {
         c.full = true;
         renderColumn(c, false);
@@ -7192,10 +7197,27 @@
     }
 
     // whole: not a quoted copy (which has no quote of its own).
-    // Short-circuits immediately on the first match without scanning every store.
+    // Preserves eachPost's search order (timelines, then open conversations,
+    // then reader) while short-circuiting immediately on the first match.
     function findPost(id, whole) {
       if (!id) return null;
       const check = (p, quoted) => (p && p.id === id && !(whole && quoted) ? p : null);
+      for (const s of store.all()) {
+        for (const b of s.sorted) {
+          if (b.kind === 'post') {
+            const hit = check(b.post, false) || check(b.post.quote, true);
+            if (hit) return hit;
+          } else if (b.kind === 'thread') {
+            for (const p of b.posts) {
+              const hit = check(p, false);
+              if (hit) return hit;
+            }
+          } else if (b.kind === 'notification' && b.n.target) {
+            const hit = check(b.n.target, false);
+            if (hit) return hit;
+          }
+        }
+      }
       for (const c of cols.values()) {
         if (!c.detail) continue;
         let hit = check(c.detail.post, false);
@@ -7216,22 +7238,6 @@
       if (rd) {
         const hit = check(rd.post, false);
         if (hit) return hit;
-      }
-      for (const s of store.all()) {
-        for (const b of s.sorted) {
-          if (b.kind === 'post') {
-            const hit = check(b.post, false) || check(b.post.quote, true);
-            if (hit) return hit;
-          } else if (b.kind === 'thread') {
-            for (const p of b.posts) {
-              const hit = check(p, false);
-              if (hit) return hit;
-            }
-          } else if (b.kind === 'notification' && b.n.target) {
-            const hit = check(b.n.target, false);
-            if (hit) return hit;
-          }
-        }
       }
       return null;
     }
@@ -7277,6 +7283,7 @@
 
     // Change a post everywhere it appears, then redraw only those cells.
     function updatePost(id, fn) {
+      postMutVer++;
       eachPost((p) => {
         if (p && p.id === id) fn(p);
       });
@@ -10076,6 +10083,7 @@
     // Every loaded copy of a person says the same (the Mutuals filter and @
     // suggestions read it): posts, who reposted them, and rows of people.
     function markFollowing(u, on) {
+      postMutVer++;
       const hl = u.handle.toLowerCase();
       const set = (x) => {
         if (x && x.handle && x.handle.toLowerCase() === hl) x.following = on;

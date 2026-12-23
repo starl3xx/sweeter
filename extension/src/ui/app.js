@@ -12638,20 +12638,61 @@
       return null;
     }
 
+    function selectionRanges(sel) {
+      if (!sel) return [];
+      if (typeof sel.getComposedRanges === 'function') {
+        try {
+          const list = sel.getComposedRanges({ shadowRoots: [shadow] });
+          if (list && list.length) return list;
+        } catch (err) {
+          try {
+            const list = sel.getComposedRanges(shadow);
+            if (list && list.length) return list;
+          } catch (err2) {}
+        }
+      }
+      const out = [];
+      for (let i = 0; i < (sel.rangeCount || 0); i++) out.push(sel.getRangeAt(i));
+      return out;
+    }
+
+    function clickOnSelection(e) {
+      const sel = shadow.getSelection ? shadow.getSelection() : document.getSelection();
+      if (!sel) return false;
+      for (const sr of selectionRanges(sel)) {
+        if (!sr || sr.collapsed) continue;
+        if (!sr.startContainer || !sr.endContainer || !shadow.contains(sr.startContainer) || !shadow.contains(sr.endContainer)) continue;
+        try {
+          let r = sr;
+          if (typeof sr.getClientRects !== 'function') {
+            r = document.createRange();
+            r.setStart(sr.startContainer, sr.startOffset);
+            r.setEnd(sr.endContainer, sr.endOffset);
+          }
+          if (!String(r).trim()) continue;
+          for (const rect of r.getClientRects()) {
+            if (rect.width > 0 && rect.height > 0 && e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4 && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4) {
+              return true;
+            }
+          }
+        } catch (err) {}
+      }
+      return false;
+    }
+
     app.addEventListener('contextmenu', (e) => {
-      const t0 = e.composedPath()[0];
-      const head = t0 && t0.closest && (t0.closest('.col > .ch') || t0.closest('.tab[data-vid]') || t0.closest('.col.collapsed'));
-      if (head && !t0.closest('input')) {
+      const raw = e.composedPath()[0];
+      const t = raw && raw.nodeType === 3 ? raw.parentElement : raw;
+      const head = t && t.closest && (t.closest('.col > .ch') || t.closest('.tab[data-vid]') || t.closest('.col.collapsed'));
+      if (head && !t.closest('input')) {
         e.preventDefault();
         const vid = head.dataset.vid || head.closest('.col').dataset.vid;
         return showColumnMenu(cols.get(vid), head);
       }
       if (!native || !native.menu) return;
-      const t = e.composedPath()[0];
       if (!t || !t.closest) return;
       if (t.closest('textarea, input, select, .prefs, .cmp')) return;
-      const sel = shadow.getSelection ? shadow.getSelection() : document.getSelection();
-      if (sel && String(sel).trim()) return;
+      if (clickOnSelection(e)) return;
       e.preventDefault();
       const m = menuFor(t);
       if (!m) return;

@@ -256,6 +256,19 @@ private final class PalettePanel: NSPanel {
     }
 }
 
+private final class PaletteEffectView: NSVisualEffectView {
+    var onResetPosition: (() -> Void)?
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            onResetPosition?()
+        } else {
+            window?.performDrag(with: event)
+        }
+    }
+}
+
 // MARK: - Command Row Cell
 
 private final class PaletteRowCell: NSTableCellView {
@@ -403,7 +416,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private static let rowHeight: CGFloat = 34
 
     private let panel: PalettePanel
-    private let effectView = NSVisualEffectView()
+    private let effectView = PaletteEffectView()
     private let searchIcon = NSImageView()
     private let searchField = NSTextField()
     private let divider = NSView()
@@ -419,6 +432,8 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private var accentColor: NSColor = .controlAccentColor
     private var onAccentColor: NSColor = .white
     private var closing = false
+    private var positioning = false
+    private var userTopLeft: NSPoint?
     private var activeToken = 0
     private weak var parentWindow: NSWindow?
 
@@ -442,6 +457,8 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private func configurePanel() {
         panel.isFloatingPanel = true
         panel.level = .floating
+        panel.isMovable = true
+        panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -474,6 +491,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         effectView.layer?.masksToBounds = true
         effectView.layer?.borderWidth = 1
         effectView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+        effectView.onResetPosition = { [weak self] in self?.resetPosition() }
         panel.contentView = effectView
 
         searchIcon.translatesAutoresizingMaskIntoConstraints = false
@@ -587,28 +605,56 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
 
         let visibleRows = min(10, max(1, ranked.count))
         let height: CGFloat = 50 + CGFloat(visibleRows) * Self.rowHeight + 12 + 29
-        var origin = NSPoint.zero
-        if let parent {
-            let pf = parent.frame
-            origin.x = pf.midX - Self.panelWidth / 2
-            origin.y = pf.maxY - height - min(110, pf.height * 0.14)
-            if let screen = parent.screen?.visibleFrame {
-                origin.x = max(screen.minX + 12, min(origin.x, screen.maxX - Self.panelWidth - 12))
-                origin.y = max(screen.minY + 12, min(origin.y, screen.maxY - height - 12))
-            }
-        } else if let screen = NSScreen.main?.visibleFrame {
-            origin.x = screen.midX - Self.panelWidth / 2
-            origin.y = screen.maxY - height - 140
-        }
+        let origin = targetOrigin(height: height, parent: parent)
 
         closing = false
         activeToken = payload.token
         parentWindow = parent
+        positioning = true
         panel.setFrame(NSRect(origin: origin, size: NSSize(width: Self.panelWidth, height: height)), display: true)
+        positioning = false
         tableView.sizeLastColumnToFit()
         panel.invalidateShadow()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(searchField)
+    }
+
+    private func clamp(_ origin: NSPoint, height: CGFloat, to screen: NSScreen?) -> NSPoint {
+        guard let vf = screen?.visibleFrame else { return origin }
+        return NSPoint(
+            x: max(vf.minX + 12, min(origin.x, vf.maxX - Self.panelWidth - 12)),
+            y: max(vf.minY + 12, min(origin.y, vf.maxY - height - 12))
+        )
+    }
+
+    private func centeredOrigin(height: CGFloat, parent: NSWindow?) -> NSPoint {
+        if let parent {
+            let pf = parent.frame
+            let raw = NSPoint(x: pf.midX - Self.panelWidth / 2, y: pf.maxY - height - min(110, pf.height * 0.14))
+            return clamp(raw, height: height, to: parent.screen ?? NSScreen.main)
+        }
+        if let screen = NSScreen.main {
+            let vf = screen.visibleFrame
+            return clamp(NSPoint(x: vf.midX - Self.panelWidth / 2, y: vf.maxY - height - 140), height: height, to: screen)
+        }
+        return .zero
+    }
+
+    private func targetOrigin(height: CGFloat, parent: NSWindow?) -> NSPoint {
+        if let saved = userTopLeft {
+            let probe = NSPoint(x: saved.x + Self.panelWidth / 2, y: saved.y - 20)
+            let screen = NSScreen.screens.first(where: { $0.visibleFrame.contains(probe) }) ?? parent?.screen ?? NSScreen.main
+            return clamp(NSPoint(x: saved.x, y: saved.y - height), height: height, to: screen)
+        }
+        return centeredOrigin(height: height, parent: parent)
+    }
+
+    private func resetPosition() {
+        userTopLeft = nil
+        let origin = centeredOrigin(height: panel.frame.height, parent: parentWindow)
+        positioning = true
+        panel.setFrameOrigin(origin)
+        positioning = false
     }
 
     func close(restoreParent: Bool = false, notify: Bool = true) {
@@ -700,6 +746,11 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     }
 
     // MARK: - NSWindowDelegate
+
+    func windowDidMove(_ notification: Notification) {
+        guard !positioning, panel.isVisible else { return }
+        userTopLeft = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         close()

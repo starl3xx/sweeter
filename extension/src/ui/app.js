@@ -5773,46 +5773,46 @@
         health ? { id: 'health', title: health, enabled: false, label: true } : null,
         health ? { separator: true } : null,
         { id: 'read', title: 'Mark All as Read', symbol: 'checkmark.circle' },
-        { id: 'find', title: 'Find in Column…', symbol: 'magnifyingglass' },
+        { id: 'find', title: 'Find in Column…', symbol: 'magnifyingglass', main: true },
         s && s.kind !== 'people' ? { id: 'filters', title: 'Filters', symbol: 'line.3.horizontal.decrease.circle', children: filterList(c).map((f) => ({ id: 'f:' + f.id, title: f.name, checked: on.includes(f.id) })).concat([{ separator: true }, { id: 'fclear', title: 'Clear Filters', enabled: on.length > 0 }]) } : null,
         { separator: true },
         { id: 'width', title: 'Width', symbol: 'arrow.left.and.right', children: WIDTHS.map(([n, label]) => ({ id: 'w:' + n, title: label, checked: w === n })).concat([{ separator: true }, { id: 'w:0', title: 'Default Width', checked: !w }, { id: 'equal', title: 'Make All Columns Equal', checked: settings.fit === 'equal' && !Object.keys(settings.colWidths || {}).length }]) },
-        { id: 'look', title: 'Icon & Color…', symbol: 'paintpalette' },
+        { id: 'look', title: 'Icon & Color…', symbol: 'paintpalette', main: true },
         { id: 'media', title: 'Media', symbol: 'photo', children: [['', 'As in Settings'], ['full', 'A Row, Like X'], ['cropped', 'Cropped Grid'], ['small', 'Small'], ['none', 'None']].map(([v, label]) => ({ id: 'm:' + v, title: label, checked: ((settings.colMedia || {})[c.vid] || '') === v })) },
         s && s.kind === 'notifications' ? { id: 'digest', title: 'Digest Likes and Reposts', symbol: 'square.stack.3d.up', checked: !!(settings.colDigest || {})[c.vid] } : null,
         s && s.kind !== 'notifications' && s.kind !== 'people' ? { id: 'grid', title: (settings.colGrid || {})[c.vid] ? 'Show as Posts' : 'Show as Media Grid', symbol: 'square.grid.3x3' } : null,
-        { id: 'rename', title: 'Rename…', symbol: 'pencil' },
+        { id: 'rename', title: 'Rename…', symbol: 'pencil', main: true },
         { id: 'collapse', title: collapsed ? 'Expand' : 'Collapse', symbol: collapsed ? 'arrow.up.left.and.arrow.down.right' : 'arrow.down.right.and.arrow.up.left' },
         { id: 'hide', title: 'Hide Column', symbol: 'eye.slash' },
         { id: 'popout', title: 'Open in New Window', symbol: 'macwindow.badge.plus' },
-        { id: 'groups', title: 'Groups', symbol: 'rectangle.3.group', children: deckGroups().map((g) => ({ id: 'gi:' + g.id, title: g.name, checked: g.vids.includes(c.vid) })).concat([{ separator: true }, { id: 'gnew1', title: 'New Group With This Column…' }]) },
+        { id: 'groups', title: 'Groups', symbol: 'rectangle.3.group', children: deckGroups().map((g) => ({ id: 'gi:' + g.id, title: g.name, checked: g.vids.includes(c.vid) })).concat([{ separator: true }, { id: 'gnew1', title: 'New Group With This Column…', main: true }]) },
         c.merge ? null : { id: 'dup', title: 'Duplicate as View', symbol: 'square.on.square' },
-        c.view ? { id: 'rmview', title: 'Remove View', symbol: 'minus.square' } : null,
+        c.view ? { id: 'rmview', title: 'Remove View', symbol: 'minus.square', main: true } : null,
         mergeable(me) && others.length ? { id: 'mergeWith', title: 'Merge With', symbol: 'arrow.triangle.merge', children: others.map((x) => ({ id: 'mw:' + x.vid, title: menuTitleOf(x.vid) })) } : null,
         c.merge ? { id: 'msrc', title: 'Merged Columns', symbol: 'arrow.triangle.merge', children: layout.filter((x) => mergeable(x)).map((x) => ({ id: 'ms:' + x.key, title: menuTitleOf(x.vid), checked: c.merge.srcs.includes(x.key) })).concat(c.merge.srcs.filter((k) => !mappingFor(k)).map((k) => ({ id: 'ms:' + k, title: clipTitle(store.get(k) ? columnTitle(k, store.get(k)) : k) + ' (not in this deck)', checked: true }))) } : null,
-        c.merge ? { id: 'unmerge', title: 'Unmerge', symbol: 'minus.square' } : null,
+        c.merge ? { id: 'unmerge', title: 'Unmerge', symbol: 'minus.square', main: true } : null,
         { separator: true },
         cleared ? { id: 'uncleared', title: 'Show Cleared Posts', symbol: 'arrow.uturn.backward' } : { id: 'clear', title: 'Clear', symbol: 'clear' },
         native ? { id: 'alerts', title: 'Alerts', symbol: 'bell.badge', children: [['off', 'Off'], ['banner', 'Banner'], ['sound', 'Banner and Sound']].map(([v, label]) => ({ id: 'a:' + v, title: label, checked: alertOf(c) === v })) } : null,
         { separator: true },
         { id: 'note', title: 'These change X Pro on all your devices:', enabled: false, label: true },
-        { id: 'add', title: 'Add Column…', symbol: 'plus.rectangle.on.rectangle' },
+        { id: 'add', title: 'Add Column…', symbol: 'plus.rectangle.on.rectangle', main: true },
         local ? null : { id: 'left', title: 'Move Left', symbol: 'arrow.left', enabled: own && mine && neighbor(c, -1) != null },
         local ? null : { id: 'right', title: 'Move Right', symbol: 'arrow.right', enabled: own && mine && neighbor(c, 1) != null },
-        local || (s && s.kind === 'list') ? null : { id: 'xrename', title: 'Rename in X Pro…', symbol: 'pencil.line', enabled: own && mine },
-        local || !xpro.canClear(m) ? null : { id: 'xclear', title: 'Clear in X Pro Too…', symbol: 'clear', enabled: own && mine },
+        local || (s && s.kind === 'list') ? null : { id: 'xrename', title: 'Rename in X Pro…', symbol: 'pencil.line', enabled: own && mine, main: true },
+        local || !xpro.canClear(m) ? null : { id: 'xclear', title: 'Clear in X Pro Too…', symbol: 'clear', enabled: own && mine, main: true },
         !local && m && m.col && m.col.cleared ? { id: 'xlatest', title: 'Show Latest Posts in X Pro', symbol: 'arrow.uturn.backward', enabled: own && mine } : null,
-        !local && s && s.kind === 'search' ? { id: 'xsearch', title: 'Edit Search…', symbol: 'magnifyingglass', enabled: own && mine } : null,
+        !local && s && s.kind === 'search' ? { id: 'xsearch', title: 'Edit Search…', symbol: 'magnifyingglass', enabled: own && mine, main: true } : null,
         !local && s && s.kind === 'search' && searchList('searchSaved').length ? { id: 'xsaved', title: 'Saved Searches', symbol: 'bookmark', enabled: own && mine, children: searchList('searchSaved').map((q, i) => ({ id: 'xs:' + i, title: clipTitle(q), checked: q === searchQuery(c.key), enabled: own && mine })) } : null,
         local ? null : { id: 'xcopy', title: 'Make a Copy in X Pro', symbol: 'plus.square.on.square', enabled: own && mine },
-        !local && s && s.kind === 'list' ? { id: 'xconvert', title: 'Convert to Search Column…', symbol: 'magnifyingglass', enabled: own && mine } : null,
-        local || decksNow().all.length < 2 ? null : { id: 'xmove', title: 'Move to Deck', symbol: 'rectangle.portrait.and.arrow.right', children: decksNow().all.filter((d) => !decksNow().act || d.id !== decksNow().act.id).map((d) => ({ id: 'xm:' + d.id, title: (d.icon ? d.icon + '  ' : '') + (d.title || 'Untitled'), enabled: own && mine })) },
-        !local && s && s.kind === 'list' ? { id: 'xreport', title: 'Report List in X Pro…', symbol: 'exclamationmark.bubble', enabled: own && mine } : null,
+        !local && s && s.kind === 'list' ? { id: 'xconvert', title: 'Convert to Search Column…', symbol: 'magnifyingglass', enabled: own && mine, main: true } : null,
+        local || decksNow().all.length < 2 ? null : { id: 'xmove', title: 'Move to Deck', symbol: 'rectangle.portrait.and.arrow.right', children: decksNow().all.filter((d) => !decksNow().act || d.id !== decksNow().act.id).map((d) => ({ id: 'xm:' + d.id, title: (d.icon ? d.icon + '  ' : '') + (d.title || 'Untitled'), enabled: own && mine, main: true })) },
+        !local && s && s.kind === 'list' ? { id: 'xreport', title: 'Report List in X Pro…', symbol: 'exclamationmark.bubble', enabled: own && mine, main: true } : null,
         // X Pro has no list editor of its own: x.com's.
         s && s.kind === 'list' && s.listId && listMine(s.listId) ? { id: 'xlistedit', title: 'Edit List on x.com…', symbol: 'pencil' } : null,
         s && s.kind === 'list' && s.listId ? { id: 'xlistmembers', title: 'List Members on x.com…', symbol: 'person.2' } : null,
         s && s.kind === 'notifications' ? { id: 'nsettings', title: 'Notification Settings…', symbol: 'gear' } : null,
-        local ? null : { id: 'remove', title: 'Remove “' + menuTitleOf(c.vid) + '”…', symbol: 'minus.rectangle', enabled: removable(m) && !removing.has(c.vid) && mine },
+        local ? null : { id: 'remove', title: 'Remove “' + menuTitleOf(c.vid) + '”…', symbol: 'minus.rectangle', enabled: removable(m) && !removing.has(c.vid) && mine, main: true },
       ];
       const run = (choice) => {
         if (!choice) return;
@@ -12290,10 +12290,10 @@
       const url = 'https://x.com/' + handle;
       return {
         items: [
-          { id: 'sheet', title: 'Show Profile', symbol: 'person.crop.rectangle' },
-          { id: 'addcol', title: 'Add Column for @' + handle, symbol: 'rectangle.stack.badge.plus' },
+          { id: 'sheet', title: 'Show Profile', symbol: 'person.crop.rectangle', main: true },
+          { id: 'addcol', title: 'Add Column for @' + handle, symbol: 'rectangle.stack.badge.plus', main: true },
           { id: 'profile', title: 'View @' + handle + ' on X', symbol: 'safari' },
-          c ? { id: 'find', title: 'Find @' + handle + ' in This Column', symbol: 'magnifyingglass' } : null,
+          c ? { id: 'find', title: 'Find @' + handle + ' in This Column', symbol: 'magnifyingglass', main: true } : null,
           { separator: true },
           { id: 'copyHandle', title: 'Copy @' + handle, symbol: 'at' },
           { id: 'copyLink', title: 'Copy Profile Link', symbol: 'link' },
@@ -12317,7 +12317,7 @@
       return {
         items: [
           { id: 'search', title: 'Search ' + tag + ' on X', symbol: 'magnifyingglass' },
-          c ? { id: 'find', title: 'Find ' + tag + ' in This Column', symbol: 'text.magnifyingglass' } : null,
+          c ? { id: 'find', title: 'Find ' + tag + ' in This Column', symbol: 'text.magnifyingglass', main: true } : null,
           { separator: true },
           { id: 'copy', title: 'Copy ' + tag, symbol: 'doc.on.doc' },
           tag.charAt(0) === '#' ? { id: 'mute', title: 'Mute ' + tag, symbol: 'speaker.slash' } : null,
@@ -12357,6 +12357,7 @@
           { id: 'save', title: 'Save Image As…', symbol: 'square.and.arrow.down' },
           { separator: true },
           { id: 'copyUrl', title: 'Copy Image Address', symbol: 'link' },
+          p && p.url ? { id: 'copyPost', title: 'Copy Link to Post', symbol: 'link' } : null,
           { id: 'open', title: 'Open Image in Browser', symbol: 'safari' },
           { id: 'share', title: 'Share Image…', symbol: 'square.and.arrow.up', share: url },
         ],
@@ -12365,6 +12366,7 @@
           copyImage: () => nativeAct({ action: 'copyImage', url }, 'Image copied', 'The image did not copy'),
           save: () => nativeAct({ action: 'saveImage', url }, 'Image saved', 'The image did not save'),
           copyUrl: () => copyText(url, 'Image address copied'),
+          copyPost: () => p && p.url && copyText(p.url, 'Link copied'),
           open: () => openUrl(url),
         },
       };
@@ -12377,12 +12379,14 @@
           p.media[index] && p.media[index].type === 'video' ? { id: 'pip', title: 'Picture in Picture', symbol: 'pip.enter' } : null,
           { separator: true },
           url && url !== '#' ? { id: 'copyUrl', title: 'Copy Video Address', symbol: 'link' } : null,
+          p && p.url ? { id: 'copyPost', title: 'Copy Link to Post', symbol: 'link' } : null,
           { id: 'browser', title: 'Open Post in Browser', symbol: 'safari' },
         ],
         run: {
           play: () => openLightbox(p, index),
           pip: () => pipPost(p, index, cell),
           copyUrl: () => copyText(url, 'Video address copied'),
+          copyPost: () => p && p.url && copyText(p.url, 'Link copied'),
           browser: () => openUrl(p.url),
         },
       };
@@ -12394,13 +12398,13 @@
       const handle = p.author.handle;
       return {
         items: [
-          { id: 'reply', title: 'Reply', symbol: 'arrowshape.turn.up.left' },
+          { id: 'reply', title: 'Reply', symbol: 'arrowshape.turn.up.left', main: true },
           { id: 'repost', title: p.state.reposted ? 'Undo Repost' : 'Repost', symbol: 'arrow.2.squarepath' },
-          { id: 'quote', title: 'Quote', symbol: 'quote.bubble' },
+          { id: 'quote', title: 'Quote', symbol: 'quote.bubble', main: true },
           { id: 'like', title: p.state.liked ? 'Unlike' : 'Like', symbol: p.state.liked ? 'heart.slash' : 'heart' },
           { id: 'bookmark', title: p.state.bookmarked ? 'Remove Bookmark' : 'Bookmark', symbol: p.state.bookmarked ? 'bookmark.slash' : 'bookmark' },
           { separator: true },
-          { id: 'open', title: 'Open Conversation', symbol: 'bubble.left.and.bubble.right' },
+          { id: 'open', title: 'Open Conversation', symbol: 'bubble.left.and.bubble.right', main: true },
           p.media.length ? { id: 'media', title: p.media.length > 1 ? 'View Media' : p.media[0].type === 'photo' ? 'View Image' : 'Play Video', symbol: 'photo' } : null,
           videoAt(p) ? { id: 'pip', title: 'Picture in Picture', symbol: 'pip.enter' } : null,
           link ? { id: 'link', title: 'Open Link', symbol: 'arrow.up.right.square' } : null,
@@ -12411,10 +12415,10 @@
           { id: 'share', title: 'Share…', symbol: 'square.and.arrow.up', share: p.url },
           { id: 'later', title: 'Add to Reading List', symbol: 'eyeglasses' },
           { separator: true },
-          { id: 'xmenu', title: 'X Pro’s Menu for This Post…', symbol: 'ellipsis.circle' },
+          { id: 'xmenu', title: 'X Pro’s Menu for This Post…', symbol: 'ellipsis.circle', main: true },
           { separator: true },
-          { id: 'profile', title: 'Show @' + handle + '’s Profile', symbol: 'person.crop.circle' },
-          { id: 'addcol', title: 'Add Column for @' + handle, symbol: 'rectangle.stack.badge.plus' },
+          { id: 'profile', title: 'Show @' + handle + '’s Profile', symbol: 'person.crop.circle', main: true },
+          { id: 'addcol', title: 'Add Column for @' + handle, symbol: 'rectangle.stack.badge.plus', main: true },
           { id: 'muteUser', title: 'Mute @' + handle + ' in Sweeter', symbol: 'speaker.slash' },
           p.source ? { id: 'muteClient', title: 'Mute “' + p.source + '”', symbol: 'nosign' } : null,
         ],
@@ -12588,22 +12592,22 @@
       return out;
     }
 
-    function menuFor(t) {
+    function menuFor(t, popCol) {
       const colEl = t.closest('.col');
-      const c = colEl ? cols.get(colEl.dataset.vid) : null;
-      const key = colEl ? colEl.dataset.key : null;
-      const ref = colEl ? colEl.dataset.vid : null;
+      const c = popCol || (colEl ? cols.get(colEl.dataset.vid) : null);
+      const key = popCol ? popCol.key : colEl ? colEl.dataset.key : null;
+      const ref = popCol ? popCol.vid : colEl ? colEl.dataset.vid : null;
       const pcell = t.closest('.cell[data-person]');
       if (pcell && !t.closest('a.u')) return userMenu(pcell.dataset.person, c, { key });
       const cell = t.closest('.cell[data-id]');
-      const p = cell ? findPost(cell.dataset.id) : null;
+      const p = cell ? postOfCell(cell) : null;
       if (p && p.unavailable) return null;
       const rp = t.closest('[data-act="repost"]');
       if (rp && p) {
         return {
           items: [
             { id: 'repost', title: p.state.reposted ? 'Undo Repost' : 'Repost', symbol: 'arrow.2.squarepath' },
-            { id: 'quote', title: 'Quote…', symbol: 'quote.bubble' },
+            { id: 'quote', title: 'Quote…', symbol: 'quote.bubble', main: true },
           ],
           run: { repost: () => doRepost(p.id, ref), quote: () => openCompose('quote', p.id, ref) },
         };
@@ -12638,20 +12642,74 @@
       return null;
     }
 
+    function selectionRanges(sel, rootShadow) {
+      if (!sel) return { ranges: [], resolved: true };
+      if (rootShadow && typeof sel.getComposedRanges === 'function') {
+        try {
+          const list = sel.getComposedRanges({ shadowRoots: [rootShadow] });
+          return { ranges: list ? Array.from(list) : [], resolved: true };
+        } catch (err) {
+          try {
+            const list = sel.getComposedRanges(rootShadow);
+            return { ranges: list ? Array.from(list) : [], resolved: true };
+          } catch (err2) {}
+        }
+      }
+      const out = [];
+      for (let i = 0; i < (sel.rangeCount || 0); i++) out.push(sel.getRangeAt(i));
+      return { ranges: out, resolved: !rootShadow };
+    }
+
+    function clickOnSelection(e, doc, scope, target) {
+      const d = doc || document;
+      const rootNode = scope || shadow;
+      const isShadow = rootNode === shadow;
+      const hasShadowSel = isShadow && typeof shadow.getSelection === 'function';
+      const sel = hasShadowSel ? shadow.getSelection() : d.getSelection ? d.getSelection() : null;
+      if (!sel) return false;
+      const { ranges, resolved } = selectionRanges(sel, isShadow && !hasShadowSel ? shadow : null);
+      if (isShadow && !resolved) {
+        return !!(String(sel).trim() && target && target.closest && target.closest('.tx, .fmeta'));
+      }
+      const hasPointer = e.button >= 0 && (e.clientX !== 0 || e.clientY !== 0);
+      for (const sr of ranges) {
+        if (!sr || sr.collapsed) continue;
+        if (!sr.startContainer || !sr.endContainer || !rootNode.contains(sr.startContainer) || !rootNode.contains(sr.endContainer)) continue;
+        try {
+          let r = sr;
+          if (typeof sr.getClientRects !== 'function') {
+            r = d.createRange();
+            r.setStart(sr.startContainer, sr.startOffset);
+            r.setEnd(sr.endContainer, sr.endOffset);
+          }
+          if (!String(r).trim()) continue;
+          if (!hasPointer) {
+            if (target && typeof r.intersectsNode === 'function' && r.intersectsNode(target)) return true;
+            continue;
+          }
+          for (const rect of r.getClientRects()) {
+            if (rect.width > 0 && rect.height > 0 && e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4 && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4) {
+              return true;
+            }
+          }
+        } catch (err) {}
+      }
+      return false;
+    }
+
     app.addEventListener('contextmenu', (e) => {
-      const t0 = e.composedPath()[0];
-      const head = t0 && t0.closest && (t0.closest('.col > .ch') || t0.closest('.tab[data-vid]') || t0.closest('.col.collapsed'));
-      if (head && !t0.closest('input')) {
+      const raw = e.composedPath()[0];
+      const t = raw && raw.nodeType === 3 ? raw.parentElement : raw;
+      const head = t && t.closest && (t.closest('.col > .ch') || t.closest('.tab[data-vid]') || t.closest('.col.collapsed'));
+      if (head && !t.closest('input')) {
         e.preventDefault();
         const vid = head.dataset.vid || head.closest('.col').dataset.vid;
         return showColumnMenu(cols.get(vid), head);
       }
       if (!native || !native.menu) return;
-      const t = e.composedPath()[0];
       if (!t || !t.closest) return;
       if (t.closest('textarea, input, select, .prefs, .cmp')) return;
-      const sel = shadow.getSelection ? shadow.getSelection() : document.getSelection();
-      if (sel && String(sel).trim()) return;
+      if (clickOnSelection(e, document, shadow, t)) return;
       e.preventDefault();
       const m = menuFor(t);
       if (!m) return;
@@ -12837,9 +12895,37 @@
         },
         { passive: true },
       );
+      root.addEventListener('contextmenu', (e) => {
+        if (!native || !native.menu) return;
+        const raw = e.target;
+        const t = raw && raw.nodeType === 3 ? raw.parentElement : raw;
+        if (!t || !t.closest) return;
+        if (t.closest('textarea, input, select')) return;
+        const needsMain = (list, id) => (list || []).some((it) => it && (it.id === id ? !!it.main : it.children && needsMain(it.children, id)));
+        const head = t.closest('.col > .ch');
+        if (head) {
+          e.preventDefault();
+          const m = columnMenu(cols.get(c.vid) || c);
+          if (!m) return;
+          return native.menu({ items: tidy(m.items) }).then((choice) => {
+            if (!choice) return;
+            if (needsMain(m.items, choice)) showMain();
+            m.run(choice);
+          });
+        }
+        if (clickOnSelection(e, d, root, t)) return;
+        e.preventDefault();
+        const m = menuFor(t, cols.get(c.vid) || c);
+        if (!m) return;
+        native.menu({ items: tidy(m.items) }).then((choice) => {
+          if (!choice || !m.run[choice]) return;
+          if (needsMain(m.items, choice)) showMain();
+          m.run[choice]();
+        });
+      });
       root.addEventListener('dblclick', (e) => {
         const cell = e.target.closest('.cell[data-id]');
-        const p = cell && findPost(cell.dataset.id);
+        const p = cell && postOfCell(cell);
         if (p && cols.get(c.vid)) {
           showMain();
           openDetail(cols.get(c.vid), p);

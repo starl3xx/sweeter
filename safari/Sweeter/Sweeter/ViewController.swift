@@ -1071,8 +1071,15 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             return menu
         }
         let menu = build(items)
-        let point = view.convert(view.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
-        menu.popUp(positioning: nil, at: point, in: view)
+        let mouse = NSEvent.mouseLocation
+        let owned = popoutWindows + [view.window].compactMap { $0 }
+        let topNum = NSWindow.windowNumber(at: mouse, belowWindowWithWindowNumber: 0)
+        let targetWindow = owned.first(where: { $0.windowNumber == topNum })
+            ?? owned.first(where: { $0.isVisible && $0.frame.contains(mouse) })
+            ?? view.window
+        let targetView = targetWindow?.contentView ?? view
+        let point = targetView.convert(targetWindow?.convertPoint(fromScreen: mouse) ?? .zero, from: nil)
+        menu.popUp(positioning: nil, at: point, in: targetView)
         return target.chosen
     }
 

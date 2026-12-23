@@ -133,6 +133,38 @@ test('a conversation keeps X’s order and grows with more replies', () => {
   eq(s.all().length, 0);
 });
 
+test('a conversation keeps X’s button for held replies until they load, and replaces a reply in its place', () => {
+  const s = createStore();
+  const focal = F.tweet({ text: 'focal' });
+  const entry = (key, text) => Object.assign(F.conversation([F.tweet({ text })], '5'), { entryId: key });
+  const prompt = (value) => ({ entryId: 'cursor-showmorethreadsprompt-' + value, sortIndex: '1', content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineTimelineCursor', cursorType: 'ShowMoreThreadsPrompt', value, displayTreatment: { actionText: 'Show' } } } });
+  const send = (cursor, instructions) => s.ingest({ op: 'TweetDetail', vars: Object.assign({ focalTweetId: focal.rest_id }, cursor ? { cursor } : null), body: { data: { threaded_conversation_with_injections_v2: { instructions } } } });
+  const add = (...entries) => [{ type: 'TimelineAddEntries', entries }];
+  const more = () => (s.detail(focal.rest_id).more || { cursor: null }).cursor;
+  const texts = () => s.detail(focal.rest_id).blocks.map((b) => (b.kind === 'post' ? b.post : b.posts[0]).html);
+
+  send('', add(F.tweetEntry(focal, '9'), entry('a', 'one'), entry('b', 'two')));
+  eq(more(), null);
+  send('page2', add(entry('c', 'three'), prompt('held')));
+  eq(more(), 'held');
+  const same = s.detail(focal.rest_id).more;
+  // The first page again, a thread's own replies, a replacement: it stays.
+  send('', add(F.tweetEntry(focal, '9'), entry('a', 'one')));
+  send('inthread', [{ type: 'TimelineAddToModule', moduleEntryId: 'a', moduleItems: [] }]);
+  send('page2b', [{ type: 'TimelineReplaceEntry', entry_id_to_replace: 'b', entry: entry('b', 'two, edited') }]);
+  eq(more(), 'held');
+  eq(texts(), ['focal', 'one', 'two, edited', 'three']);
+  send('page2b', [{ type: 'TimelineReplaceEntry', entry_id_to_replace: 'a', entry: entry('a2', 'one, new') }]);
+  eq(texts(), ['focal', 'one, new', 'two, edited', 'three']);
+  // Its own page again: the same button.
+  send('page2', add(entry('c', 'three'), prompt('held')));
+  ok(s.detail(focal.rest_id).more === same);
+  // Loaded: gone.
+  send('held', add(entry('d', 'four')));
+  eq(more(), null);
+  eq(texts(), ['focal', 'one, new', 'two, edited', 'three', 'four']);
+});
+
 test('a conversation column draws the conversation X Pro fetched for it', () => {
   const s = createStore();
   const focal = F.tweet({ text: 'focal' });

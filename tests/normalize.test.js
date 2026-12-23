@@ -229,7 +229,7 @@ test('X taking posts out, and holding replies back', () => {
     { entryId: 'cursor-showmorethreadsprompt-2', sortIndex: '1', content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineTimelineCursor', cursorType: 'ShowMoreThreadsPrompt', value: 'y', displayTreatment: { actionText: 'Show', labelText: 'Show probable spam' } } } },
   ]);
   eq(add.blocks[0].more, 'Show replies');
-  eq(add.more, { action: 'Show', label: 'Show probable spam' });
+  eq(add.more, { action: 'Show', label: 'Show probable spam', cursor: 'y' });
 });
 
 test('a profile: its category, and only the parts of a birthday X sends', () => {

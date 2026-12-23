@@ -434,16 +434,31 @@
         const id = msg.vars && msg.vars.focalTweetId ? String(msg.vars.focalTweetId) : null;
         if (!id) return null;
         let d = details.get(id);
-        for (const ins of N.timeline(msg.body)) {
+        const asked = String(msg.vars.cursor || '');
+        const list = N.timeline(msg.body);
+        // The replies X holds back behind a button. Once loaded, their button
+        // goes, as in X Pro; so it does when the page that had it comes again
+        // without it. Any other page leaves it.
+        if (d && d.more && (asked === d.more.cursor || asked === d.moreOn) && !list.some((ins) => ins.more)) d.more = null;
+        for (const ins of list) {
           if (ins.type === 'clear' || !d) d = { blocks: [], keys: new Set(), updated: 0 };
+          if (ins.more) {
+            if (!d.more || d.more.cursor !== ins.more.cursor) d.more = ins.more;
+            d.moreOn = asked;
+          }
           if (ins.type === 'remove') {
             d.blocks = d.blocks.filter((b) => !ins.keys.includes(b.key));
             for (const k of ins.keys) d.keys.delete(k);
           }
           if (ins.type === 'add') {
-            // Each page says whether X holds more replies back behind it.
-            d.more = ins.more || null;
             for (const b of ins.blocks) {
+              const old = ins.replaces ? d.blocks.findIndex((x) => x.key === ins.replaces || x.key === b.key) : -1;
+              if (old >= 0) {
+                d.keys.delete(d.blocks[old].key);
+                d.keys.add(b.key);
+                d.blocks[old] = b;
+                continue;
+              }
               if (d.keys.has(b.key)) continue;
               // A reply the reader just posted, already shown (addReply).
               if (d.posted && postsOf(b).length && postsOf(b).every((x) => d.posted.has(x.id))) continue;

@@ -883,11 +883,12 @@
   }
 
   // The button X puts under a conversation's first replies: its word, and
-  // the sentence beside it, if any.
+  // the sentence beside it, if any. Its cursor is what X Pro asks X with when
+  // it is pressed.
   function moreReplies(entry) {
     const c = entry.content || {};
     const t = (c.itemContent && c.itemContent.displayTreatment) || c.displayTreatment || {};
-    return { action: String(t.actionText || 'Show more replies'), label: String(t.labelText || '') };
+    return { action: String(t.actionText || 'Show more replies'), label: String(t.labelText || ''), cursor: String((c.itemContent && c.itemContent.value) || c.value || '') };
   }
 
   // Returns the normalized instruction list for one response.
@@ -918,11 +919,13 @@
         }
         case 'TimelineReplaceEntry': {
           const b = ins.entry ? block(ins.entry) : null;
-          if (b && b.kind === 'cursor') out.push({ type: 'cursor', cursorType: String(b.cursorType).toLowerCase(), value: b.value });
+          if (b && b.kind === 'cursor') out.push(Object.assign({ type: 'cursor', cursorType: String(b.cursorType).toLowerCase(), value: b.value }, /^ShowMoreThreads/.test(b.cursorType || '') ? { more: moreReplies(ins.entry) } : null));
           else if (b) {
-            const old = String(ins.entry_id_to_replace || '');
-            if (old && old !== b.key) out.push({ type: 'remove', keys: [old] });
-            out.push({ type: 'add', blocks: [b], cursors: {} });
+            // The new one first: a conversation, which X orders itself, puts
+            // it where the old one is (store.js).
+            const old = String(ins.entry_id_to_replace || b.key);
+            out.push({ type: 'add', blocks: [b], cursors: {}, replaces: old });
+            if (old !== b.key) out.push({ type: 'remove', keys: [old] });
           }
           break;
         }

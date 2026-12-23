@@ -231,3 +231,35 @@ test('an article’s tables and code (render.js)', () => {
   const words = R.articlePage(post([{ t: 'table', align: [''], head: null, rows: [['word '.repeat(460)]] }]), ctx());
   ok(words.includes('2 min read') && !words.includes('<thead>'), 'reading time');
 });
+
+test('a sensitive picture in a quoted post is covered, and why a post is gone is said', () => {
+  const inner = F.tweet({ text: 'look', media: [F.media('photo')] });
+  inner.legacy.possibly_sensitive = true;
+  const p = N.post(F.tweet({ text: 'outer', quote: inner }), 0);
+  const html = (o) => R.post(p, ctx({ settings: Object.assign(ctx().settings, { quoteMedia: true }, o) }));
+  ok(html({ obscureSensitive: true }).includes('class="qm cover"'));
+  ok(!html({ obscureSensitive: false }).includes('cover'));
+  const gone = N.post(F.tweet({ text: 'outer', quote: { __typename: 'TweetUnavailable', reason: 'Suspended' } }), 0);
+  ok(R.post(gone, ctx()).includes('<div class="quote gone">This post is from a suspended account.</div>'));
+});
+
+test('one line for whose video it is, who is tagged, and how it was made', () => {
+  const m = F.media('photo');
+  m.ext_alt_text = 'A <cat>';
+  m.features = { all: { tags: ['a', 'b', 'c', 'd'].map((x) => ({ type: 'user', name: x.toUpperCase(), screen_name: x })) } };
+  const t = F.tweet({ media: [m] });
+  t.content_disclosure = { ai_generated_disclosure: { has_ai_generated_media: true } };
+  const p = N.post(t, 0);
+  const html = R.post(p, ctx());
+  eq(html.split('class="mnote"').length, 2);
+  ok(html.includes('>2 others</span>') && html.includes('title="C (@c)\nD (@d)"'), 'two names, the rest counted');
+  ok(!R.post(p, ctx({ focal: true })).includes('others'), 'all of them in the opened post');
+  ok(html.includes('Made with AI') && html.includes('data-act="alt"'));
+  ok(!R.post(N.post(F.tweet({ text: 'x' }), 0), ctx()).includes('mnote'), 'nothing to say, no line');
+});
+
+test('“Show replies” opens the thread’s last reply', () => {
+  const posts = [N.post(F.tweet({ text: 'one' }), 0), N.post(F.tweet({ text: 'two' }), 0)];
+  const html = R.block({ kind: 'thread', key: 'k', sortIndex: '1', posts, more: 'Show replies' }, ctx(), posts);
+  ok(html.includes('data-cmd="thread-more" data-id="' + posts[1].id + '">Show replies</button></div>'));
+});

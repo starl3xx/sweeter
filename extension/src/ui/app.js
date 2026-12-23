@@ -4129,7 +4129,23 @@
       native.act({ action: 'liveVideo', url: page }).then((r) => r || openUrl(page), () => openUrl(page));
     }
 
-    function openLightbox(post, index) {
+    // An image's description over the image itself, as X's ALT badge shows it.
+    function showAlt(btn) {
+      const tile = btn.closest('.m');
+      const cell = btn.closest('.cell[data-id]');
+      const post = cell && findPost(cell.dataset.id);
+      const m = tile && post && post.media[Number(tile.dataset.i) || 0];
+      if (!m || !m.alt) return;
+      const box = document.createElement('div');
+      box.className = 'altx';
+      box.setAttribute('role', 'note');
+      box.title = 'Click to close';
+      box.textContent = m.alt;
+      tile.appendChild(box);
+    }
+
+    // at: the second to start the video from (a time in the post's text).
+    function openLightbox(post, index, at0) {
       const items = (post.media || []).filter((m) => m.type === 'photo' || (m.videoUrl && safeUrl(m.videoUrl) !== '#'));
       if (!items.length) return;
       closePop();
@@ -4154,6 +4170,7 @@
             h: m.h || 0,
           })),
           index: startIndex,
+          at: at0 || 0,
           authorName: (post.author && post.author.name) || '',
           authorHandle: (post.author && post.author.handle) || '',
           text,
@@ -4161,7 +4178,7 @@
         });
         return;
       }
-      lb = { post, items, i: startIndex };
+      lb = { post, items, i: startIndex, at: at0 || 0 };
       lbEl.hidden = false;
       showLightbox();
     }
@@ -4317,7 +4334,13 @@
         lbMedia.innerHTML = '<video src="' + h(safeUrl(m.videoUrl)) + '" poster="' + h(sized(m.url, 'small')) + '" playsinline autoplay' + (gif ? ' loop muted' : ' controls') + '></video>';
       }
       shadow.querySelector('.lb-pip').hidden = true;
-      if (m.type === 'video') lbWatch(lbMedia.querySelector('video'));
+      if (m.type === 'video') {
+        const v = lbMedia.querySelector('video');
+        const at = lb.at;
+        if (at) v.addEventListener('loadedmetadata', () => (v.currentTime = at), { once: true });
+        lbWatch(v);
+      }
+      lb.at = 0; // only the video it was opened for
       const many = lb.items.length > 1;
       shadow.querySelector('.lb-count').textContent = many ? lb.i + 1 + ' of ' + lb.items.length : '';
       shadow.querySelector('.lb-prev').hidden = !many;
@@ -4498,6 +4521,10 @@
           : data.blocks.length <= 1
             ? 'No replies yet.'
             : '';
+      // The replies X holds back behind a button of its own.
+      if (data && data.more && !d.failed) {
+        c.dfoot.innerHTML = (data.more.label ? '<div>' + h(data.more.label) + '</div>' : '') + '<button type="button" class="lnk" data-cmd="more-replies"' + (d.moreAsked === data.more ? ' disabled' : '') + '>' + h(d.moreAsked === data.more ? 'Loading…' : data.more.action) + '</button>';
+      }
       if (data && !d.scrolled) {
         // Land on the opened post, with what it replies to above.
         const f = c.dlist.querySelector('.cell.focal');
@@ -4521,6 +4548,23 @@
       if (!c.detail || sc.scrollTop + sc.clientHeight < sc.scrollHeight - 700 || Date.now() - c.detail.lastMore < 4000) return;
       // More replies: scroll X Pro’s own stack so it loads the next page.
       if (xpro.loadOlder(mapOf(c))) c.detail.lastMore = Date.now();
+    }
+
+    // Presses X Pro's own button for them; its answer redraws the pane.
+    async function moreReplies(c) {
+      const d = c.detail;
+      const data = store.detail(d.id);
+      const more = data && data.more;
+      if (!more || d.moreAsked === more) return;
+      d.moreAsked = more;
+      renderDetail(c, false);
+      const ok = await xpro.moreReplies(mapOf(c), more.action);
+      if (ok) await new Promise((r) => setTimeout(r, 8000));
+      const now = store.detail(d.id);
+      if (c.detail !== d || !now || now.more !== more) return;
+      d.moreAsked = null;
+      renderDetail(c, false);
+      toast('X Pro didn’t load more replies. Try again, or open the post on x.com.', 'warn');
     }
 
     // Sweeter’s pane only; X Pro’s stack is left for the caller.
@@ -4862,11 +4906,25 @@
         prof.xpro = r.ok;
         prof.status = r.ok ? 'ready' : 'failed';
         renderProfile();
+        if (r.ok) knownFollowers(prof);
         if (r.ok && prof.addAfter) {
           prof.addAfter = false;
           addProfileColumn();
         }
       }).finally(() => profOpening--);
+    }
+
+    // “Followed by” people the reader follows: X Pro asks X for them after
+    // the profile, so its line is looked for a few times.
+    async function knownFollowers(p) {
+      for (const ms of [600, 1500, 3000, 5000]) {
+        await new Promise((r) => setTimeout(r, ms));
+        if (prof !== p) return;
+        const known = xpro.knownFollowers(p.handle);
+        if (!known) continue;
+        p.known = known;
+        return renderProfile();
+      }
     }
 
     // Add as Column: X Pro’s profile stack becomes a column next to the
@@ -5325,9 +5383,15 @@
       else if (u.following) follow = '<button class="pf-btn on" type="button" data-cmd="prof-ask" data-v="unfollow"><span class="a">Following</span><span class="b">Unfollow</span></button>';
       else follow = '<button class="pf-btn solid" type="button" data-cmd="prof-follow">Follow</button>';
       const meta = [];
+      if (u.label) meta.push('<span>' + icon('info') + h(u.label) + '</span>');
+      if (u.category) meta.push('<span>' + icon('briefcase') + h(u.category) + '</span>');
       if (u.location) meta.push('<span>' + icon('pin') + h(u.location) + '</span>');
       if (u.website) meta.push('<a href="' + h(safeUrl(u.website)) + '" target="_blank" rel="noopener noreferrer">' + icon('link') + h(u.websiteLabel || u.website) + '</a>');
       if (u.joinedMs) meta.push('<span>' + icon('calendar') + 'Joined ' + h(new Date(u.joinedMs).toLocaleDateString([], { month: 'long', year: 'numeric' })) + '</span>');
+      if (u.born) meta.push('<span>' + icon('cake') + h(u.born) + '</span>');
+      const known = p.known && p.known.text && !me
+        ? '<div class="pf-known">' + (p.known.pics.length ? '<span class="pf-kp">' + p.known.pics.map((src) => '<img src="' + h(safeUrl(src)) + '" alt="">').join('') + '</span>' : '') + '<span>' + h(p.known.text) + '</span></div>'
+        : '';
       const counts = u.followers != null || u.followingCount != null
         ? '<div class="pf-counts"><span><b>' + fmtCount(u.followingCount) + '</b> Following</span><span><b>' + fmtCount(u.followers) + '</b> Followers</span>' + (u.posts != null ? '<span><b>' + fmtCount(u.posts) + '</b> Posts</span>' : '') + '</div>'
         : '';
@@ -5349,7 +5413,7 @@
         '<div class="pf-handle">@' + h(u.handle || p.handle) + (u.followedBy ? '<span class="pf-fy">Follows you</span>' : '') + '</div>' +
         (u.bio ? '<div class="pf-bio tx">' + u.bio + '</div>' : '') +
         (meta.length ? '<div class="pf-meta">' + meta.join('') + '</div>' : '') +
-        counts + note;
+        counts + known + note;
     }
 
     function profileList(p, pr) {
@@ -11643,6 +11707,15 @@
           persist();
           redrawSearchStep();
           break;
+        // “Show replies”: the last reply shown, opened, has the rest.
+        case 'thread-more': {
+          const last = findPost(el.dataset.id);
+          if (c && last) openDetail(c, last);
+          break;
+        }
+        case 'more-replies':
+          if (c && c.detail) moreReplies(c);
+          break;
         case 'shield-toggle':
           if (!c || !c.detail) break;
           c.detail.showFolded = !c.detail.showFolded;
@@ -12305,7 +12378,11 @@
       if (t.closest('a[href]')) return; // links open in a new tab by themselves
       const prof = t.closest('[data-profile]');
       if (prof) return openUrl('https://x.com/' + encodeURIComponent(prof.dataset.profile));
+      // An image's description, open over it: a click closes it.
+      const said = t.closest('.altx');
+      if (said) return said.remove();
       const act = t.closest('[data-act]');
+      if (act && act.dataset.act === 'alt') return showAlt(act);
       if (act) {
         const cell = act.closest('.cell[data-id]');
         if (!cell) return;
@@ -12380,6 +12457,18 @@
       const hostPost = hostCell ? findPost(hostCell.dataset.id) : null;
       const colEl = t.closest('.col');
       const hostCol = colEl ? cols.get(colEl.dataset.vid) : null;
+      // A time in the text: its post's video from there.
+      const vt = t.closest('.vt');
+      if (vt && hostPost) {
+        const vp = vt.closest('.quote') && hostPost.quote ? hostPost.quote : hostPost;
+        return openLightbox(vp, (vp.media || []).findIndex((m) => m.type === 'video'), Number(vt.dataset.vt));
+      }
+      const cover = t.closest('.quote .qm.cover');
+      if (cover) {
+        cover.classList.remove('cover');
+        cover.removeAttribute('title');
+        return;
+      }
       // An Article's cover (a quote with no media) opens the quote, below.
       if (t.closest('.quote .qm') && hostPost && hostPost.quote && hostPost.quote.media && hostPost.quote.media.length) return openLightbox(hostPost.quote, 0);
       const ph = t.closest('[data-photo]');
@@ -14206,6 +14295,12 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
+      }
+      // A video's time in a post's text works from the keyboard as a button.
+      if (e.type === 'keydown' && (e.key === 'Enter' || e.key === ' ') && shadow.activeElement && shadow.activeElement.classList.contains('vt')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return shadow.activeElement.click();
       }
       if (e.type === 'keydown') {
         let handled = false;

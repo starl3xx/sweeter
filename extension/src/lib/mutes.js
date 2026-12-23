@@ -98,6 +98,8 @@
     };
     add(p);
     add(p.quote);
+    // The one the quoted post quotes, which shows as a small preview.
+    add(p.quote && p.quote.quote);
     entry = { raw, low: null };
     seenCache.set(p, entry);
     return entry;
@@ -181,8 +183,8 @@
           hit = userMap.get(p.repostedBy.handle.toLowerCase());
           if (hit !== undefined && hit < best) best = hit;
         }
-        if (q) {
-          hit = userMap.get(String(q.author.handle).toLowerCase());
+        for (let x = q; x; x = quoted(x)) {
+          hit = userMap.get(String(x.author.handle).toLowerCase());
           if (hit !== undefined && hit < best) best = hit;
         }
       }
@@ -192,8 +194,8 @@
           const hit = hashMap.get(ph[i]);
           if (hit !== undefined && hit < best) best = hit;
         }
-        if (q && q.hashtags) for (let i = 0; i < q.hashtags.length; i++) {
-          const hit = hashMap.get(q.hashtags[i]);
+        for (let x = q; x; x = quoted(x)) for (const tag of x.hashtags || []) {
+          const hit = hashMap.get(tag);
           if (hit !== undefined && hit < best) best = hit;
         }
       }

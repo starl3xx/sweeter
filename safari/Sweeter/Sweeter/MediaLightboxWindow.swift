@@ -29,6 +29,8 @@ struct LightboxPayload: Decodable {
     let token: Int
     let items: [Item]
     let index: Int
+    /// The second to start the first video from (a time in the post's text).
+    let at: Double?
     let authorName: String
     let authorHandle: String
     let text: String
@@ -206,6 +208,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
     private var openBtnRef: NSButton!
 
     private var payload: LightboxPayload?
+    private var startAt: Double = 0
     private var activeToken = 0
     private var currentIndex = 0
     private var loadToken = 0
@@ -395,6 +398,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
 
         payload = p
         activeToken = p.token
+        startAt = p.at ?? 0
         currentIndex = max(0, min(p.index, p.items.count - 1))
 
         if !panel.isVisible {
@@ -498,6 +502,8 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
         } else {
             loadVideo(item)
         }
+        // Only the video it was opened for.
+        startAt = 0
     }
 
     private func loadPhoto(_ item: LightboxPayload.Item, token: Int) {
@@ -584,6 +590,7 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             player = av
             playerView.controlsStyle = .floating
             playerView.player = av
+            if startAt > 0 { av.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) }
             av.play()
         }
     }

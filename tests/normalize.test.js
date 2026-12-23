@@ -160,7 +160,82 @@ test('promoted entries are dropped', () => {
 });
 
 test('tombstones become unavailable posts', () => {
-  eq(N.post({ __typename: 'TweetTombstone' }, 1), { unavailable: true, id: null, reason: 'TweetTombstone' });
+  const why = (r) => N.post(r, 1).why;
+  eq(N.post({ __typename: 'TweetTombstone' }, 1), { unavailable: true, id: null, reason: 'TweetTombstone', why: 'This post is unavailable.' });
+  eq(why({ __typename: 'TweetTombstone', tombstone: { text: { text: 'This Post is from a suspended account. {learnmore}' } } }), 'This Post is from a suspended account.');
+  eq(why({ __typename: 'TweetUnavailable', reason: 'Protected' }), 'This post is from a protected account.');
+  eq(why({ __typename: 'TweetUnavailable', reason: 'NsfwLoggedOut' }), 'This post may contain sensitive content.');
+  eq(why({ __typename: 'TweetUnavailable', reason: 'SomethingNew' }), 'This post is unavailable.');
+});
+
+const only = (entries) => N.timeline(F.home(entries))[0];
+
+test('a post X won’t show in a conversation says why', () => {
+  const b = only([{ entryId: 'tombstone-1', sortIndex: '5', content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineTombstone', tombstoneInfo: { richText: { text: 'This Post was deleted by the Post author. Learn more' } } } } }]).blocks;
+  eq(b.length, 1);
+  eq(b[0].post.why, 'This Post was deleted by the Post author.');
+});
+
+test('a quoted post keeps the one it quotes; one X sends only an id for keeps its link', () => {
+  const inner = F.tweet({ text: 'innermost' });
+  const mid = F.tweet({ text: 'middle https://t.co/quote123', entities: { urls: [{ url: 'https://t.co/quote123', expanded_url: 'https://x.com/a/status/1', display_url: 'x.com/a/status/1', indices: [7, 28] }] } });
+  mid.legacy.quoted_status_permalink = { url: 'https://t.co/quote123' };
+  mid.nested_quoted_tweet_results = { result: inner };
+  const p = N.post(F.tweet({ text: 'outer', quote: mid }), 0);
+  eq(p.quote.quote.plain, 'innermost');
+  ok(!p.quote.html.includes('x.com/a/status'), 'its link is hidden');
+  mid.nested_quoted_tweet_results = { result: { __typename: 'Tweet', rest_id: '1' } };
+  const q = N.post(F.tweet({ text: 'outer', quote: mid }), 0).quote;
+  eq(q.quote, null);
+  ok(q.html.includes('x.com/a/status/1'), 'the link stays');
+});
+
+test('labels: made with AI, paid partnership, parody and automated accounts', () => {
+  const t = F.tweet({ user: F.user('notelon', 'Not Elon', { parody_commentary_fan_label: 'Parody' }) });
+  t.content_disclosure = { advertising_disclosure: { is_paid_promotion: true }, ai_generated_disclosure: { has_ai_generated_media: true } };
+  const p = N.post(t, 0);
+  eq(p.disclosure, { ai: true, paid: true });
+  eq(p.author.label, 'Parody account');
+  eq(N.user(F.user('bot', 'Bot', { affiliates_highlighted_label: { label: { description: 'Automated', userLabelType: 'AutomatedLabel' } } })).label, 'Automated account');
+  const plain = N.post(F.tweet({ user: F.user('amy', 'Amy', { parody_commentary_fan_label: 'None' }) }), 0);
+  eq([plain.disclosure, plain.author.label, plain.place], [null, '', '']);
+});
+
+test('media: the people tagged, and whose video it is', () => {
+  const m = F.media('video');
+  m.features = { all: { tags: [{ type: 'user', user_id: '1', name: 'Amy', screen_name: 'amy' }] } };
+  m.additional_media_info = { source_user: { user_results: { result: F.user('swordcat', 'Sword Cat') } } };
+  const got = N.post(F.tweet({ media: [m] }), 0).media[0];
+  eq(got.tags, [{ handle: 'amy', name: 'Amy' }]);
+  eq(got.from.name, 'Sword Cat');
+});
+
+test('times in a long post are buttons only when it has a video', () => {
+  const note = { text: 'Start 4:11 here', entities: { timestamps: [{ indices: [6, 10], seconds: 251, text: '4:11' }] } };
+  ok(N.post(F.tweet({ note, media: [F.media('video')] }), 0).html.includes('data-vt="251"'));
+  eq(N.post(F.tweet({ note, media: [F.media('photo')] }), 0).html, 'Start 4:11 here');
+});
+
+test('X taking posts out, and holding replies back', () => {
+  const home = F.home([]);
+  const list = home.data.home.home_timeline_urt.instructions;
+  list.push({ type: 'TimelineRemoveEntries', entry_ids: ['tweet-1', 'tweet-2'] });
+  eq(N.timeline(home).pop(), { type: 'remove', keys: ['tweet-1', 'tweet-2'] });
+  const add = only([
+    { entryId: 'conversationthread-1', sortIndex: '9', content: { entryType: 'TimelineTimelineModule', displayType: 'VerticalConversation', items: [
+      { item: { itemContent: { itemType: 'TimelineTweet', tweet_results: { result: F.tweet({ text: 'a reply' }) } } } },
+      { item: { itemContent: { itemType: 'TimelineTimelineCursor', cursorType: 'ShowMore', value: 'x', displayTreatment: { actionText: 'Show replies' } } } },
+    ] } },
+    { entryId: 'cursor-showmorethreadsprompt-2', sortIndex: '1', content: { entryType: 'TimelineTimelineItem', itemContent: { itemType: 'TimelineTimelineCursor', cursorType: 'ShowMoreThreadsPrompt', value: 'y', displayTreatment: { actionText: 'Show', labelText: 'Show probable spam' } } } },
+  ]);
+  eq(add.blocks[0].more, 'Show replies');
+  eq(add.more, { action: 'Show', label: 'Show probable spam' });
+});
+
+test('a profile: its category, and only the parts of a birthday X sends', () => {
+  const born = (b) => N.profileOf(F.user('amy', 'Amy', { legacy_extended_profile: { birthdate: b } })).born;
+  eq([born({ day: 3, month: 5, year: 1990 }), born({ day: 29, month: 2 }), born({ year: 1990 }), born(undefined)], ['Born May 3, 1990', 'Born February 29', 'Born 1990', '']);
+  eq(N.profileOf(F.user('acme', 'Acme', { professional: { category: [{ id: 1, name: 'Nonprofit Organization ' }] } })).category, 'Nonprofit Organization');
 });
 
 test('X Articles become a card and their bare link leaves the text', () => {

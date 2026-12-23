@@ -393,6 +393,7 @@
         for (const ins of N.timeline(msg.body)) {
           if (ins.type === 'clear') t.blocks.clear();
           else if (ins.type === 'add') for (const b of ins.blocks) t.blocks.set(b.key, b);
+          else if (ins.type === 'remove') for (const k of ins.keys) t.blocks.delete(k);
           else if (ins.type === 'pin') t.pinned = ins.block;
         }
         t.sorted = Array.from(t.blocks.values()).sort((a, b) => compareSort(b.sortIndex, a.sortIndex));
@@ -435,7 +436,13 @@
         let d = details.get(id);
         for (const ins of N.timeline(msg.body)) {
           if (ins.type === 'clear' || !d) d = { blocks: [], keys: new Set(), updated: 0 };
+          if (ins.type === 'remove') {
+            d.blocks = d.blocks.filter((b) => !ins.keys.includes(b.key));
+            for (const k of ins.keys) d.keys.delete(k);
+          }
           if (ins.type === 'add') {
+            // Each page says whether X holds more replies back behind it.
+            d.more = ins.more || null;
             for (const b of ins.blocks) {
               if (d.keys.has(b.key)) continue;
               // A reply the reader just posted, already shown (addReply).
@@ -489,6 +496,9 @@
             for (const b of ins.blocks) s.blocks.set(b.key, b);
             if (ins.cursors.top && (!s.cursors.top || firstLoad)) s.cursors.top = ins.cursors.top;
             if (ins.cursors.bottom) s.cursors.bottom = ins.cursors.bottom;
+            break;
+          case 'remove':
+            for (const k of ins.keys) if (s.blocks.delete(k)) changed = true;
             break;
           case 'pin':
             // A profile’s pinned post: shown first, but outside time order.

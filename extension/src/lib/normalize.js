@@ -80,6 +80,13 @@
     return ms;
   }
 
+  // What X writes by a name so nobody is misled: a parody, commentary or fan
+  // account ("None" on every other), or one a program runs.
+  const ACCOUNT_LABELS = { Parody: 'Parody account', Commentary: 'Commentary account', Fan: 'Fan account' };
+  function accountLabel(u, label) {
+    return ACCOUNT_LABELS[u.parody_commentary_fan_label] || (label && label.userLabelType === 'AutomatedLabel' ? 'Automated account' : '');
+  }
+
   function user(u) {
     if (!u || u.__typename !== 'User') return null;
     const core = u.core || {};
@@ -99,6 +106,7 @@
       verifiedType: vt || null,
       badge: vt === 'Business' ? 'gold' : vt === 'Government' ? 'gray' : u.is_blue_verified ? 'blue' : null,
       affiliate: label && label.badge && label.badge.url ? { name: label.description || '', badge: label.badge.url, url: (label.url && label.url.url) || '' } : null,
+      label: accountLabel(u, label),
       protected: !!(u.privacy && u.privacy.protected),
       // Organizations choose a square avatar (profile_image_shape 'Square';
       // 165 of 600 accounts in the captures), which X draws as a rounded square.
@@ -146,6 +154,12 @@
         out.videoUrl = mp4.length ? mp4[0].url : null;
         out.durationMs = m.video_info.duration_millis || null;
       }
+      // The people its author tagged, and whose video it is (another
+      // account's, shared: X says “From Name” under it).
+      const tags = ((m.features && m.features.all && m.features.all.tags) || []).filter((t) => t && t.type === 'user' && t.screen_name);
+      if (tags.length) out.tags = tags.map((t) => ({ handle: String(t.screen_name), name: String(t.name || t.screen_name) }));
+      const from = m.additional_media_info && userFromResults(m.additional_media_info.source_user && m.additional_media_info.source_user.user_results);
+      if (from) out.from = from;
       return out;
     });
   }
@@ -629,11 +643,39 @@
     };
   }
 
+  // Why a post can't be shown, in X's words: its own sentence when it sends
+  // one (a tombstone's ends in a “Learn more” link), or its reason's.
+  const GONE = {
+    PremiumTweet: 'This post is only available to Subscribers.',
+    Protected: 'This post is from a protected account.',
+    Suspended: 'This post is from a suspended account.',
+    Deactivated: 'This post is from an account that no longer exists.',
+    BounceDeleted: 'This post violated the X Rules.',
+    BounceRemoved: 'This post violated the X Rules.',
+  };
+  function goneWords(text) {
+    return String(text || '').replace(/\s*(\{\w+\}|Learn more\.?)\s*$/i, '').trim();
+  }
+  function whyGone(r) {
+    const t = r.tombstone && r.tombstone.text;
+    const why = String(r.reason || r.unavailable_reason || '');
+    return goneWords(t && (t.text || t)) || GONE[why] || (/^Nsfw/i.test(why) ? 'This post may contain sensitive content.' : '') || goneWords(r.message) || (r.__typename === 'TweetPreviewDisplay' ? GONE.PremiumTweet : '') || 'This post is unavailable.';
+  }
+
+  // What its author, or X, says about how a post was made or paid for.
+  function disclosure(r) {
+    const c = r.content_disclosure || {};
+    const ai = !!(c.ai_generated_disclosure && c.ai_generated_disclosure.has_ai_generated_media);
+    const paid = !!(c.advertising_disclosure && c.advertising_disclosure.is_paid_promotion);
+    return ai || paid ? { ai, paid } : null;
+  }
+
+  // depth: 0 a post, 1 the one it quotes, 2 the one that quotes in turn.
   function post(result, depth) {
     const r = unwrap(result);
     if (!r) return null;
     if (r.__typename !== 'Tweet') {
-      return r.__typename ? { unavailable: true, id: r.rest_id || null, reason: r.__typename } : null;
+      return r.__typename ? { unavailable: true, id: r.rest_id || null, reason: r.__typename, why: whyGone(r) } : null;
     }
     const legacy = r.legacy || {};
     const author = userFromResults(r.core && r.core.user_results);
@@ -659,16 +701,21 @@
     // link the note really contains is hidden, found by its own address.
     const entities = note ? Object.assign({}, note.entity_set, { media: noteMedia(note.text, (legacy.entities || {}).media) }) : legacy.entities || {};
     const range = note ? null : legacy.display_text_range;
+    // The post it quotes. X sends a quoted post's own quote in a field of its
+    // own (and for the ones further in, only an id).
+    const inner = depth ? (depth === 1 && ((r.nested_quoted_tweet_results || {}).result || (r.quoted_status_result || {}).result)) || null : r.quoted_status_result ? r.quoted_status_result.result : null;
+    const quoted = inner ? post(inner, depth ? 2 : 1) : null;
     const hideUrls = [];
-    if (legacy.quoted_status_permalink && legacy.quoted_status_permalink.url) hideUrls.push(legacy.quoted_status_permalink.url);
+    // One that isn't shown keeps its link in the text.
+    if (legacy.quoted_status_permalink && legacy.quoted_status_permalink.url && quoted) hideUrls.push(legacy.quoted_status_permalink.url);
     // An X Article arrives as a bare x.com/i/article link in the text plus
     // its title, preview and cover in `article` (verified on live data).
     const art = article(r);
     if (art) for (const u of entities.urls || []) if (/\/i\/article\//.test(u.expanded_url || '')) hideUrls.push(u.url);
 
-    const quoted = !depth && r.quoted_status_result ? post(r.quoted_status_result.result, 1) : null;
     const id = r.rest_id || legacy.id_str;
     const createdMs = snowflakeMs(id);
+    const items = media(legacy);
     const tr = translation(r, text, hideUrls.concat(((legacy.entities || {}).media || []).map((m) => m.url).filter(Boolean)), entities.smarttags);
 
     return {
@@ -676,7 +723,7 @@
       url: 'https://x.com/' + author.handle + '/status/' + id,
       author,
       createdMs: isFinite(createdMs) ? createdMs : Date.parse(legacy.created_at),
-      html: richText(text, entities, range, { hideUrls, styles }),
+      html: richText(text, entities, range, { hideUrls, styles, times: items.some((m) => m.type === 'video') }),
       plain: plainText(text, range, entities),
       // For an edit: the text as written, with its bold and italic.
       editable: editableText(text, range, entities, hideUrls, styles),
@@ -705,7 +752,9 @@
       },
       state: { liked: !!legacy.favorited, reposted: !!legacy.retweeted, bookmarked: !!legacy.bookmarked },
       sensitive: !!legacy.possibly_sensitive,
-      media: media(legacy),
+      media: items,
+      disclosure: disclosure(r),
+      place: (legacy.place && (legacy.place.full_name || legacy.place.name)) || '',
       card: card(r, (legacy.entities || {}).urls),
       tickers: tickers(r, entities),
       article: art,
@@ -794,11 +843,18 @@
     if (c.entryType === 'TimelineTimelineItem' && c.itemContent) {
       const ic = c.itemContent;
       if (ic.promotedMetadata) return null;
+      // A conversation's cursors come as items (“Show more replies”).
+      if (ic.itemType === 'TimelineTimelineCursor') return Object.assign(base, { kind: 'cursor', cursorType: ic.cursorType, value: ic.value });
       if (ic.itemType === 'TimelineTweet') {
         const p = post(ic.tweet_results && ic.tweet_results.result, 0);
         if (!p) return null;
         const ctx = ic.socialContext && ic.socialContext.text ? ic.socialContext.text : null;
         return Object.assign(base, { kind: 'post', post: p, context: ctx });
+      }
+      // A post X won't show, in a conversation, with X's sentence for why.
+      if (ic.itemType === 'TimelineTombstone') {
+        const t = ic.tombstoneInfo || {};
+        return Object.assign(base, { kind: 'post', post: { unavailable: true, id: null, reason: 'TimelineTombstone', why: goneWords((t.richText && t.richText.text) || t.text) || 'This post is unavailable.' }, context: null });
       }
       if (ic.itemType === 'TimelineNotification') {
         return Object.assign(base, { kind: 'notification', n: notification(ic) });
@@ -813,15 +869,25 @@
       return null;
     }
     if (c.entryType === 'TimelineTimelineModule' && c.displayType === 'VerticalConversation') {
-      const posts = (c.items || [])
-        .map((i) => i.item && i.item.itemContent)
+      const items = (c.items || []).map((i) => i.item && i.item.itemContent);
+      const posts = items
         .filter((ic) => ic && ic.itemType === 'TimelineTweet' && !ic.promotedMetadata)
         .map((ic) => post(ic.tweet_results && ic.tweet_results.result, 0))
         .filter((p) => p && !p.unavailable);
       if (!posts.length) return null;
-      return Object.assign(base, { kind: 'thread', posts });
+      // “Show replies”: X holds back the rest of this thread.
+      const more = items.find((ic) => ic && ic.itemType === 'TimelineTimelineCursor' && /^ShowMore/.test(ic.cursorType || ''));
+      return Object.assign(base, { kind: 'thread', posts }, more ? { more: (more.displayTreatment && more.displayTreatment.actionText) || 'Show replies' } : null);
     }
     return null;
+  }
+
+  // The button X puts under a conversation's first replies: its word, and
+  // the sentence beside it, if any.
+  function moreReplies(entry) {
+    const c = entry.content || {};
+    const t = (c.itemContent && c.itemContent.displayTreatment) || c.displayTreatment || {};
+    return { action: String(t.actionText || 'Show more replies'), label: String(t.labelText || '') };
   }
 
   // Returns the normalized instruction list for one response.
@@ -837,18 +903,33 @@
         case 'TimelineAddToModule': {
           const blocks = [];
           const cursors = {};
+          // “Show additional replies”: X holds these back behind a button.
+          let more = null;
           for (const e of ins.entries || ins.moduleItems || []) {
             const b = block(e);
             if (!b) continue;
-            if (b.kind === 'cursor') cursors[String(b.cursorType).toLowerCase()] = b.value;
-            else blocks.push(b);
+            if (b.kind === 'cursor') {
+              cursors[String(b.cursorType).toLowerCase()] = b.value;
+              if (/^ShowMoreThreads/.test(b.cursorType || '')) more = moreReplies(e);
+            } else blocks.push(b);
           }
-          out.push({ type: 'add', blocks, cursors });
+          out.push(Object.assign({ type: 'add', blocks, cursors }, more ? { more } : null));
           break;
         }
         case 'TimelineReplaceEntry': {
           const b = ins.entry ? block(ins.entry) : null;
           if (b && b.kind === 'cursor') out.push({ type: 'cursor', cursorType: String(b.cursorType).toLowerCase(), value: b.value });
+          else if (b) {
+            const old = String(ins.entry_id_to_replace || '');
+            if (old && old !== b.key) out.push({ type: 'remove', keys: [old] });
+            out.push({ type: 'add', blocks: [b], cursors: {} });
+          }
+          break;
+        }
+        // Posts X takes out of the timeline again.
+        case 'TimelineRemoveEntries': {
+          const keys = (ins.entry_ids || ins.entryIds || (ins.entries || []).map((e) => e && (e.entryId || e.entry_id || e))).filter((k) => typeof k === 'string');
+          if (keys.length) out.push({ type: 'remove', keys });
           break;
         }
         case 'TimelinePinEntry': {
@@ -883,6 +964,17 @@
     return profileOf(body && body.data && body.data.user && body.data.user.result);
   }
 
+  // “Born May 3, 1990”, with only the parts X sends (each has its own
+  // audience, which X applies; “Self” is the reader's own, for them alone).
+  function born(b) {
+    if (!b) return '';
+    const day = Number(b.day);
+    const month = Number(b.month);
+    const year = Number(b.year);
+    if (!(month && day)) return year ? 'Born ' + year : '';
+    return 'Born ' + new Date(year || 2000, month - 1, day).toLocaleDateString([], Object.assign({ month: 'long', day: 'numeric' }, year ? { year: 'numeric' } : null));
+  }
+
   // One User, as a profile: also what a person row shows.
   function profileOf(r) {
     const u = user(r);
@@ -898,7 +990,10 @@
     const site = (r.website && r.website.url) || '';
     const ents = [].concat(((bio.entities || {}).url || {}).urls || [], ((bio.entities || {}).description || {}).urls || []);
     const siteEnt = site ? ents.find((x) => x.url === site) : null;
+    const pro = r.professional && r.professional.category && r.professional.category[0];
     return Object.assign(u, {
+      category: (pro && String(pro.name || '').trim()) || '',
+      born: born(r.legacy_extended_profile && r.legacy_extended_profile.birthdate),
       bio: bio.description ? richText(bio.description, { urls: ((bio.entities || {}).description || {}).urls || [] }, null, {}) : '',
       bioPlain: bio.description || '',
       banner,

@@ -146,6 +146,18 @@
       });
     }
 
+    // “4:11” in a post with a video: a click plays the video from there.
+    if (opts && opts.times) {
+      for (const t of e.timestamps || []) {
+        if (!t.indices || !(t.seconds >= 0)) continue;
+        spans.push({
+          s: t.indices[0],
+          e: t.indices[1],
+          html: '<span class="vt" role="button" tabindex="0" data-vt="' + Number(t.seconds) + '" title="Play from ' + escapeHtml(t.text) + '">' + escapeHtml(t.text) + '</span>',
+        });
+      }
+    }
+
     spans.sort((a, b) => a.s - b.s || b.e - a.e);
     let out = '';
     let pos = start;

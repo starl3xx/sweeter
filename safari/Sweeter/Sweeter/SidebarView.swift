@@ -492,6 +492,19 @@ private final class SidebarAvatarButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled }
+    override var focusRingType: NSFocusRingType {
+        get { .exterior }
+        set {}
+    }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(ovalIn: bounds).fill()
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 { onClick?(); return }
+        super.keyDown(with: event)
+    }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityPerformPress() -> Bool {
@@ -535,11 +548,15 @@ private final class SidebarAvatarButton: NSView {
         updateAppearance()
     }
 
+    func refreshAccessibility() { updateAppearance() }
+
     private func updateAppearance() {
-        let baseAlpha: CGFloat = isSubdued ? (hovered ? 1.0 : 0.72) : 1.0
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let baseAlpha: CGFloat = isSubdued ? (hovered ? 1.0 : (highContrast ? 0.86 : 0.72)) : 1.0
         let activeScale: CGFloat = windowActive ? 1.0 : 0.78
         alphaValue = (pressed ? baseAlpha * 0.85 : baseAlpha) * activeScale
-        ringView.layer?.borderColor = NSColor(white: 1, alpha: hovered ? 0.30 : 0.15).cgColor
+        ringView.layer?.borderWidth = highContrast ? 2 : 1.5
+        ringView.layer?.borderColor = NSColor(white: 1, alpha: hovered ? 0.45 : (highContrast ? 0.40 : 0.15)).cgColor
         badgeView.layer?.backgroundColor = (windowActive ? accentColor : NSColor(white: 0.48, alpha: 1)).cgColor
         badgeLabel.textColor = windowActive ? onAccentColor : NSColor(white: 0.92, alpha: 1)
     }
@@ -595,6 +612,19 @@ private final class SidebarDeckButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled }
+    override var focusRingType: NSFocusRingType {
+        get { .exterior }
+        set {}
+    }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 { onClick?(); return }
+        super.keyDown(with: event)
+    }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityPerformPress() -> Bool {
@@ -609,9 +639,14 @@ private final class SidebarDeckButton: NSView {
         setAccessibilityLabel(title)
     }
 
+    func refreshAccessibility() { updateStyle() }
+
     private func updateStyle() {
-        let a: CGFloat = pressed ? 0.18 : (hovered ? 0.14 : 0.06)
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let a: CGFloat = pressed ? 0.18 : (hovered ? 0.14 : (highContrast ? 0.12 : 0.06))
         layer?.backgroundColor = NSColor(white: 1, alpha: a).cgColor
+        layer?.borderWidth = highContrast ? 1 : 0
+        layer?.borderColor = highContrast ? NSColor(white: 1, alpha: 0.35).cgColor : nil
     }
 
     override func updateTrackingAreas() {
@@ -714,6 +749,19 @@ private final class SidebarTabRow: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled }
+    override var focusRingType: NSFocusRingType {
+        get { .exterior }
+        set {}
+    }
+    override var focusRingMaskBounds: NSRect { pill.frame }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: pill.frame, xRadius: 8, yRadius: 8).fill()
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 { onSelect?(tab.vid); return }
+        super.keyDown(with: event)
+    }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityPerformPress() -> Bool {
@@ -752,31 +800,42 @@ private final class SidebarTabRow: NSView {
         updateStyle()
     }
 
+    func refreshAccessibility() { updateStyle() }
+
     private func updateStyle() {
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let diffColor = NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
         let tint = parseColor(tab.tint)
         let fg: NSColor
         if let tint {
-            let base = (tab.active || hovered) ? tint : tint.withAlphaComponent(0.75)
+            let base = (tab.active || hovered) ? tint : tint.withAlphaComponent(highContrast ? 0.90 : 0.75)
             fg = windowActive ? base : base.withAlphaComponent(0.55)
         } else {
             let activeAlpha: CGFloat = windowActive ? 1.0 : 0.68
-            let idleAlpha: CGFloat = windowActive ? 0.52 : 0.38
+            let idleAlpha: CGFloat = windowActive ? (highContrast ? 0.78 : 0.52) : 0.38
             fg = NSColor(white: 1, alpha: (tab.active || hovered) ? activeAlpha : idleAlpha)
         }
         iconView.contentTintColor = fg
         kindBadge.layer?.borderColor = fg.cgColor
         unreadDot.layer?.backgroundColor = (windowActive ? accentColor : NSColor(white: 0.55, alpha: 0.75)).cgColor
-        inViewBar.layer?.backgroundColor = NSColor(white: 1, alpha: windowActive ? 0.45 : 0.22).cgColor
+        unreadDot.layer?.borderWidth = (diffColor || highContrast) ? 1.25 : 0
+        unreadDot.layer?.borderColor = (diffColor || highContrast) ? NSColor(white: 1, alpha: windowActive ? 0.92 : 0.55).cgColor : nil
+        inViewBar.layer?.backgroundColor = NSColor(white: 1, alpha: windowActive ? (highContrast ? 0.75 : 0.45) : 0.22).cgColor
 
         if tab.active {
-            let a: CGFloat = windowActive ? (pressed ? 0.14 : 0.09) : 0.05
+            let a: CGFloat = windowActive ? (pressed ? 0.14 : (highContrast ? 0.16 : 0.09)) : 0.05
             pill.layer?.backgroundColor = NSColor(white: 1, alpha: a).cgColor
+            pill.layer?.borderWidth = highContrast ? 1 : 0
+            pill.layer?.borderColor = highContrast ? NSColor(white: 1, alpha: windowActive ? 0.48 : 0.24).cgColor : nil
         } else if pressed {
             pill.layer?.backgroundColor = NSColor(white: 1, alpha: 0.08).cgColor
+            pill.layer?.borderWidth = 0
         } else if hovered {
-            pill.layer?.backgroundColor = NSColor(white: 1, alpha: 0.04).cgColor
+            pill.layer?.backgroundColor = NSColor(white: 1, alpha: highContrast ? 0.09 : 0.04).cgColor
+            pill.layer?.borderWidth = 0
         } else {
             pill.layer?.backgroundColor = NSColor.clear.cgColor
+            pill.layer?.borderWidth = 0
         }
         alphaValue = dragging ? 0.42 : (tab.hidden ? 0.36 : 1.0)
     }
@@ -896,6 +955,19 @@ private final class SidebarRoundButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var mouseDownCanMoveWindow: Bool { false }
+    override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled }
+    override var focusRingType: NSFocusRingType {
+        get { .exterior }
+        set {}
+    }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(ovalIn: bounds).fill()
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 { onClick?(); return }
+        super.keyDown(with: event)
+    }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityPerformPress() -> Bool {
@@ -911,17 +983,24 @@ private final class SidebarRoundButton: NSView {
         updateStyle()
     }
 
+    func refreshAccessibility() { updateStyle() }
+
     private func updateStyle() {
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         if isPrimary {
             let base = windowActive ? accentColor : NSColor(white: 0.34, alpha: 1)
             let bg = (pressed || hovered) ? (base.blended(withFraction: pressed ? 0.22 : 0.12, of: .black) ?? base) : base
             layer?.backgroundColor = bg.cgColor
             layer?.shadowOpacity = windowActive ? 0.38 : 0.15
+            layer?.borderWidth = highContrast ? 1.5 : 0
+            layer?.borderColor = highContrast ? NSColor(white: 1, alpha: windowActive ? 0.55 : 0.25).cgColor : nil
             iconView.contentTintColor = windowActive ? onAccentColor : NSColor(white: 0.85, alpha: 1)
         } else {
-            let a: CGFloat = pressed ? 0.28 : (hovered ? 0.22 : (windowActive ? 0.12 : 0.07))
+            let a: CGFloat = pressed ? 0.28 : (hovered ? 0.22 : (windowActive ? (highContrast ? 0.18 : 0.12) : 0.07))
             layer?.backgroundColor = NSColor(white: 1, alpha: a).cgColor
-            let activeTint = useAccentIcon ? (windowActive ? accentColor : NSColor(white: 0.62, alpha: 1)) : (hovered ? .white : NSColor(white: 1, alpha: windowActive ? 0.78 : 0.48))
+            layer?.borderWidth = highContrast ? 1 : 0
+            layer?.borderColor = highContrast ? NSColor(white: 1, alpha: windowActive ? 0.36 : 0.18).cgColor : nil
+            let activeTint = useAccentIcon ? (windowActive ? accentColor : NSColor(white: 0.62, alpha: 1)) : (hovered ? .white : NSColor(white: 1, alpha: windowActive ? (highContrast ? 0.94 : 0.78) : 0.48))
             iconView.contentTintColor = activeTint
             badgeDot.layer?.backgroundColor = (windowActive ? accentColor : NSColor(white: 0.55, alpha: 1)).cgColor
         }
@@ -1016,6 +1095,13 @@ final class SidebarView: NSVisualEffectView {
     private var otherAccountId = ""
     private var dropTargetVid: String?
     private var windowActive = true
+    nonisolated(unsafe) private var accessibilityObserver: NSObjectProtocol?
+
+    deinit {
+        if let obs = accessibilityObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(obs)
+        }
+    }
 
     func setWindowActive(_ active: Bool) {
         guard windowActive != active else { return }
@@ -1030,6 +1116,19 @@ final class SidebarView: NSVisualEffectView {
         for row in tabRows { row.windowActive = active }
     }
 
+    private func refreshAccessibility() {
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        divider.layer?.backgroundColor = (highContrast ? NSColor(white: 1, alpha: 0.28) : NSColor(white: 0, alpha: 0.45)).cgColor
+        meButton.refreshAccessibility()
+        otherButton.refreshAccessibility()
+        deckButton.refreshAccessibility()
+        composeButton.refreshAccessibility()
+        updateButton.refreshAccessibility()
+        settingsButton.refreshAccessibility()
+        xProButton.refreshAccessibility()
+        for row in tabRows { row.refreshAccessibility() }
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         material = .sidebar
@@ -1042,6 +1141,14 @@ final class SidebarView: NSVisualEffectView {
 
         buildLayout()
         wireCallbacks()
+        refreshAccessibility()
+        accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAccessibility() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }

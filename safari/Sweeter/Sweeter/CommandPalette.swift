@@ -275,7 +275,7 @@ private final class PalettePanel: NSPanel {
     }
 }
 
-private final class PaletteEffectView: NSVisualEffectView {
+private final class PaletteSurfaceView: NSView {
     var onResetPosition: (() -> Void)?
     override var mouseDownCanMoveWindow: Bool { true }
 
@@ -443,7 +443,7 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     private static let rowHeight: CGFloat = 34
 
     private let panel: PalettePanel
-    private let effectView = PaletteEffectView()
+    private let surfaceView = PaletteSurfaceView()
     private let searchIcon = PaletteDragIconView()
     private let searchField = NSTextField()
     private let divider = NSView()
@@ -510,22 +510,39 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
     }
 
     private func buildUI() {
-        effectView.material = .hudWindow
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.maskImage = Self.roundedMask(radius: 14)
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 14
-        effectView.layer?.masksToBounds = true
-        effectView.layer?.borderWidth = 1
-        effectView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
-        effectView.onResetPosition = { [weak self] in self?.resetPosition() }
-        panel.contentView = effectView
+        surfaceView.onResetPosition = { [weak self] in self?.resetPosition() }
+        surfaceView.translatesAutoresizingMaskIntoConstraints = false
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            glass.cornerRadius = 16
+            glass.contentView = surfaceView
+            panel.contentView = glass
+        } else {
+            let vfx = NSVisualEffectView()
+            vfx.material = .hudWindow
+            vfx.blendingMode = .behindWindow
+            vfx.state = .active
+            vfx.maskImage = Self.roundedMask(radius: 14)
+            vfx.wantsLayer = true
+            vfx.layer?.cornerRadius = 14
+            vfx.layer?.masksToBounds = true
+            vfx.layer?.borderWidth = 1
+            vfx.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+            vfx.addSubview(surfaceView)
+            NSLayoutConstraint.activate([
+                surfaceView.leadingAnchor.constraint(equalTo: vfx.leadingAnchor),
+                surfaceView.trailingAnchor.constraint(equalTo: vfx.trailingAnchor),
+                surfaceView.topAnchor.constraint(equalTo: vfx.topAnchor),
+                surfaceView.bottomAnchor.constraint(equalTo: vfx.bottomAnchor),
+            ])
+            panel.contentView = vfx
+        }
 
         searchIcon.translatesAutoresizingMaskIntoConstraints = false
         searchIcon.image = SFSymbols.image(named: "search", pointSize: 16, weight: .medium)
         searchIcon.contentTintColor = .secondaryLabelColor
-        effectView.addSubview(searchIcon)
+        surfaceView.addSubview(searchIcon)
 
         searchField.translatesAutoresizingMaskIntoConstraints = false
         searchField.isBordered = false
@@ -535,12 +552,12 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         searchField.placeholderString = "Type a command…"
         searchField.delegate = self
         searchField.setAccessibilityLabel("Command palette search")
-        effectView.addSubview(searchField)
+        surfaceView.addSubview(searchField)
 
         divider.translatesAutoresizingMaskIntoConstraints = false
         divider.wantsLayer = true
         divider.layer?.backgroundColor = NSColor.separatorColor.cgColor
-        effectView.addSubview(divider)
+        surfaceView.addSubview(divider)
 
         let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("cmd"))
         col.width = Self.panelWidth
@@ -567,55 +584,55 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.documentView = tableView
-        effectView.addSubview(scrollView)
+        surfaceView.addSubview(scrollView)
 
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
         emptyLabel.font = .systemFont(ofSize: 13)
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.isHidden = true
-        effectView.addSubview(emptyLabel)
+        surfaceView.addSubview(emptyLabel)
 
         footerDivider.translatesAutoresizingMaskIntoConstraints = false
         footerDivider.wantsLayer = true
         footerDivider.layer?.backgroundColor = NSColor.separatorColor.cgColor
-        effectView.addSubview(footerDivider)
+        surfaceView.addSubview(footerDivider)
 
         footerLabel.translatesAutoresizingMaskIntoConstraints = false
         footerLabel.font = .systemFont(ofSize: 11)
         footerLabel.textColor = .tertiaryLabelColor
-        effectView.addSubview(footerLabel)
+        surfaceView.addSubview(footerLabel)
 
         NSLayoutConstraint.activate([
-            searchIcon.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 16),
-            searchIcon.topAnchor.constraint(equalTo: effectView.topAnchor, constant: 15),
+            searchIcon.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor, constant: 16),
+            searchIcon.topAnchor.constraint(equalTo: surfaceView.topAnchor, constant: 15),
             searchIcon.widthAnchor.constraint(equalToConstant: 20),
             searchIcon.heightAnchor.constraint(equalToConstant: 20),
 
             searchField.leadingAnchor.constraint(equalTo: searchIcon.trailingAnchor, constant: 10),
-            searchField.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -16),
+            searchField.trailingAnchor.constraint(equalTo: surfaceView.trailingAnchor, constant: -16),
             searchField.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
 
-            divider.topAnchor.constraint(equalTo: effectView.topAnchor, constant: 49),
-            divider.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            divider.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+            divider.topAnchor.constraint(equalTo: surfaceView.topAnchor, constant: 49),
+            divider.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: surfaceView.trailingAnchor),
             divider.heightAnchor.constraint(equalToConstant: 1),
 
             scrollView.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 4),
-            scrollView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: surfaceView.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: footerDivider.topAnchor, constant: -4),
 
             emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
 
-            footerDivider.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            footerDivider.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            footerDivider.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -28),
+            footerDivider.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor),
+            footerDivider.trailingAnchor.constraint(equalTo: surfaceView.trailingAnchor),
+            footerDivider.bottomAnchor.constraint(equalTo: surfaceView.bottomAnchor, constant: -28),
             footerDivider.heightAnchor.constraint(equalToConstant: 1),
 
-            footerLabel.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 14),
-            footerLabel.centerYAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -14),
+            footerLabel.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor, constant: 14),
+            footerLabel.centerYAnchor.constraint(equalTo: surfaceView.bottomAnchor, constant: -14),
         ])
     }
 
@@ -624,7 +641,9 @@ final class CommandPaletteController: NSObject, NSTableViewDataSource, NSTableVi
               let payload = try? JSONDecoder().decode(CommandPalettePayload.self, from: data) else { return }
 
         panel.appearance = NSAppearance(named: payload.dark ? .darkAqua : .aqua)
-        effectView.layer?.borderColor = (payload.dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.12)).cgColor
+        if let vfx = panel.contentView as? NSVisualEffectView {
+            vfx.layer?.borderColor = (payload.dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.12)).cgColor
+        }
         accentColor = ViewController.cssColor(payload.accent) ?? .controlAccentColor
         onAccentColor = ViewController.cssColor(payload.onAccent) ?? .white
         commands = payload.commands

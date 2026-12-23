@@ -877,6 +877,61 @@ class ComposeCapsule: NSView {
     }
 }
 
+/// The floating compose dock capsule: Liquid Glass (`NSGlassEffectView`) on
+/// macOS 26+ with a subtle theme tint, falling back to `ComposeCapsule` on
+/// macOS 14–15.
+final class ComposeDockView: NSView {
+    let contentHost: NSView
+    private var glassTintTarget: NSView?
+
+    override init(frame: NSRect) {
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.translatesAutoresizingMaskIntoConstraints = false
+            glass.style = .regular
+            glass.cornerRadius = 27
+            let inner = NSView()
+            inner.translatesAutoresizingMaskIntoConstraints = false
+            glass.contentView = inner
+            contentHost = inner
+            glassTintTarget = glass
+            super.init(frame: frame)
+            wantsLayer = true
+            addSubview(glass)
+            NSLayoutConstraint.activate([
+                glass.leadingAnchor.constraint(equalTo: leadingAnchor),
+                glass.trailingAnchor.constraint(equalTo: trailingAnchor),
+                glass.topAnchor.constraint(equalTo: topAnchor),
+                glass.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        } else {
+            let capsule = ComposeCapsule()
+            capsule.radius = 27
+            capsule.lift = (0.14, 15, 6)
+            capsule.translatesAutoresizingMaskIntoConstraints = false
+            contentHost = capsule
+            super.init(frame: frame)
+            addSubview(capsule)
+            NSLayoutConstraint.activate([
+                capsule.leadingAnchor.constraint(equalTo: leadingAnchor),
+                capsule.trailingAnchor.constraint(equalTo: trailingAnchor),
+                capsule.topAnchor.constraint(equalTo: topAnchor),
+                capsule.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { glassTintTarget != nil }
+
+    override func updateLayer() {
+        if #available(macOS 26.0, *), let glass = glassTintTarget as? NSGlassEffectView {
+            glass.tintColor = SweeterColor.paper.withAlphaComponent(0.18)
+        }
+    }
+}
+
 /// The count as a ring: how much of 280 is used, pink, then orange for a
 /// long post and red past what X takes.
 final class ComposeCountRing: NSView {

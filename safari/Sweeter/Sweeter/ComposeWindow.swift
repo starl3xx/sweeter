@@ -515,7 +515,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var draftsMenu = NSMenu()
     private let statusRow = NSStackView()
     /// The floating bar: the tools, X Pro's, the count and Post.
-    private let dock = ComposeCapsule()
+    private let dock = ComposeDockView()
     private var dockButtons: [Tool: ComposeDockButton] = [:]
     private let moreButton = ComposeDockButton(symbol: "ellipsis", label: "More", tip: "Tags, labels, warnings, and X Pro’s own composer")
     private let moreMenu = NSMenu()
@@ -833,8 +833,6 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         content.addSubview(column)
 
         // The floating bar: the tools in three groups, X Pro's, the count and Post.
-        dock.radius = 27
-        dock.lift = (0.14, 15, 6)
         dock.translatesAutoresizingMaskIntoConstraints = false
         let bar = NSStackView()
         bar.spacing = 2
@@ -899,14 +897,15 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         bar.setCustomSpacing(10, after: divider)
         bar.setCustomSpacing(6, after: countRing)
         bar.setCustomSpacing(12, after: countLabel)
-        dock.addSubview(bar)
+        let dockHost = dock.contentHost
+        dockHost.addSubview(bar)
         content.addSubview(dock)
         // Post sits as far in from the bar's end as from its top and bottom,
         // so its curve follows the bar's (the tools' circles sit 9 in, all round).
         let end = NSLayoutGuide()
         let over = NSLayoutGuide()
-        dock.addLayoutGuide(end)
-        dock.addLayoutGuide(over)
+        dockHost.addLayoutGuide(end)
+        dockHost.addLayoutGuide(over)
 
         NSLayoutConstraint.activate([
             avatarView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
@@ -916,15 +915,15 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             column.topAnchor.constraint(equalTo: content.topAnchor, constant: 40),
             column.bottomAnchor.constraint(equalTo: dock.topAnchor, constant: -12),
             nameRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 26),
-            bar.leadingAnchor.constraint(equalTo: dock.leadingAnchor, constant: 9),
-            bar.centerYAnchor.constraint(equalTo: dock.centerYAnchor),
+            bar.leadingAnchor.constraint(equalTo: dockHost.leadingAnchor, constant: 9),
+            bar.centerYAnchor.constraint(equalTo: dockHost.centerYAnchor),
             end.leadingAnchor.constraint(equalTo: bar.trailingAnchor),
-            end.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
-            end.topAnchor.constraint(equalTo: dock.topAnchor),
-            end.bottomAnchor.constraint(equalTo: dock.bottomAnchor),
-            over.leadingAnchor.constraint(equalTo: dock.leadingAnchor),
-            over.trailingAnchor.constraint(equalTo: dock.trailingAnchor),
-            over.topAnchor.constraint(equalTo: dock.topAnchor),
+            end.trailingAnchor.constraint(equalTo: dockHost.trailingAnchor),
+            end.topAnchor.constraint(equalTo: dockHost.topAnchor),
+            end.bottomAnchor.constraint(equalTo: dockHost.bottomAnchor),
+            over.leadingAnchor.constraint(equalTo: dockHost.leadingAnchor),
+            over.trailingAnchor.constraint(equalTo: dockHost.trailingAnchor),
+            over.topAnchor.constraint(equalTo: dockHost.topAnchor),
             over.bottomAnchor.constraint(equalTo: postButton.topAnchor),
             end.widthAnchor.constraint(equalTo: over.heightAnchor),
             dock.heightAnchor.constraint(equalToConstant: 54),
@@ -1262,6 +1261,47 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         faces[t.rawValue] = f
         return f
+    }
+
+    /// Whether File ▸ Save Draft (⌘S) is available for this composer.
+    var canSaveDraft: Bool { isOpen && !busy }
+
+    /// Whether Format ▸ Bold / Italic apply to the focused post text view.
+    func canFormat(_ style: ComposeStyle) -> Bool {
+        let name = style == .bold ? "bold" : "italic"
+        return isOpen && !busy && textView.isEditable && window?.firstResponder === textView && tools.contains(name)
+    }
+
+    /// Whether the current selection (or typing attributes) carries `style`.
+    func hasStyle(_ style: ComposeStyle) -> Bool {
+        guard let storage = textView.textStorage else { return false }
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            let f = textView.typingAttributes[.font] as? NSFont ?? Self.baseFont
+            return f.fontDescriptor.symbolicTraits.contains(style.trait)
+        }
+        var all = true
+        storage.enumerateAttribute(.font, in: range) { v, _, stop in
+            if !((v as? NSFont) ?? Self.baseFont).fontDescriptor.symbolicTraits.contains(style.trait) {
+                all = false
+                stop.pointee = true
+            }
+        }
+        return all
+    }
+
+    @objc func toggleBold(_ sender: Any?) {
+        guard canFormat(.bold) else { return }
+        toggle(.bold)
+    }
+
+    @objc func toggleItalic(_ sender: Any?) {
+        guard canFormat(.italic) else { return }
+        toggle(.italic)
+    }
+
+    @objc func saveDraft(_ sender: Any?) {
+        saveNow()
     }
 
     /// ⌘B, ⌘I and the toolbar: the selection becomes bold (italic) unless

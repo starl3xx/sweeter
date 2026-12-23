@@ -9656,6 +9656,7 @@
     const COMPOSE_FAIL = {
       notfound: 'X Pro doesn’t have that post loaded. Your text is still here.',
       nobutton: 'X Pro’s compose button isn’t there. Your text is still here.',
+      noopen: 'X Pro’s composer didn’t open. Nothing was posted; your text is still here.',
       nomenu: 'X Pro’s quote option didn’t open. Your text is still here.',
       mismatch: 'X Pro’s composer didn’t take the text. Nothing was posted.',
       nostyle: 'X Pro’s composer didn’t take the bold or italic. Nothing was posted; your text is still here.',
@@ -9728,6 +9729,7 @@
       const first = posts[0];
       cmpStatus.textContent = c.when ? 'Scheduling through X Pro…' : many ? 'Posting the thread through X Pro…' : first.files.length ? 'Uploading and posting through X Pro…' : first.gif ? 'Adding the GIF and posting through X Pro…' : 'Posting through X Pro…';
       let r = await xpro.openComposer(c.kind, c.id, target(c.key).m, c.id ? hintFor(c.id, c.key) : null);
+      if (native && r.ms > 2000) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open');
       if (r.ok) r = await xpro.fillAndPost(first.text, { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p) })) });
       if (r.reason === 'alttext') return askAltText(c);
       composeResult(c, r);
@@ -9777,7 +9779,7 @@
         xpro.clearEditor();
         xpro.closePanel(true);
       }
-      if (native) native.log('compose failed: ' + c.kind + ' ' + (r.reason || 'unknown'));
+      if (native) native.log('compose failed: ' + c.kind + ' ' + (r.reason || 'unknown') + (r.step ? ' (' + r.step + ')' : ''));
       // X's own words, when it gave a reason (xerror), or X Pro's message.
       const failMsg = (COMPOSE_FAIL[r.reason] || 'X Pro didn’t post it. Your text is still here.') + (r.detail ? ' X says: “' + r.detail + '”' : '');
       // Shown in the compose window, not a toast: Report a Problem needs it

@@ -500,6 +500,21 @@
     return !!editor();
   }
 
+  // X Pro downloads its composer, and then the text box in it, the first time
+  // one opens. Just after launch, with every column loading too, that can take
+  // more than a few seconds. Nothing is sent while Sweeter waits.
+  const COMPOSER_MS = 15000;
+  async function composerReady() {
+    const t0 = Date.now();
+    if (await waitFor(composerOpen, COMPOSER_MS)) return { ok: true, ms: Date.now() - t0 };
+    // closePanel needs the text box. Without it, a panel that did open would
+    // stay up and catch the next post.
+    const done = document.querySelector('[aria-label="Done"]');
+    const close = done || (/^\/compose\//.test(location.pathname) && document.querySelector('[role="dialog"] [data-testid="app-bar-close"]'));
+    if (close) close.click();
+    return { ok: false, reason: 'noopen', step: close ? 'no text box' : 'no panel' };
+  }
+
   // Opens X Pro’s own composer: a reply, a quote, a new post, or an edit.
   async function openComposer(kind, id, mapping, hint) {
     if (kind === 'edit') return openEdit(id, mapping, hint);
@@ -538,8 +553,7 @@
         quote.click();
       }
     }
-    const open = await waitFor(composerOpen, 3000);
-    return { ok: !!open };
+    return composerReady();
   }
 
   // An edit opens from the post's More menu: X Pro's item (testID edit,
@@ -561,10 +575,10 @@
     }
     item.click();
     try {
-      if (!(await waitFor(composerOpen, 3000))) return { ok: false, reason: 'noedit' };
+      const r = await composerReady();
       // The post's own text arrives a moment after the editor.
-      await waitFor(() => editor() && norm(editor().innerText), 1500);
-      return { ok: true };
+      if (r.ok) await waitFor(() => editor() && norm(editor().innerText), 1500);
+      return r;
     } finally {
       open.restore();
     }
@@ -1955,7 +1969,7 @@
     const b = document.querySelector('[role="button"][aria-label="Compose post"], [data-testid="SideNav_NewTweet_Button"]');
     if (!b) return null;
     b.click();
-    const ed = await waitFor(editor, 3000);
+    const ed = await waitFor(editor, COMPOSER_MS);
     if (!ed) return null;
     const root = composerRoot();
     const held = !!norm(ed.innerText) || !!(root && root.querySelector('[data-testid="attachments"]'));

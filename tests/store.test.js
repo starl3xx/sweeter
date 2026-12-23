@@ -156,9 +156,21 @@ test('a conversation keeps X’s button for held replies until they load, and re
   eq(texts(), ['focal', 'one', 'two, edited', 'three']);
   send('page2b', [{ type: 'TimelineReplaceEntry', entry_id_to_replace: 'a', entry: entry('a2', 'one, new') }]);
   eq(texts(), ['focal', 'one, new', 'two, edited', 'three']);
+  // Both the old and the new one are here: one is left, in the old one's place.
+  send('page2b', [{ type: 'TimelineReplaceEntry', entry_id_to_replace: 'a2', entry: entry('c', 'three, moved') }]);
+  eq(texts(), ['focal', 'three, moved', 'two, edited']);
+  send('page2b', [{ type: 'TimelineReplaceEntry', entry_id_to_replace: 'c', entry: entry('a2', 'one, new') }]);
+  send('page2b', add(entry('c', 'three')));
+  // A part of its own page: it stays.
+  send('page2', [{ type: 'TimelineReplaceEntry', entry_id_to_replace: 'c', entry: entry('c', 'three') }]);
+  eq(more(), 'held');
   // Its own page again: the same button.
   send('page2', add(entry('c', 'three'), prompt('held')));
   ok(s.detail(focal.rest_id).more === same);
+  // Its own page, whole, without it: gone.
+  send('page2', add(entry('c', 'three')));
+  eq(more(), null);
+  send('page2', add(entry('c', 'three'), prompt('held')));
   // Loaded: gone.
   send('held', add(entry('d', 'four')));
   eq(more(), null);

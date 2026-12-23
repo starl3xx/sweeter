@@ -438,8 +438,9 @@
         const list = N.timeline(msg.body);
         // The replies X holds back behind a button. Once loaded, their button
         // goes, as in X Pro; so it does when the page that had it comes again
-        // without it. Any other page leaves it.
-        if (d && d.more && (asked === d.more.cursor || asked === d.moreOn) && !list.some((ins) => ins.more)) d.more = null;
+        // whole, without it. Any other page, or a part of one, leaves it.
+        const whole = list.some((ins) => ins.type === 'add' && !ins.replaces && ins.blocks.length);
+        if (d && d.more && (asked === d.more.cursor || (asked === d.moreOn && whole)) && !list.some((ins) => ins.more)) d.more = null;
         for (const ins of list) {
           if (ins.type === 'clear' || !d) d = { blocks: [], keys: new Set(), updated: 0 };
           if (ins.more) {
@@ -452,11 +453,13 @@
           }
           if (ins.type === 'add') {
             for (const b of ins.blocks) {
-              const old = ins.replaces ? d.blocks.findIndex((x) => x.key === ins.replaces || x.key === b.key) : -1;
-              if (old >= 0) {
-                d.keys.delete(d.blocks[old].key);
+              // In the old one's place (or its own, if the old one isn't here),
+              // and nowhere else.
+              const old = ins.replaces ? d.blocks.find((x) => x.key === ins.replaces) || d.blocks.find((x) => x.key === b.key) : null;
+              if (old) {
+                d.blocks = d.blocks.filter((x) => x === old || x.key !== b.key).map((x) => (x === old ? b : x));
+                d.keys.delete(old.key);
                 d.keys.add(b.key);
-                d.blocks[old] = b;
                 continue;
               }
               if (d.keys.has(b.key)) continue;

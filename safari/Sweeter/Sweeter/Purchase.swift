@@ -47,9 +47,15 @@ final class Purchase {
         Task {
             defer { starting = false }
             do {
-                let url = try await checkoutURL(claim: Self.claim(nonce))
-                checkout = url
-                NSWorkspace.shared.open(url)
+                switch try await askForCheckout(claim: Self.claim(nonce)) {
+                case .open(let url):
+                    checkout = url
+                    NSWorkspace.shared.open(url)
+                case .paid:
+                    break
+                case .processing:
+                    alert("Your payment is still being confirmed", "Your bank hasn’t finished it yet. Sweeter unlocks on its own once it does.")
+                }
                 poll(nonce, until: Date().addingTimeInterval(30 * 60))
             } catch {
                 Log.write("checkout failed: \(error.localizedDescription)")
@@ -62,21 +68,35 @@ final class Purchase {
     /// Sweeter quit, or after it stopped asking, gets its key.
     func resume() {
         guard Licensing.enforced, polling == nil, let nonce = Licensing.Keychain.get(Licensing.Keychain.pending) else { return }
-        if case .licensed = Licensing.entitlement() { return }
+        switch Licensing.entitlement() {
+        case .licensed, .early: return
+        default: break
+        }
         poll(nonce, until: Date().addingTimeInterval(5))
     }
 
-    private func checkoutURL(claim: String) async throws -> URL {
+    /// What the store says about this Mac's purchase.
+    private enum Answer {
+        /// A checkout to pay in: the one opened before, if it's still open.
+        case open(URL)
+        /// Paid already: the key is waiting.
+        case paid
+        case processing
+    }
+
+    private func askForCheckout(claim: String) async throws -> Answer {
         var req = URLRequest(url: Licensing.server.appendingPathComponent("checkout"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["claim": claim])
         let (data, response) = try await session.data(for: req)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let o = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let s = o["url"] as? String, let url = URL(string: s), Self.isCheckout(url)
+              let o = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { throw URLError(.badServerResponse) }
-        return url
+        if o["paid"] as? Bool == true { return .paid }
+        if o["processing"] as? Bool == true { return .processing }
+        guard let s = o["url"] as? String, let url = URL(string: s), Self.isCheckout(url) else { throw URLError(.badServerResponse) }
+        return .open(url)
     }
 
     /// Stripe's own pages (Link is Stripe's, and the seller there).

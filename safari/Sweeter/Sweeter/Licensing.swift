@@ -4,6 +4,7 @@
 //
 //  The plumbing for a paid Sweeter: a 14-day trial from the first launch,
 //  then the Sweeter view only with a license (X Pro itself always works).
+//  Whoever used Sweeter while it was free keeps version 1 free.
 //  Sweeter is free today: `Licensing.enforced` is false, and while it is,
 //  nothing here reads or writes anything, and every launch is unlocked.
 //
@@ -23,6 +24,11 @@ enum Licensing {
     static let enforced = false
 
     static let trialDays = 14
+
+    /// When the first paid build comes out: an install older than this keeps
+    /// version 1 free. Set it with `enforced`; while nil, any Sweeter used
+    /// before its first paid build counts.
+    static let freeUntil: Date? = nil
 
     /// The edition a license must cover: licenses for v1 unlock 1.x (and the
     /// 0.x builds before it).
@@ -84,6 +90,8 @@ enum Licensing {
         case free
         case trial(ends: Date)
         case licensed(License)
+        /// Used Sweeter while it was free: version 1 stays free.
+        case early
         case expired
 
         var unlocked: Bool {
@@ -100,7 +108,35 @@ enum Licensing {
         if let key = Keychain.get(Keychain.license), let l = verify(key), l.edition >= edition {
             return .licensed(l)
         }
+        if early() { return .early }
         return trial(now: now)
+    }
+
+    /// Whether this Mac's Sweeter was used while it was free. Decided once,
+    /// at the first launch of a paid build, before the trial's clock starts,
+    /// from the settings the free builds saved; then kept in the Keychain,
+    /// so deleting those settings later loses nothing.
+    static func early(edition: Int = edition, settings: () -> [String: Any]? = savedSettings) -> Bool {
+        guard edition == 1 else { return false }
+        if Keychain.get(Keychain.early) != nil { return true }
+        guard Keychain.get(Keychain.trial) == nil, usedWhileFree(settings()) else { return false }
+        Keychain.set(Keychain.early, "1")
+        return true
+    }
+
+    /// Sweeter's page writes `firstOpenAt` (milliseconds) at its first open.
+    /// Settings without one are from before 0.19, when all of it was free.
+    static func usedWhileFree(_ settings: [String: Any]?, until: Date? = freeUntil) -> Bool {
+        guard let settings, !settings.isEmpty else { return false }
+        guard let first = settings["firstOpenAt"] as? Double, let until else { return true }
+        return first / 1000 < until.timeIntervalSince1970
+    }
+
+    /// Sweeter's settings as they are on disk (NativeStorage's file).
+    static func savedSettings() -> [String: Any]? {
+        let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Sweeter/storage.json")
+        guard let d = try? Data(contentsOf: file) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["settings"] as? [String: Any]
     }
 
     /// The trial: 14 days from the first launch of a paid build on this Mac
@@ -168,6 +204,7 @@ enum Licensing {
     enum Keychain {
         static let license = "license"
         static let trial = "trial"
+        static let early = "early"
         static let pending = "pending-checkout"
         private static let service = "fun.starl3xx.Sweeter"
 

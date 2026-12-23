@@ -182,8 +182,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             updates.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
             menu.insertItem(updates, at: menu.index(of: about) + 1)
             // A paid Sweeter: buying and entering a key (Licensing.swift).
-            // Not shown while Sweeter is free.
-            if Licensing.enforced {
+            // Not shown while Sweeter is free, or to who keeps it free.
+            if Licensing.enforced, Licensing.entitlement() != .early {
                 let at = menu.index(of: about) + 2
                 let buy = NSMenuItem(title: "Unlock Sweeter…", action: #selector(unlockSweeter), keyEquivalent: "")
                 buy.target = self

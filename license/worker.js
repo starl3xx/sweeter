@@ -13,10 +13,16 @@
 // holding the nonce can fetch it.
 //
 // Routes, under BASE:
-//   POST /checkout   {claim}       -> {url}  a Checkout Session for that Mac
+//   POST /checkout   {claim}       -> {url}  that Mac's Checkout Session: the
+//                                    open one if there is one, or a new one;
+//                                    {paid} or {processing} if it was used
 //   POST /webhook    (from Stripe) -> signs a key once a checkout is paid
 //   GET  /claim?nonce=…            -> {key}  for the Mac that holds the nonce
 //   GET  /thanks?session_id=…      -> the page Checkout returns to, with the key
+//
+// Stripe may send an event twice, late or out of order, so nothing here
+// trusts an event's contents: the session is fetched from Stripe again, and
+// a session's key is always the same key, however often it is signed.
 //
 // Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID,
 // LICENSE_SIGNING_KEY (Ed25519 private key, PKCS#8 DER, base64),
@@ -32,8 +38,9 @@ const EDITION = 1;
 const HEX64 = /^[0-9a-f]{64}$/;
 const SESSION = /^cs_(test|live)_[A-Za-z0-9]{8,200}$/;
 const CLAIM_TTL = 7 * 86400;
-// The first API version with Managed Payments.
-const STRIPE_VERSION = '2025-03-31.basil';
+// Which session a claim opened: well past the day a session stays open.
+const OPEN_TTL = 30 * 86400;
+const STRIPE_VERSION = '2026-12-16.endive';
 
 export default {
   async fetch(request, env) {
@@ -60,8 +67,23 @@ async function checkout(request, env, url) {
   } catch (e) {}
   const c = body && typeof body.claim === 'string' ? body.claim : '';
   if (!HEX64.test(c)) return json({ error: 'claim' }, 400);
+  // The Mac asked before (it quit, or gave up waiting): the same session
+  // again, never a second one that could be paid as well.
+  const before = await env.LICENSES.get('open:' + c);
+  if (before) {
+    const s = await retrieve(before, env);
+    if (s && s.status === 'open' && s.url) return json({ url: s.url });
+    if (s && isPaid(s)) {
+      await issue(s, env);
+      return json({ paid: true });
+    }
+    if (s && s.status === 'complete' && s.payment_intent && s.payment_intent.status === 'processing') return json({ processing: true });
+    // Expired, or its payment failed: a new one.
+  }
   const form = new URLSearchParams({
     mode: 'payment',
+    ui_mode: 'hosted_page',
+    integration_identifier: 'hosted_web_0001',
     'managed_payments[enabled]': 'true',
     'line_items[0][price]': env.STRIPE_PRICE_ID,
     'line_items[0][quantity]': '1',
@@ -71,39 +93,72 @@ async function checkout(request, env, url) {
     'metadata[product]': 'sweeter',
     'metadata[edition]': String(EDITION),
   });
-  const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Stripe-Version': STRIPE_VERSION, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form,
-  });
-  const s = await r.json();
-  if (!r.ok || !s.url) return json({ error: 'stripe' }, 502);
+  // Two requests at once, or one sent again, make one session.
+  const s = await stripe('/v1/checkout/sessions', env, { body: form, idempotency: 'sweeter-' + c + '-' + (before || 'first') });
+  if (!s || !s.url) return json({ error: 'stripe' }, 502);
+  await env.LICENSES.put('open:' + c, s.id, { expirationTtl: OPEN_TTL });
   return json({ url: s.url });
 }
 
-// Stripe's word that a checkout is paid: sign its key (once).
+// Stripe's word that a checkout is paid: sign its key.
 async function webhook(request, env) {
   const raw = await request.text();
   if (!(await stripeSigned(raw, request.headers.get('Stripe-Signature') || '', env.STRIPE_WEBHOOK_SECRET))) {
     return json({ error: 'signature' }, 400);
   }
   const event = JSON.parse(raw);
-  const s = event.data && event.data.object;
-  const paid = event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded';
-  if (paid && s && s.payment_status === 'paid' && s.metadata && s.metadata.product === 'sweeter') await issue(s, env);
+  const o = event.data && event.data.object;
+  const done = event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded';
+  if (done && o && o.metadata && o.metadata.product === 'sweeter' && SESSION.test(o.id || '')) {
+    // As it is now, not as the event had it. An error here answers 500, and
+    // Stripe sends the event again.
+    const s = await retrieve(o.id, env);
+    if (s && isPaid(s)) await issue(s, env);
+  }
   return json({ received: true });
 }
 
+function isPaid(s) {
+  return s.status === 'complete' && s.payment_status === 'paid' && !!s.metadata && s.metadata.product === 'sweeter';
+}
+
+// The session's key, made from the session alone: signing it again (a
+// repeated event, or the thanks page at the same moment) gives the same key.
 async function issue(session, env) {
-  let key = await env.LICENSES.get('session:' + session.id);
-  if (!key) {
-    key = await signLicense({ v: 1, id: crypto.randomUUID(), p: 'sweeter', e: EDITION, t: Math.floor(Date.now() / 1000) }, env.LICENSE_SIGNING_KEY);
-    await env.LICENSES.put('session:' + session.id, key);
-  }
+  const h = await sha256hex('sweeter-license:' + session.id);
+  const id = [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
+  const edition = Number(session.metadata.edition) || EDITION;
+  const key = await signLicense({ v: 1, id, p: 'sweeter', e: edition, t: session.created }, env.LICENSE_SIGNING_KEY);
+  await env.LICENSES.put('session:' + session.id, key);
   if (HEX64.test(session.client_reference_id || '')) {
     await env.LICENSES.put('claim:' + session.client_reference_id, key, { expirationTtl: CLAIM_TTL });
   }
   return key;
+}
+
+// A session as Stripe has it now; null when Stripe has none by that id.
+function retrieve(id, env) {
+  return stripe('/v1/checkout/sessions/' + id + '?expand[]=payment_intent', env);
+}
+
+// Throws unless Stripe answers, so "Stripe is down" is never taken for "no
+// such session".
+async function stripe(path, env, post) {
+  const headers = { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Stripe-Version': STRIPE_VERSION };
+  if (post) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    headers['Idempotency-Key'] = post.idempotency;
+  }
+  let r;
+  for (let i = 0; ; i++) {
+    r = await fetch('https://api.stripe.com' + path, { method: post ? 'POST' : 'GET', headers, body: post ? post.body : undefined });
+    // The same request is under way: its answer comes to this one as well.
+    if (r.status !== 409 || i === 4) break;
+    await new Promise((go) => setTimeout(go, 500));
+  }
+  if (r.status === 404 && !post) return null;
+  if (!r.ok) throw new Error('stripe ' + r.status);
+  return r.json();
 }
 
 // The key, for the Mac holding the nonce whose hash was the claim.
@@ -114,20 +169,27 @@ async function claim(url, env) {
   return key ? json({ key }) : json({ pending: true }, 404);
 }
 
-// Where Checkout returns: the key, for the buyer to keep. The session id
-// is Stripe's own and unguessable; the page waits for the webhook if it
-// hasn't arrived yet.
+// Where Checkout returns: the key, for the buyer to keep. The session id is
+// Stripe's own and unguessable. It doesn't wait for the webhook: if Stripe
+// says the session is paid, the key is signed here.
 async function thanks(url, env) {
   const sid = url.searchParams.get('session_id') || '';
   if (!SESSION.test(sid)) return text('Not found', 404);
-  const key = await env.LICENSES.get('session:' + sid);
-  const body = key
-    ? '<h1>Thank you!</h1><p>Sweeter unlocks on its own in a moment on the Mac you bought it from.</p>' +
-      '<p>Your license key. Keep it to unlock Sweeter on your other Macs (Sweeter ▸ Enter License Key…):</p>' +
-      '<p><code>' + escapeHtml(key) + '</code></p>'
-    : '<h1>Thank you!</h1><p>Finishing up. This page refreshes in a moment.</p>';
+  let key = await env.LICENSES.get('session:' + sid);
+  if (!key) {
+    const s = await retrieve(sid, env);
+    if (!s || !s.metadata || s.metadata.product !== 'sweeter' || s.status !== 'complete') return text('Not found', 404);
+    if (isPaid(s)) key = await issue(s, env);
+    else if (!s.payment_intent || s.payment_intent.status !== 'processing') return page('<h1>The payment didn’t go through</h1><p>You weren’t charged. Choose Unlock Sweeter… in Sweeter to try again.</p>');
+  }
+  if (!key) return page('<h1>Thank you!</h1><p>Your bank is still confirming the payment. Sweeter unlocks once it does; you can close this page.</p>');
+  return page('<h1>Thank you!</h1><p>Sweeter unlocks on its own, within a minute or so, on the Mac you bought it from.</p>' +
+    '<p>Your license key. Keep it to unlock Sweeter on your other Macs (Sweeter ▸ Enter License Key…):</p>' +
+    '<p><code>' + escapeHtml(key) + '</code></p>');
+}
+
+function page(body) {
   const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
-    (key ? '' : '<meta http-equiv="refresh" content="3">') +
     '<title>Sweeter</title><style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 16px;color:#1d1d1f}' +
     'code{display:block;word-break:break-all;background:#f2f2f4;padding:12px;border-radius:8px;font-size:13px;user-select:all}</style></head><body>' +
     body + '</body></html>';

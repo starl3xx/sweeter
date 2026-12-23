@@ -20,7 +20,7 @@ body:
     id: version
     attributes:
       label: Sweeter version
-      description: Sweeter ▸ About Sweeter, or the bottom of Preferences.
+      description: Sweeter ▸ About Sweeter shows it.
     validations:
       required: true
   - type: input

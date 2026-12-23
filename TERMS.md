@@ -36,7 +36,7 @@ The [Sweeter Privacy Policy](PRIVACY.md) explains what Sweeter keeps on your Mac
 
 ## Other services
 
-Sweeter works with services run by others: X, GitHub, DexScreener, and TelemetryDeck. Their own terms apply to them, and we are not responsible for them. Token prices and details come from DexScreener. They are for information only, can be late or wrong, and are not financial advice.
+Sweeter works with services run by others: X, GitHub, DexScreener, GeckoTerminal, PublicNode, GIPHY, and TelemetryDeck. Their own terms apply to them, and we are not responsible for them. Token prices and details come from DexScreener. They are for information only, can be late or wrong, and are not financial advice.
 
 ## No warranty
 

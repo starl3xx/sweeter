@@ -1,0 +1,45 @@
+# Each day: are the README, the GitHub page, https://starl3xx.fun/sweeter, and
+# the pictures on them right for the latest release? (scripts/public.js.) What
+# is out of date goes in one issue, which closes when it is all fixed.
+name: Public pages
+
+on:
+  schedule:
+    - cron: '41 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: public
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # Every tag: the website is read against the latest release's source.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The public pages are out of date
+        run: |
+          code=0
+          node scripts/public.js > found.md || code=$?
+          cat found.md
+          [ "$code" -le 1 ] || exit "$code"
+          issue=$(gh issue list --state open --author 'app/github-actions' --search "in:title \"$TITLE\"" --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ "$code" = 0 ]; then
+            [ -z "$issue" ] || gh issue close "$issue" --comment 'All of it is current again.'
+            exit 0
+          fi
+          { cat found.md; printf '\n\nFound by `node scripts/public.js`, which runs each day and closes this issue when the pages are current.\n'; } > body.md
+          if [ -n "$issue" ]; then gh issue edit "$issue" --body-file body.md
+          else gh issue create --title "$TITLE" --label documentation --body-file body.md; fi

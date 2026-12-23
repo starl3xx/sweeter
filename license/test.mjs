@@ -58,7 +58,8 @@ globalThis.fetch = async (u, init) => {
   if (init.method === 'GET' && url.pathname.endsWith('/sessions')) {
     // A list, a page of two at a time; the email exactly as typed.
     const q = url.searchParams;
-    const all = [...sessions.values()].filter((s) => (q.has('payment_intent') ? s.payment_intent && s.payment_intent.id === q.get('payment_intent') : s.customer_details && s.customer_details.email === q.get('customer_details[email]')));
+    const is = (name, v) => !q.has(name) || q.get(name) === v;
+    const all = [...sessions.values()].filter((s) => is('status', s.status) && is('payment_intent', s.payment_intent && s.payment_intent.id) && is('customer_details[email]', s.customer_details && s.customer_details.email));
     const from = q.has('starting_after') ? all.findIndex((s) => s.id === q.get('starting_after')) + 1 : 0;
     return answer({ data: all.slice(from, from + 2), has_more: all.length > from + 2 });
   }
@@ -280,6 +281,11 @@ await test('a lost key is made again from the purchase, by email or payment', as
   const all = await recover({ who: 'buyer@example.com', ...o });
   eq(all.map((p) => [p.id, p.problem, !!p.key]), [[first, '', true], ['cs_test_refund001', 'refunded', false]]);
   ok(report('x', all).includes(key) && report('x', all).includes('only to buyer@example.com'));
+  // Whatever capitals the buyer typed, and past the first page of purchases;
+  // one refunded under the address as given doesn't end the search.
+  sessions.get(first).customer_details = { email: 'Buyer@Example.com' };
+  for (const who of ['buyer@example.com', 'BUYER@example.com', 'Buyer@Example.com']) eq((await recover({ who, ...o })).filter((p) => p.key).map((p) => p.key), [key], who);
+  eq(await recover({ who: 'uyer@example.com', ...o }), []);
   const refunded = (await recover({ who: 'pi_2', ...o, anyway: true }))[0];
   ok(refunded.key && refunded.key !== key);
   ok(report('x@example.com', await recover({ who: 'x@example.com', ...o })).startsWith('No paid Sweeter purchase'));

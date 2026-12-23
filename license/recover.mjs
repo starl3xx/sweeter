@@ -41,17 +41,23 @@ async function sessions(who, stripeKey) {
   }
   const pay = /^pi_[A-Za-z0-9]+$/.test(who);
   if (!pay && !/^[^\s@]+@[^\s@]+$/.test(who)) throw new Error('Give an email address, or a pi_… or cs_… id.');
-  // Stripe matches the email as the buyer typed it; most mail apps show it
-  // in small letters.
   const found = new Map();
-  for (const w of pay ? [who] : new Set([who, who.toLowerCase()])) {
+  const search = async (filter, keep) => {
     for (let after = ''; ; ) {
-      const page = await get('', Object.assign({ limit: '100', 'expand[]': 'data.payment_intent.latest_charge', [pay ? 'payment_intent' : 'customer_details[email]']: w }, after ? { starting_after: after } : {}));
+      const page = await get('', { limit: '100', 'expand[]': 'data.payment_intent.latest_charge', ...filter, ...(after ? { starting_after: after } : {}) });
       const list = (page && page.data) || [];
-      for (const s of list) found.set(s.id, s);
+      for (const s of list) if (keep(s)) found.set(s.id, s);
       if (!page || !page.has_more || !list.length) break;
       after = list[list.length - 1].id;
     }
+  };
+  await search({ [pay ? 'payment_intent' : 'customer_details[email]']: who }, () => true);
+  // Stripe matches capitals in the email as the buyer typed them, and nobody
+  // remembers those: without a good purchase so far, look through them all.
+  const good = (s) => isPaid(s) && !((s.payment_intent && s.payment_intent.latest_charge) || {}).refunded;
+  if (!pay && ![...found.values()].some(good)) {
+    const same = who.toLowerCase();
+    await search({ status: 'complete' }, (s) => ((s.customer_details && s.customer_details.email) || '').toLowerCase() === same);
   }
   return [...found.values()];
 }

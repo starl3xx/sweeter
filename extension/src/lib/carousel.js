@@ -184,14 +184,30 @@
   // The one color of these pixels (RGBA bytes: a photo's top and bottom
   // edges), or '' when they are not one flat color. The middle value, not
   // the average: a line that touches the edge must not tint it.
+  const HIST = new Uint32Array(256);
   Sweeter.flatColor = (d) => {
-    const mid = [0, 1, 2, 3].map((c) => {
-      const v = [];
-      for (let i = c; i < d.length; i += 4) v.push(d[i]);
-      return v.sort((x, y) => x - y)[v.length >> 1];
-    });
+    const n = d.length >> 2;
+    if (!n) return '';
+    const half = n >> 1;
+    const mid = [0, 0, 0, 0];
+    for (let c = 0; c < 4; c++) {
+      HIST.fill(0);
+      for (let i = c; i < d.length; i += 4) HIST[d[i]]++;
+      let acc = 0;
+      for (let v = 0; v < 256; v++) {
+        acc += HIST[v];
+        if (acc > half) {
+          mid[c] = v;
+          break;
+        }
+      }
+    }
+    if (mid[3] <= 250) return '';
+    const m0 = mid[0], m1 = mid[1], m2 = mid[2], m3 = mid[3];
     let off = 0;
-    for (let i = 0; i < d.length; i += 4) if ([0, 1, 2, 3].some((c) => Math.abs(d[i + c] - mid[c]) > 12)) off++;
-    return off * 40 <= d.length && mid[3] > 250 ? 'rgb(' + mid.slice(0, 3).join(',') + ')' : '';
+    for (let i = 0; i < d.length; i += 4) {
+      if (Math.abs(d[i] - m0) > 12 || Math.abs(d[i + 1] - m1) > 12 || Math.abs(d[i + 2] - m2) > 12 || Math.abs(d[i + 3] - m3) > 12) off++;
+    }
+    return off * 40 <= d.length ? 'rgb(' + m0 + ',' + m1 + ',' + m2 + ')' : '';
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

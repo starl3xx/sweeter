@@ -295,7 +295,17 @@
         state = { active: saved.active || null, decks: saved.decks.filter((d) => d && d.id && Array.isArray(d.columns)), synced: 0, viewer: typeof saved.viewer === 'string' ? saved.viewer : null };
         emit();
       },
-      snapshot: () => JSON.parse(JSON.stringify({ active: state.active, decks: state.decks, viewer: state.viewer })),
+      snapshot: () => ({
+        active: state.active,
+        viewer: state.viewer,
+        decks: state.decks.map((d) => ({
+          id: d.id,
+          title: d.title,
+          icon: d.icon,
+          pinned: d.pinned,
+          columns: d.columns.map((c) => Object.assign({}, c)),
+        })),
+      }),
       // The signed-in account the model belongs to (a saved model is one
       // account’s; after an account switch it must not stand in).
       viewer: () => state.viewer,

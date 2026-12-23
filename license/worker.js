@@ -41,6 +41,41 @@ const CLAIM_TTL = 7 * 86400;
 // Which session a claim opened: well past the day a session stays open.
 const OPEN_TTL = 30 * 86400;
 const STRIPE_VERSION = '2026-12-16.endive';
+const STRIPE_TIMEOUT_MS = 10000;
+const MAX_CHECKOUT_BYTES = 4096;
+const MAX_WEBHOOK_BYTES = 262144;
+const ENC = new TextEncoder();
+const signingKeyCache = new Map();
+const hmacKeyCache = new Map();
+
+async function readBoundedText(request, maxBytes) {
+  const cl = Number(request.headers.get('content-length'));
+  if (Number.isFinite(cl) && cl > maxBytes) return null;
+  if (!request.body || typeof request.body.getReader !== 'function') {
+    const raw = await request.text();
+    return ENC.encode(raw).byteLength <= maxBytes ? raw : null;
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return new TextDecoder().decode(out);
+}
 
 export default {
   async fetch(request, env) {
@@ -61,9 +96,11 @@ export default {
 
 // A Checkout Session for the Mac that sent this claim.
 async function checkout(request, env, url) {
+  const raw = await readBoundedText(request, MAX_CHECKOUT_BYTES);
+  if (raw === null) return json({ error: 'too_large' }, 413);
   let body = null;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch (e) {}
   const c = body && typeof body.claim === 'string' ? body.claim : '';
   if (!HEX64.test(c)) return json({ error: 'claim' }, 400);
@@ -102,7 +139,8 @@ async function checkout(request, env, url) {
 
 // Stripe's word that a checkout is paid: sign its key.
 async function webhook(request, env) {
-  const raw = await request.text();
+  const raw = await readBoundedText(request, MAX_WEBHOOK_BYTES);
+  if (raw === null) return json({ error: 'too_large' }, 413);
   if (!(await stripeSigned(raw, request.headers.get('Stripe-Signature') || '', env.STRIPE_WEBHOOK_SECRET))) {
     return json({ error: 'signature' }, 400);
   }
@@ -129,10 +167,11 @@ async function issue(session, env) {
   const id = [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
   const edition = Number(session.metadata.edition) || EDITION;
   const key = await signLicense({ v: 1, id, p: 'sweeter', e: edition, t: session.created }, env.LICENSE_SIGNING_KEY);
-  await env.LICENSES.put('session:' + session.id, key);
+  const puts = [env.LICENSES.put('session:' + session.id, key)];
   if (HEX64.test(session.client_reference_id || '')) {
-    await env.LICENSES.put('claim:' + session.client_reference_id, key, { expirationTtl: CLAIM_TTL });
+    puts.push(env.LICENSES.put('claim:' + session.client_reference_id, key, { expirationTtl: CLAIM_TTL }));
   }
+  await Promise.all(puts);
   return key;
 }
 
@@ -161,7 +200,9 @@ async function stripe(path, env, post) {
   let waits = 0;
   let failures = 0;
   for (;;) {
-    r = await fetch('https://api.stripe.com' + path, { method: post ? 'POST' : 'GET', headers, body: post ? post.body : undefined });
+    const init = { method: post ? 'POST' : 'GET', headers, body: post ? post.body : undefined };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') init.signal = AbortSignal.timeout(STRIPE_TIMEOUT_MS);
+    r = await fetch('https://api.stripe.com' + path, init);
     // The same request is under way: its answer comes to this one as well.
     if (r.status === 409 && waits++ < 4) {
       await new Promise((go) => setTimeout(go, 500));
@@ -218,9 +259,29 @@ function page(body) {
 
 // ---------- signing and checking ----------
 
+async function getSigningKey(pkcs8Base64) {
+  let k = signingKeyCache.get(pkcs8Base64);
+  if (!k) {
+    k = await crypto.subtle.importKey('pkcs8', fromBase64(pkcs8Base64), { name: 'Ed25519' }, false, ['sign']);
+    if (signingKeyCache.size > 4) signingKeyCache.clear();
+    signingKeyCache.set(pkcs8Base64, k);
+  }
+  return k;
+}
+
+async function getHmacKey(secret) {
+  let k = hmacKeyCache.get(secret);
+  if (!k) {
+    k = await crypto.subtle.importKey('raw', ENC.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    if (hmacKeyCache.size > 4) hmacKeyCache.clear();
+    hmacKeyCache.set(secret, k);
+  }
+  return k;
+}
+
 export async function signLicense(payload, pkcs8Base64) {
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const key = await crypto.subtle.importKey('pkcs8', fromBase64(pkcs8Base64), { name: 'Ed25519' }, false, ['sign']);
+  const bytes = ENC.encode(JSON.stringify(payload));
+  const key = await getSigningKey(pkcs8Base64);
   const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, key, bytes));
   return 'SWEETER-' + base64url(bytes) + '.' + base64url(sig);
 }
@@ -232,8 +293,8 @@ export async function stripeSigned(raw, header, secret, now = Date.now()) {
   const t = (parts.find(([k]) => k === 't') || [])[1];
   const sigs = parts.filter(([k]) => k === 'v1').map(([, v]) => v);
   if (!t || !sigs.length || !secret || Math.abs(now / 1000 - Number(t)) > 300) return false;
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const mac = hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(t + '.' + raw))));
+  const key = await getHmacKey(secret);
+  const mac = hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, ENC.encode(t + '.' + raw))));
   return sigs.some((s) => same(s, mac));
 }
 
@@ -247,7 +308,7 @@ function same(a, b) {
 }
 
 async function sha256hex(s) {
-  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', ENC.encode(s))));
 }
 
 function hex(bytes) {

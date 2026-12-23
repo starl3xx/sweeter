@@ -25,6 +25,7 @@
     return '<a class="ca" href="https://dexscreener.com/search?q=' + encodeURIComponent(a) + '" target="_blank" rel="noopener noreferrer" data-ca="' + escapeHtml(a) + '" title="' + escapeHtml(a) + '">' + escapeHtml(a.slice(0, 6) + '…' + a.slice(-4)) + '</a>';
   }
   function plainLinked(s) {
+    if (s.length < 32) return plain(s);
     let out = '';
     let last = 0;
     CA.lastIndex = 0;
@@ -36,30 +37,43 @@
     return out + plain(s.slice(last));
   }
 
+  const HAS_SURROGATE = /[\uD800-\uDFFF]/;
+
   // opts.hideUrls: t.co URLs to drop (the quoted post’s permalink, media links).
   function richText(text, entities, range, opts) {
-    const cps = Array.from(String(text || ''));
+    const raw = String(text || '');
+    const bmp = !HAS_SURROGATE.test(raw);
+    const cps = bmp ? null : Array.from(raw);
+    const len = bmp ? raw.length : cps.length;
+    const sliceText = bmp ? (a, b) => raw.slice(a, b) : (a, b) => cps.slice(a, b).join('');
     const start = range ? range[0] : 0;
-    const end = range ? Math.min(range[1], cps.length) : cps.length;
-    const hide = new Set((opts && opts.hideUrls) || []);
+    const end = range ? Math.min(range[1], len) : len;
+    const hideList = opts && opts.hideUrls;
+    const hide = hideList && hideList.length ? new Set(hideList) : null;
     const spans = [];
     const e = entities || {};
     // Real bold and italic (a long post's richtext), as code point ranges
-    // {s, e, bold, italic}: a mask per code point (1 bold, 2 italic).
-    const mask = new Uint8Array(cps.length);
-    for (const r of (opts && opts.styles) || []) {
-      const bit = (r.bold ? 1 : 0) | (r.italic ? 2 : 0);
-      for (let i = Math.max(0, r.s); i < Math.min(cps.length, r.e); i++) mask[i] |= bit;
+    // {s, e, bold, italic}: only allocate a mask when styles are present.
+    const styles = opts && opts.styles && opts.styles.length ? opts.styles : null;
+    let mask = null;
+    if (styles) {
+      mask = new Uint8Array(len);
+      for (const r of styles) {
+        const bit = (r.bold ? 1 : 0) | (r.italic ? 2 : 0);
+        for (let i = Math.max(0, r.s); i < Math.min(len, r.e); i++) mask[i] |= bit;
+      }
     }
     const wrap = (html, m) => (m & 2 ? '<em>' : '') + (m & 1 ? '<strong>' : '') + html + (m & 1 ? '</strong>' : '') + (m & 2 ? '</em>' : '');
-    // Plain text from a to b, in runs of one style each.
-    const plain = (a, b) => {
+    // Plain text from a to b, in runs of one style each (fast-path when unstyled).
+    const plainRun = (a, b) => {
+      if (a >= b) return '';
+      if (!mask) return plainLinked(sliceText(a, b));
       let html = '';
       let i = a;
       while (i < b) {
         let j = i + 1;
         while (j < b && mask[j] === mask[i]) j++;
-        html += wrap(plainLinked(cps.slice(i, j).join('')), mask[i]);
+        html += wrap(plainLinked(sliceText(i, j)), mask[i]);
         i = j;
       }
       return html;
@@ -67,7 +81,7 @@
 
     for (const u of e.urls || []) {
       if (!u.indices) continue;
-      if (hide.has(u.url)) {
+      if (hide && hide.has(u.url)) {
         spans.push({ s: u.indices[0], e: u.indices[1], html: '' });
         continue;
       }
@@ -88,7 +102,7 @@
     }
     for (const m of e.user_mentions || []) {
       if (!m.indices) continue;
-      const shown = cps.slice(m.indices[0], m.indices[1]).join('') || '@' + m.screen_name;
+      const shown = sliceText(m.indices[0], m.indices[1]) || '@' + m.screen_name;
       spans.push({
         s: m.indices[0],
         e: m.indices[1],
@@ -137,18 +151,25 @@
     let pos = start;
     for (const sp of spans) {
       if (sp.s < pos || sp.s >= end) continue; // overlapping or outside the visible range
-      out += plain(pos, sp.s);
-      out += sp.html ? wrap(sp.html, mask[sp.s]) : '';
+      out += plainRun(pos, sp.s);
+      out += sp.html ? (mask ? wrap(sp.html, mask[sp.s]) : sp.html) : '';
       pos = Math.min(sp.e, end);
     }
-    if (pos < end) out += plain(pos, end);
+    if (pos < end) out += plainRun(pos, end);
     return out.replace(/^(\s|<br>)+|(\s|<br>)+$/g, '');
   }
 
   // Plain text for mute matching and previews. A smart tag reads as its
   // $TICKER, as on x.com.
   function plainText(text, range, entities) {
-    let cps = Array.from(String(text || ''));
+    const raw = String(text || '');
+    const rawTags = entities && entities.smarttags;
+    if (!HAS_SURROGATE.test(raw) && (!rawTags || !rawTags.length)) {
+      const s = range ? range[0] : 0;
+      const e = range ? range[1] : raw.length;
+      return unescapeEntities(raw.slice(s, e));
+    }
+    let cps = Array.from(raw);
     let s = range ? range[0] : 0;
     let e = range ? range[1] : cps.length;
     const tags = ((entities && entities.smarttags) || []).filter((t) => t.indices && t.tag && t.tag.info && t.tag.info.info && t.tag.info.info.ticker).sort((a, b) => b.indices[0] - a.indices[0]);

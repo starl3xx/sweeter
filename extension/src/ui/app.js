@@ -1061,22 +1061,59 @@
       return hit && Date.now() - hit.at < DEX_FRESH ? hit.body : null;
     };
     // Up to 30 addresses in one request; each address keeps its own pairs.
-    // Callers pass at most 30 (fillTickers splits longer lists).
+    // Callers pass at most 30 (fillTickers splits longer lists). Deduplicates
+    // overlapping in-flight requests and buckets pairs in O(P).
+    const dexPending = new Map(); // address -> Promise
     async function dexLookupMany(list) {
-      const want = [...new Set(list)].filter((a) => !dexFresh(a)).slice(0, 30);
-      if (want.length) {
-        let body;
-        if (native && native.dex) body = await native.dex(want.join(','));
-        else if (opts.dex) body = await opts.dex(want.join(','));
-        else throw new Error('no lookup');
-        if (typeof body === 'string') body = JSON.parse(body);
-        const pairs = (body && body.pairs) || [];
-        const at = Date.now();
-        for (const a of want) {
-          const key = (x) => (a.startsWith('0x') ? String(x || '').toLowerCase() === a.toLowerCase() : x === a);
-          dexCacheSet(a, { at, body: { pairs: pairs.filter((pr) => pr && ((pr.baseToken && key(pr.baseToken.address)) || (pr.quoteToken && key(pr.quoteToken.address)))) } });
-        }
+      const uniq = [...new Set(list)];
+      const joined = [];
+      const toFetch = [];
+      for (const a of uniq) {
+        if (dexFresh(a)) continue;
+        const inFlight = dexPending.get(a);
+        if (inFlight) joined.push(inFlight);
+        else if (toFetch.length < 30) toFetch.push(a);
       }
+      let ownReq = null;
+      if (toFetch.length) {
+        ownReq = (async () => {
+          let body;
+          if (native && native.dex) body = await native.dex(toFetch.join(','));
+          else if (opts.dex) body = await opts.dex(toFetch.join(','));
+          else throw new Error('no lookup');
+          if (typeof body === 'string') body = JSON.parse(body);
+          const pairs = (body && body.pairs) || [];
+          const byAddr = new Map();
+          const addPair = (addr, pr) => {
+            if (!addr) return;
+            const k = addr.startsWith('0x') ? addr.toLowerCase() : addr;
+            let arr = byAddr.get(k);
+            if (!arr) byAddr.set(k, (arr = []));
+            arr.push(pr);
+          };
+          for (const pr of pairs) {
+            if (!pr) continue;
+            const b = pr.baseToken && pr.baseToken.address;
+            const q = pr.quoteToken && pr.quoteToken.address;
+            addPair(b, pr);
+            if (q && q !== b) addPair(q, pr);
+          }
+          const at = Date.now();
+          for (const a of toFetch) {
+            const k = a.startsWith('0x') ? a.toLowerCase() : a;
+            dexCacheSet(a, { at, body: { pairs: byAddr.get(k) || [] } });
+          }
+        })().finally(() => {
+          for (const a of toFetch) if (dexPending.get(a) === ownReq) dexPending.delete(a);
+        });
+        for (const a of toFetch) dexPending.set(a, ownReq);
+      }
+      const [ownRes, joinedRes] = await Promise.all([
+        ownReq ? ownReq.then(() => ({ ok: true }), (err) => ({ ok: false, err })) : Promise.resolve(null),
+        joined.length ? Promise.allSettled(joined) : Promise.resolve([]),
+      ]);
+      if (ownRes && !ownRes.ok) throw ownRes.err;
+      if (!ownReq && joinedRes.length && joinedRes.every((r) => r.status === 'rejected')) throw joinedRes[0].reason;
       return list.map((a) => dexFresh(a) || (dexCache.get(a) || {}).body || { pairs: [] });
     }
     async function dexLookup(a) {
@@ -1107,6 +1144,21 @@
     // image). A token with neither keeps its letter.
     const logoCache = new Map(); // address -> data: URL, or '' for none
     const logoPending = new Set();
+    const logoFailedAt = new Map(); // address -> ms of last transient failure
+    const LOGO_RETRY_MS = 120000;
+    const logoQueue = [];
+    let logoActive = 0;
+    let geckoChain = Promise.resolve();
+    function drainLogos() {
+      while (logoActive < 3 && logoQueue.length) {
+        const job = logoQueue.shift();
+        logoActive++;
+        job().finally(() => {
+          logoActive--;
+          drainLogos();
+        });
+      }
+    }
     function logoUrl(u) {
       try {
         const x = new URL(u);
@@ -1125,23 +1177,41 @@
     const isData = (d) => /^data:image\/[a-z+.-]+;base64,/.test(d);
     async function tokenLogo(a, imageUrl, chain) {
       if (logoCache.has(a) || logoPending.has(a)) return paintLogo(a);
+      if (Date.now() - (logoFailedAt.get(a) || 0) < LOGO_RETRY_MS) return;
       const u = logoUrl(imageUrl || '');
       const dex = native && native.dexLogo ? native.dexLogo : opts.dexLogo;
       const gecko = native && native.geckoLogo ? native.geckoLogo : opts.geckoLogo;
       const net = Object.prototype.hasOwnProperty.call(GECKO_NETS, chain) ? GECKO_NETS[chain] : null;
       if (!(u && dex) && !(net && gecko)) return logoCache.set(a, '');
       logoPending.add(a);
-      let data = '';
-      try {
-        if (u && dex) data = String((await dex(u)) || '');
-      } catch (e) {}
-      try {
-        if (!isData(data) && net && gecko) data = String((await gecko(net, a)) || '');
-      } catch (e) {}
-      logoPending.delete(a);
-      logoCache.set(a, isData(data) ? data : '');
-      while (logoCache.size > 400) logoCache.delete(logoCache.keys().next().value);
-      paintLogo(a);
+      logoQueue.push(async () => {
+        let data = '';
+        let transient = false;
+        try {
+          if (u && dex) data = String((await dex(u)) || '');
+        } catch (e) {
+          transient = true;
+        }
+        if (!isData(data) && net && gecko) {
+          // Serialize GeckoTerminal lookups with short spacing to avoid 429 bursts.
+          const askGecko = () => gecko(net, a).then((res) => String(res || ''), () => { transient = true; return ''; });
+          const p = geckoChain.then(askGecko, askGecko);
+          geckoChain = p.then(() => new Promise((r) => setTimeout(r, 150)));
+          data = await p;
+        }
+        logoPending.delete(a);
+        if (isData(data)) {
+          logoFailedAt.delete(a);
+          logoCache.set(a, data);
+          while (logoCache.size > 400) logoCache.delete(logoCache.keys().next().value);
+          paintLogo(a);
+        } else {
+          // Cooldown before retrying instead of permanently caching empty on 429/network errors.
+          logoFailedAt.set(a, Date.now());
+          while (logoFailedAt.size > 400) logoFailedAt.delete(logoFailedAt.keys().next().value);
+        }
+      });
+      drainLogos();
     }
     // Every element showing this token (ticker cards, $TICKER pills, the
     // token card) takes the logo.
@@ -1220,11 +1290,41 @@
       await Promise.all([...group(() => true)].flatMap(([ch, list]) => tens(list).map((part) => chainAsk(ch, 'code', part).then((by) => part.forEach((a, i) => codes.set(ch + ' ' + a, by.get(i))), () => {}))));
       const infos = new Map();
       await Promise.all([...group((ch, a) => C.isContractCode(codes.get(ch + ' ' + a)))].flatMap(([ch, list]) => tens(list).map((part) => chainAsk(ch, 'evm', part).then((by) => part.forEach((a, i) => infos.set(ch + ' ' + a, C.evmKind(C.PROBE.map((_, j) => by.get(i * 8 + j))))), () => {}))));
-      // No contract on any chain: has the address been used (a wallet)?
-      const bare = new Set(evm.filter(([a, c]) => chainsOf(c).every((ch) => typeof codes.get(ch + ' ' + a) === 'string' && !C.isContractCode(codes.get(ch + ' ' + a)))).map(([a]) => a));
+      // No contract on any chain (and not already classified via EIP-7702 delegation):
+      // check whether the address has been used, probing Base + Ethereum first so
+      // active wallets avoid 5 unnecessary RPC POSTs across smaller L2s.
+      const bare = new Set(
+        evm
+          .filter(([a, c]) => {
+            const chs = chainsOf(c);
+            return chs.every((ch) => typeof codes.get(ch + ' ' + a) === 'string' && !C.isContractCode(codes.get(ch + ' ' + a))) &&
+              !chs.some((ch) => C.isDelegation(codes.get(ch + ' ' + a)));
+          })
+          .map(([a]) => a),
+      );
       const uses = new Map();
-      await Promise.all([...group((ch, a) => bare.has(a))].flatMap(([ch, list]) => tens(list).map((part) => chainAsk(ch, 'account', part).then((by) => part.forEach((a, i) => uses.set(ch + ' ' + a, C.used([by.get(i * 2), by.get(i * 2 + 1)]))), () => {}))));
-      for (const [a, c] of evm) kindCache.set(a, C.decide(chainsOf(c).map((ch) => ({ chain: ch, code: codes.get(ch + ' ' + a), info: infos.get(ch + ' ' + a), used: uses.get(ch + ' ' + a) }))));
+      const PRIMARY_EVM = new Set(['base', 'ethereum']);
+      const probeAccount = (pick) =>
+        Promise.all(
+          [...group(pick)].flatMap(([ch, list]) =>
+            tens(list).map((part) =>
+              chainAsk(ch, 'account', part).then(
+                (by) => part.forEach((a, i) => uses.set(ch + ' ' + a, C.used([by.get(i * 2), by.get(i * 2 + 1)]))),
+                () => {},
+              ),
+            ),
+          ),
+        );
+      await probeAccount((ch, a) => bare.has(a) && PRIMARY_EVM.has(ch));
+      const stillUnused = new Set([...bare].filter((a) => !uses.get('base ' + a) && !uses.get('ethereum ' + a)));
+      if (stillUnused.size) await probeAccount((ch, a) => stillUnused.has(a) && !PRIMARY_EVM.has(ch));
+      for (const [a, c] of evm) {
+        const chs = chainsOf(c);
+        const per = chs.map((ch) => ({ chain: ch, code: codes.get(ch + ' ' + a), info: infos.get(ch + ' ' + a), used: uses.get(ch + ' ' + a) }));
+        const decided = C.decide(per);
+        // Only cache null when every queried chain actually answered (don't freeze transient RPC timeouts).
+        if (decided || !per.some((p) => typeof p.code !== 'string')) kindCache.set(a, decided);
+      }
       // Solana (base58, untagged or tagged solana).
       const sol = entries.filter(([a, c]) => !a.startsWith('0x') && (!c || c === 'solana')).map(([a]) => a);
       await Promise.all(tens(sol).map((part) => chainAsk('solana', 'solana', part).then((by) => part.forEach((a, i) => {
@@ -1443,12 +1543,14 @@
       const failed = [];
       // Each batch paints as soon as it returns, so a slow later batch
       // never holds back prices already in hand.
-      const paint = (part, ok) => {
+      const paint = (part) => {
         for (const root of tickerRoots()) {
           for (const el of root.querySelectorAll('.tkc:not([data-filled])')) {
             if (!part.includes(el.dataset.ca)) continue;
-            if (ok) paintTicker(el);
-            else delete el.dataset.obs;
+            if (!paintTicker(el)) {
+              delete el.dataset.obs;
+              failed.push(el.dataset.ca);
+            }
           }
         }
       };
@@ -1456,11 +1558,8 @@
         const part = list.slice(i, i + 30);
         try {
           await dexLookupMany(part);
-          paint(part, true);
-        } catch (e) {
-          failed.push(...part);
-          paint(part, false);
-        }
+        } catch (e) {}
+        paint(part);
       }
       if (failed.length && !tkRetry) {
         tkRetry = setTimeout(() => {
@@ -3318,7 +3417,11 @@
         });
       }
       bootEl.classList.add('done');
-      setTimeout(() => bootEl.remove(), 600);
+      setTimeout(() => {
+        bootEl.remove();
+        // Free the 112 KB base64 boot sprite string once the splash is gone.
+        Sweeter.LOADER = null;
+      }, 600);
       for (const c of cols.values()) checkRead(c);
     }
 
@@ -3995,7 +4098,9 @@
       // stack there: close a conversation another of them has open.
       const mine = mapOf(c);
       for (const o of cols.values()) if (o !== c && o.detail && mapOf(o) && mine && mapOf(o).id === mine.id) dropDetail(o);
+      if (c.detail) store.unpinDetail(c.detail.id);
       const d = (c.detail = { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0 });
+      store.pinDetail(post.id);
       ensurePane(c);
       renderDetail(c, true);
       // Closed before X Pro found the post: X Pro opens nothing (still).
@@ -4141,6 +4246,7 @@
 
     // Sweeter’s pane only; X Pro’s stack is left for the caller.
     function dropDetail(c) {
+      if (c.detail) store.unpinDetail(c.detail.id);
       c.detail = null;
       if (c.dsb && c.dsb.destroy) {
         c.dsb.destroy();
@@ -4577,12 +4683,18 @@
       return !body || body.every((b) => b.t !== 'post' || !!embedded(b.id));
     }
 
+    function setReader(next) {
+      if (rd) store.unpinDetail(rd.id);
+      rd = next;
+      if (rd) store.pinDetail(rd.id);
+    }
+
     function openReader(post, key) {
       if (!post || !post.article) return;
       closePop();
       const token = ++rdToken;
       const full = articleOf(post.id);
-      rd = { id: post.id, post: full || post, key: key || null, state: full ? 'ready' : 'loading', token };
+      setReader({ id: post.id, post: full || post, key: key || null, state: full ? 'ready' : 'loading', token });
       rdBack.hidden = false;
       applyReaderStyle();
       renderReader(true);
@@ -4681,7 +4793,7 @@
       if (chain.length < 2) return;
       closePop();
       const t = threadArticle(chain);
-      rd = { id: chain[0].id, post: t.post, key: c.vid, state: 'ready', token: ++rdToken, find: (id) => t.quotes.get(id) || embedded(id) };
+      setReader({ id: chain[0].id, post: t.post, key: c.vid, state: 'ready', token: ++rdToken, find: (id) => t.quotes.get(id) || embedded(id) });
       rdBack.hidden = false;
       applyReaderStyle();
       renderReader(true);
@@ -4811,7 +4923,7 @@
 
     function closeReader() {
       if (!rd) return;
-      rd = null;
+      setReader(null);
       rdToken++;
       rdBack.hidden = true;
       for (const v of rdPage.querySelectorAll('video')) v.pause();
@@ -9996,7 +10108,7 @@
       for (const u of settings.atRecent || []) add(u, true);
       const mine = followsMine();
       if (mine) for (const u of mine.list.values()) add(u, true);
-      return { all: Array.from(all.values()), seen, at: Date.now() };
+      return { all: Array.from(all.values()), byHandle: all, seen, at: Date.now() };
     }
     // The people in what this post answers, nearest first.
     function atHere() {
@@ -10011,10 +10123,7 @@
     // null where no handle is typed.
     function atFind(text, caret) {
       const f = Sweeter.people.handleAt(text, caret);
-      if (!f) {
-        atKnown = null;
-        return null;
-      }
+      if (!f) return null;
       if (!atKnown || Date.now() - atKnown.at > AT_FRESH) atKnown = knownPeople();
       f.list = Sweeter.people.suggest(atKnown.all, f.q, { here: atHere(), recent: (settings.atRecent || []).map((u) => u.handle), me: viewer && viewer.handle, seen: atKnown.seen });
       // Nothing is chosen until a letter is typed: Return is still a new line.
@@ -10025,7 +10134,7 @@
       const known = handles.length ? atKnown || knownPeople() : null;
       for (const x of handles) {
         const hl = x.toLowerCase();
-        const u = known.all.find((k) => k.handle.toLowerCase() === hl) || { handle: x, name: x };
+        const u = (known.byHandle && known.byHandle.get(hl)) || known.all.find((k) => k.handle.toLowerCase() === hl) || { handle: x, name: x };
         const kept = { handle: u.handle, name: u.name || u.handle, avatar: u.avatar || '', badge: u.badge || null, square: !!u.square, following: !!u.following, followedBy: !!u.followedBy };
         settings.atRecent = [kept].concat((settings.atRecent || []).filter((k) => k.handle.toLowerCase() !== hl)).slice(0, AT_KEEP);
       }
@@ -10068,22 +10177,29 @@
         save({ follows: Sweeter.people.packFollows(followLists) });
       }, 2000);
     }
+    function sameFollowed(a, b) {
+      return a.handle === b.handle && a.name === b.name && a.avatar === b.avatar && a.badge === b.badge && a.square === b.square && a.following === b.following && a.followedBy === b.followedBy;
+    }
     // One person on the list, or off it.
-    function followsSet(u, on) {
+    function followsSet(u, on, skipSave) {
       const mine = followsMine();
-      if (!mine || !u || !/^\w{1,15}$/.test(u.handle || '')) return;
+      if (!mine || !u || !/^\w{1,15}$/.test(u.handle || '')) return false;
       const hl = u.handle.toLowerCase();
       const old = mine.list.get(hl);
       if (!on) {
-        if (mine.list.delete(hl)) followsSave();
-        return;
+        if (mine.list.delete(hl)) {
+          if (!skipSave) followsSave();
+          return true;
+        }
+        return false;
       }
-      if (followsAsked.has(hl) || Date.now() - (followsLeft.get(hl) || 0) < FOLLOWS_LEFT) return;
+      if (followsAsked.has(hl) || Date.now() - (followsLeft.get(hl) || 0) < FOLLOWS_LEFT) return false;
       const now = Sweeter.people.followed(u);
       if (!now.avatar && old) now.avatar = old.avatar;
-      if (old ? JSON.stringify(old) === JSON.stringify(now) : mine.list.size >= Sweeter.people.FOLLOWS_MAX) return;
+      if (old ? sameFollowed(old, now) : mine.list.size >= Sweeter.people.FOLLOWS_MAX) return false;
       mine.list.set(hl, now);
-      followsSave();
+      if (!skipSave) followsSave();
+      return true;
     }
     // Every loaded copy of a person says the same (the Mutuals filter and @
     // suggestions read it): posts, who reposted them, and rows of people.
@@ -10118,11 +10234,13 @@
       followsSet(u, on);
     }
     function followsSeen() {
+      if (document.hidden || macOccluded) return;
       const seen = new Set();
+      let dirty = false;
       const add = (u) => {
         if (!u || !u.following || seen.has(u.handle)) return;
         seen.add(u.handle);
-        followsSet(u, true);
+        if (followsSet(u, true, true)) dirty = true;
       };
       eachPost((p) => {
         if (p.unavailable) return;
@@ -10131,8 +10249,9 @@
       });
       for (const s of store.all()) for (const b of s.sorted) if (b.kind === 'person') add(b.person);
       for (const u of store.people()) add(u);
+      if (dirty) followsSave();
     }
-    const followsFree = () => settings.atFollows !== false && !prof && !compose && !macCmp && !rd && !colOp && !passthrough;
+    const followsFree = () => settings.visible && !document.hidden && settings.atFollows !== false && !prof && !compose && !macCmp && !rd && !colOp && !passthrough;
     // Loaded posts that name the reader, by them or to them: X Pro links to
     // their profile there. One a column, the newest, is enough.
     function followsNear(me) {
@@ -10181,7 +10300,7 @@
       const { people, whole } = store.followingOf(pr && pr.id);
       const all = r.ok && got.done && (people.size >= Sweeter.people.FOLLOWS_MAX || (!!pr && people.size >= (pr.followingCount || 0) * 0.9));
       if (all && Date.now() - whole < 864e5) mine.list = new Map();
-      for (const u of people.values()) followsSet(u, true);
+      for (const u of people.values()) followsSet(u, true, true);
       // A long list takes a few goes: the next goes on from here.
       const more = r.reason === 'closed' || (r.ok && r.capped && ++followsTries < 3);
       mine.next = Date.now() + FOLLOWS_AGAIN[all ? 'read' : more ? 'closed' : r.ok ? 'short' : 'failed'];
@@ -10190,7 +10309,10 @@
       if (native && native.log) native.log('following list: ' + (r.ok ? 'read' : r.reason) + ', ' + got.pages + ' pages' + (all ? ', all' : ''));
     }
     const followsInput = (e) => {
-      if (!e || e.isTrusted) lastInput = Date.now();
+      if (e && !e.isTrusted) return;
+      const now = Date.now();
+      if (e && e.type === 'pointermove' && now - lastInput < 2000) return;
+      lastInput = now;
     };
     for (const type of ['pointermove', 'pointerdown', 'wheel']) window.addEventListener(type, followsInput, { capture: true, passive: true });
     setInterval(() => {
@@ -14003,10 +14125,40 @@
       }
     }
     setInterval(() => refreshStamps(false), 30000);
+    // Watch X Pro's column container directly instead of forcing a full hidden-
+    // DOM layout via getBoundingClientRect() every 3 s while idle.
+    let deckObs = null;
+    let deckBox = null;
+    let deckRemapT = 0;
+    function watchDeckBox() {
+      const box = document.querySelector('[data-rfd-droppable-id="deck-columns"]');
+      if (box === deckBox && box && box.isConnected) return true;
+      if (deckObs) {
+        deckObs.disconnect();
+        deckObs = null;
+      }
+      deckBox = box;
+      if (!box || !('MutationObserver' in window)) return false;
+      deckObs = new MutationObserver(() => {
+        if (deckRemapT || !live()) return;
+        deckRemapT = setTimeout(() => {
+          deckRemapT = 0;
+          if (live() && remap(false)) for (const c of cols.values()) renderColumn(c, false);
+        }, 120);
+      });
+      deckObs.observe(box, { childList: true });
+      return true;
+    }
+    let lastIdleRemap = 0;
     setInterval(() => {
-      // Hidden: X Pro's layout is not scanned (it forces a full layout).
-      if (document.hidden) return;
-      if (settings.visible && remap(false)) for (const c of cols.values()) renderColumn(c, false);
+      // Hidden or occluded: skip layout scans.
+      if (document.hidden || macOccluded) return;
+      const attached = watchDeckBox();
+      const now = Date.now();
+      if (settings.visible && (!attached || now - lastIdleRemap >= 15000)) {
+        lastIdleRemap = now;
+        if (remap(false)) for (const c of cols.values()) renderColumn(c, false);
+      }
       paintMe();
       checkNewAlerts();
     }, 3000);

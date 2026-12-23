@@ -21,18 +21,43 @@
   }
 
   const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const WORD_SPLIT = /[^\p{L}\p{N}_]+/u;
+  // Cache folded handle + display-name words per person object so typing
+  // @handles across 5,000+ people avoids 5,000 NFD normalizes per keystroke.
+  const indexCache = new WeakMap();
+  function indexOf(p) {
+    let entry = indexCache.get(p);
+    if (entry && entry.handle === p.handle && entry.name === p.name) return entry;
+    const hl = p.handle.toLowerCase();
+    const name = p.name || '';
+    const words = name ? fold(name).split(WORD_SPLIT).filter(Boolean) : [];
+    entry = { handle: p.handle, name, hl, words };
+    indexCache.set(p, entry);
+    return entry;
+  }
 
   // How well a person matches: 4 the handle itself, 3 the start of the
   // handle or the name, 2 the start of a later word in the name, 1 inside
   // the handle, 0 not at all.
-  function match(p, q) {
+  function match(idx, q) {
     if (!q) return 3;
-    const hl = p.handle.toLowerCase();
+    const hl = idx.hl;
     if (hl === q) return 4;
-    const words = fold(p.name).split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
-    if (hl.startsWith(q) || (words[0] || '').startsWith(q)) return 3;
-    if (words.some((w) => w.startsWith(q))) return 2;
+    const words = idx.words;
+    if (hl.startsWith(q) || (words.length && words[0].startsWith(q))) return 3;
+    for (let i = 1; i < words.length; i++) if (words[i].startsWith(q)) return 2;
     return q.length > 1 && hl.includes(q) ? 1 : 0;
+  }
+
+  function cmpRow(a, b) {
+    return (
+      b.m - a.m ||
+      b.near - a.near ||
+      b.used - a.used ||
+      b.tie - a.tie ||
+      a.hl.length - b.hl.length ||
+      (a.hl < b.hl ? -1 : a.hl > b.hl ? 1 : 0)
+    );
   }
 
   // The people who match, best first. Each is { handle, name, following,
@@ -42,23 +67,37 @@
   function suggest(people, q, o) {
     o = o || {};
     const ql = String(q || '').toLowerCase();
+    const max = o.max || 6;
     const at = (list) => new Map((list || []).map((x, i) => [String(x).toLowerCase(), i]));
     const here = at(o.here);
     const recent = at(o.recent);
     const me = String(o.me || '').toLowerCase();
-    const rows = [];
-    for (const p of people) {
-      const hl = p.handle.toLowerCase();
+    // Bounded top-K insertion: keeps at most `max` sorted best rows in O(P * K)
+    // instead of allocating and sorting up to 5,000 matches just to slice 6.
+    const top = [];
+    for (let i = 0; i < people.length; i++) {
+      const p = people[i];
+      const idx = indexOf(p);
+      const hl = idx.hl;
       if (hl === me) continue;
-      const m = match(p, ql);
+      const m = match(idx, ql);
       if (!m) continue;
       const seen = (o.seen && o.seen.get(hl)) || 0;
       const near = here.has(hl) ? 1000 - here.get(hl) : 0;
       const used = recent.has(hl) ? 200 - recent.get(hl) : 0;
-      rows.push({ p, m, near, used, tie: (p.following ? 40 : 0) + (p.followedBy ? 20 : 0) + Math.min(19, seen) });
+      const row = { p, hl, m, near, used, tie: (p.following ? 40 : 0) + (p.followedBy ? 20 : 0) + Math.min(19, seen) };
+      if (top.length < max) {
+        let pos = top.length;
+        while (pos > 0 && cmpRow(row, top[pos - 1]) < 0) pos--;
+        top.splice(pos, 0, row);
+      } else if (cmpRow(row, top[max - 1]) < 0) {
+        let pos = max - 1;
+        while (pos > 0 && cmpRow(row, top[pos - 1]) < 0) pos--;
+        top.splice(pos, 0, row);
+        top.length = max;
+      }
     }
-    rows.sort((a, b) => b.m - a.m || b.near - a.near || b.used - a.used || b.tie - a.tie || a.p.handle.length - b.p.handle.length || (a.p.handle.toLowerCase() < b.p.handle.toLowerCase() ? -1 : 1));
-    return rows.slice(0, o.max || 6).map((r) => r.p);
+    return top.map((r) => r.p);
   }
 
   // The handles a post's text mentions, once each, as written.

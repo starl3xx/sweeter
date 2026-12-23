@@ -257,6 +257,11 @@ await test('stripeSigned takes any of several v1 signatures', async () => {
   ok(!(await stripeSigned('x', 't=' + t + ',v1=' + 'a'.repeat(64), 's')));
 });
 
+await test('oversized checkout and webhook bodies are rejected with 413', async () => {
+  eq((await call('/checkout', { method: 'POST', body: 'x'.repeat(5000) })).status, 413);
+  eq((await call('/webhook', { method: 'POST', body: 'x'.repeat(300000) })).status, 413);
+});
+
 if (process.argv[2]) {
   fs.writeFileSync(process.argv[2], JSON.stringify({ key, publicKey: rawPublic }));
 }

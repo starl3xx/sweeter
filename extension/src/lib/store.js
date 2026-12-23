@@ -34,8 +34,13 @@
     // Profiles Sweeter asked X Pro to open: the person (by lowercase handle)
     // and their timelines (by user id, then by X’s operation name, one per
     // profile tab). A watched user’s timelines never become columns.
+    const DETAILS_MAX = 30;
+    const PROFILES_MAX = 300;
+    const SPACES_MAX = 100;
     const profiles = new Map();
     const profileIds = new Map(); // user id -> lowercase handle
+    const handleIds = new Map(); // lowercase handle -> user id (retained across profile eviction)
+    const pinnedDetails = new Map(); // focal post id -> open sheet/reader refcount
     const timelines = new Map(); // user id -> Map(op -> { blocks, sorted })
     const watched = new Set();
     let timelineSeq = 0; // which of a person's timelines X Pro loaded last
@@ -210,7 +215,10 @@
         if (ins.type !== 'add') continue;
         for (const b of ins.blocks) {
           if (b.kind !== 'person' || !b.person) continue;
-          for (const x of [list].concat(runs)) x.people.set(b.person.handle.toLowerCase(), Sweeter.people.followed(b.person));
+          const hl = b.person.handle.toLowerCase();
+          const fp = Sweeter.people.followed(b.person);
+          list.people.set(hl, fp);
+          for (let i = 0; i < runs.length; i++) runs[i].people.set(hl, fp);
         }
         const bottom = String(ins.cursors.bottom || '');
         if (bottom) for (const r of runs) r.next.add(bottom);
@@ -245,7 +253,9 @@
         const was = spaces.get(sp.id);
         // X Pro asks again as a live Space's count changes: only a change is news.
         if (was && JSON.stringify(was) === JSON.stringify(sp)) return null;
+        spaces.delete(sp.id);
         spaces.set(sp.id, sp);
+        while (spaces.size > SPACES_MAX) spaces.delete(spaces.keys().next().value);
         emit('space:' + sp.id);
         return 'space:' + sp.id;
       }
@@ -347,11 +357,27 @@
         const pr = N.profile(msg.body);
         if (!pr) return null;
         const hl = pr.handle.toLowerCase();
+        const uidStr = pr.id ? String(pr.id) : null;
+        profiles.delete(hl);
         profiles.set(hl, pr);
-        profileIds.set(String(pr.id), hl);
+        if (uidStr) {
+          profileIds.set(uidStr, hl);
+          handleIds.set(hl, uidStr);
+        }
         if (expected.has(hl)) {
           expected.delete(hl);
-          watched.add(String(pr.id));
+          if (uidStr) watched.add(uidStr);
+        }
+        if (profiles.size > PROFILES_MAX) {
+          for (const oldest of profiles.keys()) {
+            if (profiles.size <= PROFILES_MAX) break;
+            if (oldest === hl || expected.has(oldest)) continue;
+            const oldPr = profiles.get(oldest);
+            const oid = oldPr && oldPr.id ? String(oldPr.id) : null;
+            if (oid && (watched.has(oid) || sources.has('user:' + oid) || sources.has('likes:' + oid))) continue;
+            profiles.delete(oldest);
+            if (oid) profileIds.delete(oid);
+          }
         }
         emit('profile:' + hl);
         return 'profile:' + hl;
@@ -370,7 +396,15 @@
           else if (ins.type === 'pin') t.pinned = ins.block;
         }
         t.sorted = Array.from(t.blocks.values()).sort((a, b) => compareSort(b.sortIndex, a.sortIndex));
-        if (t.pinned) t.sorted = [t.pinned].concat(t.sorted.filter((b) => b.key !== t.pinned.key));
+        if (t.sorted.length > MAX_BLOCKS) {
+          const pinKey = t.pinned ? t.pinned.key : null;
+          for (const b of t.sorted.slice(MAX_BLOCKS)) if (b.key !== pinKey) t.blocks.delete(b.key);
+          t.sorted.length = MAX_BLOCKS;
+        }
+        if (t.pinned) {
+          t.blocks.set(t.pinned.key, t.pinned);
+          t.sorted = [t.pinned].concat(t.sorted.filter((b) => b.key !== t.pinned.key));
+        }
         emit('timeline:' + uid);
         // Their profile column (if the deck has one) keeps getting posts
         // while the sheet is open: only the ones it lacks, so a sheet’s own
@@ -413,7 +447,14 @@
         }
         if (!d) return null;
         d.updated = Date.now();
+        details.delete(id);
         details.set(id, d);
+        if (details.size > DETAILS_MAX) {
+          for (const oldest of details.keys()) {
+            if (details.size <= DETAILS_MAX) break;
+            if (oldest !== id && !sources.has('conv:' + oldest) && !pinnedDetails.has(oldest)) details.delete(oldest);
+          }
+        }
         emit('detail:' + id);
         // A conversation column (declared by the UI) draws the same blocks.
         if (sources.has('conv:' + id)) {
@@ -465,7 +506,7 @@
             break;
         }
       }
-      resort(s);
+      if (changed) resort(s);
       // First sight of a column this session: a saved position (a time)
       // becomes this session’s sortIndex; with none, start “all read”,
       // except notifications, where X tells us what is unread.
@@ -647,12 +688,26 @@
       cs.updated = Date.now();
     }
 
+    function findBySort(sorted, target) {
+      let lo = 0;
+      let hi = sorted.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const c = compareSort(sorted[mid].sortIndex, target);
+        if (c === 0) return sorted[mid];
+        // sorted is descending by sortIndex.
+        if (c > 0) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return null;
+    }
+
     function markRead(key, sortIndex) {
       const s = sources.get(key);
       if (!s || !sortIndex) return false;
       if (s.readSort && compareSort(sortIndex, s.readSort) <= 0) return false;
       s.readSort = sortIndex;
-      const b = s.sorted.find((x) => x.sortIndex === String(sortIndex));
+      const b = findBySort(s.sorted, String(sortIndex));
       const t = b ? blockTime(s, b) : null;
       if (t != null && (!readPositions[key] || t > readPositions[key])) {
         readPositions[key] = t;
@@ -685,14 +740,50 @@
         return s && b ? blockTime(s, b) : null;
       },
       get: (key) => sources.get(key),
-      detail: (id) => details.get(String(id)) || null,
+      detail(id) {
+        const k = String(id);
+        const d = details.get(k);
+        if (d) {
+          details.delete(k);
+          details.set(k, d);
+        }
+        return d || null;
+      },
+      pinDetail(id) {
+        if (id == null) return;
+        const k = String(id);
+        pinnedDetails.set(k, (pinnedDetails.get(k) || 0) + 1);
+      },
+      unpinDetail(id) {
+        if (id == null) return;
+        const k = String(id);
+        const n = (pinnedDetails.get(k) || 0) - 1;
+        if (n > 0) pinnedDetails.set(k, n);
+        else pinnedDetails.delete(k);
+      },
       lastPosted: () => lastPosted,
       xDrafts: () => xDrafts,
       xSaved: () => xSaved,
       xScheduled: () => xScheduled,
       post: (id) => posts.get(String(id)) || null,
-      space: (id) => spaces.get(String(id)) || null,
-      profile: (handle) => profiles.get(String(handle).toLowerCase()) || null,
+      space(id) {
+        const k = String(id);
+        const sp = spaces.get(k);
+        if (sp) {
+          spaces.delete(k);
+          spaces.set(k, sp);
+        }
+        return sp || null;
+      },
+      profile(handle) {
+        const hl = String(handle).toLowerCase();
+        const pr = profiles.get(hl);
+        if (pr) {
+          profiles.delete(hl);
+          profiles.set(hl, pr);
+        }
+        return pr || null;
+      },
       // Route this person’s timelines to the profile, by id or (when only
       // the handle is known) once X Pro’s profile response names the id.
       watch(handle, id) {
@@ -741,8 +832,10 @@
       people: () => Array.from(profiles.values()),
       // The id of a person X Pro has shown, by handle.
       userId: (handle) => {
-        const pr = profiles.get(String(handle).toLowerCase());
-        return pr && pr.id ? String(pr.id) : null;
+        const hl = String(handle).toLowerCase();
+        const pr = profiles.get(hl);
+        if (pr && pr.id) return String(pr.id);
+        return handleIds.get(hl) || null;
       },
       // A source Sweeter makes itself (a merged column): its blocks come
       // from the UI, already deduplicated and numbered by post time.

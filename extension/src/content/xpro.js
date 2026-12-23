@@ -67,23 +67,32 @@
     return box.querySelector('[data-rfd-draggable-id="' + CSS.escape(id) + '"]');
   }
 
-  // A column that acts as another account (a delegate): Sweeter never
-  // presses anything inside it.
+  // Cache SideNav avatar node to avoid repeated DOM queries across columns in
+  // order()/isDelegated(), while always re-reading its live data-testid so an
+  // in-place account switch is reflected immediately.
+  let cachedViewerNode = null;
   function viewerHandle() {
-    const box = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]');
-    return box ? box.getAttribute('data-testid').slice('UserAvatar-Container-'.length).toLowerCase() : null;
+    let box = cachedViewerNode;
+    let tid = box && box.isConnected ? box.getAttribute('data-testid') || '' : '';
+    if (!tid.startsWith('UserAvatar-Container-') || !box.closest('[data-testid="SideNav_AccountSwitcher_Button"]')) {
+      box = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]');
+      cachedViewerNode = box;
+      tid = box ? box.getAttribute('data-testid') || '' : '';
+    }
+    return tid.startsWith('UserAvatar-Container-') ? tid.slice('UserAvatar-Container-'.length).toLowerCase() : null;
   }
   // The deck model order() last used, for the columns’ creators.
   let model = null;
   const paired = new Map(); // local-<uuid> wrapper id -> server column id, this session
   // Fails closed: with no signed-in handle to compare, nothing is written.
-  function isDelegated(wrap) {
+  function isDelegated(wrap, knownActingAs) {
     if (!wrap) return false;
     const me = viewerHandle();
     if (!me) return true;
     const id = wrap.getAttribute && wrap.getAttribute('data-rfd-draggable-id');
     const col = model && id ? model.column(id) : null;
     if (col && col.creator && col.creator !== me) return true;
+    if (knownActingAs !== undefined) return !!(knownActingAs && knownActingAs.toLowerCase() !== me);
     const av = wrap.querySelector('[aria-label="Delegate"] [data-testid^="UserAvatar-Container-"]');
     return !!(av && av.getAttribute('data-testid').slice('UserAvatar-Container-'.length).toLowerCase() !== me);
   }
@@ -168,7 +177,7 @@
     const used = new Set();
     const slots = domColumns()
       .filter((d) => !d.picker)
-      .map((dom) => ({ dom, key: null, id: dom.id, col: null, bound: false, delegated: isDelegated(dom.wrap) }));
+      .map((dom) => ({ dom, key: null, id: dom.id, col: null, bound: false, delegated: isDelegated(dom.wrap, dom.actingAs) }));
     for (const slot of slots) slot.col = decks && slot.id ? decks.column(slot.id) : null;
     // The deck on screen must be the model’s active deck before the model
     // may pair new columns or add columns X Pro has not mounted.
@@ -610,11 +619,15 @@
     if (selectText(e)) document.execCommand('delete');
   }
 
+  const POST_BTN_RE = /^\s*(Post|Reply|Post all|Reply all|Schedule|Update)\s*$/;
   function postButton(from) {
     let box = from;
     for (let i = 0; i < 40 && box; i++) {
+      // Fast-path X Pro's standard tweet submit buttons within this composer's ancestor.
+      const fast = box.querySelector('[data-testid="tweetButton"], [data-testid="tweetButtonInline"]');
+      if (fast && POST_BTN_RE.test(fast.textContent || '')) return fast;
       // “Schedule” once a time is set, “Update” in an edit (module 327189).
-      const b = Array.from(box.querySelectorAll('[role="button"], button')).find((x) => /^\s*(Post|Reply|Post all|Reply all|Schedule|Update)\s*$/.test(x.textContent || ''));
+      const b = Array.from(box.querySelectorAll('[role="button"], button')).find((x) => POST_BTN_RE.test(x.textContent || ''));
       if (b) return b;
       box = box.parentElement;
     }
@@ -1313,7 +1326,12 @@
     if (!(await waitFor(gifInput, 4000))) return { ok: false, reason: 'nogif' };
     if (gif.query) gifType(gif.query);
     const key = '/' + String(gif.id).replace(/^giphy_/, '') + '/';
-    const cell = await waitFor(() => Array.from(document.querySelectorAll('[data-testid="gifSearchGifImage"]')).find((x) => x.innerHTML.includes(key)), 8000);
+    const cell = await waitFor(() => Array.from(document.querySelectorAll('[data-testid="gifSearchGifImage"]')).find((x) => {
+      const img = x.querySelector('img');
+      if (img && (img.src || '').includes(key)) return true;
+      const bg = x.style && x.style.backgroundImage;
+      return !!(bg && bg.includes(key));
+    }), 8000);
     if (!cell) {
       await gifDialogClose();
       return { ok: false, reason: 'gifgone' };
@@ -2308,6 +2326,47 @@
   // (textarea[name=columnName], 25 characters). X Pro saves as it is typed.
   // X’s server keeps the last title when Rename is switched off, so an
   // empty name writes `fallback` (the column’s usual name) when there is one.
+  // Watches for a matching successful GraphQL op from recorder.js. Listening
+  // starts immediately so fast writes aren't missed, while the timeout starts
+  // only when wait(ms) is called.
+  function watchOp(op, match) {
+    let done = false;
+    let hit = false;
+    let waiter = null;
+    let timer = 0;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      hit = ok;
+      clearTimeout(timer);
+      window.removeEventListener('message', onMsg);
+      if (waiter) {
+        const w = waiter;
+        waiter = null;
+        w(ok);
+      }
+    };
+    const onMsg = (e) => {
+      const d = e.data;
+      if (e.source !== window || !d || d.__sweeter !== 1 || d.op !== op) return;
+      if (d.body && (d.body.__status || (Array.isArray(d.body.errors) && d.body.errors.length))) return;
+      if (!match || match(d)) finish(true);
+    };
+    window.addEventListener('message', onMsg);
+    return {
+      wait(ms) {
+        if (done) return Promise.resolve(hit);
+        return new Promise((resolve) => {
+          waiter = resolve;
+          timer = setTimeout(() => finish(false), ms);
+        });
+      },
+      cancel() {
+        finish(false);
+      },
+    };
+  }
+
   async function renameColumn(id, title, fallback) {
     if (isDelegated(columnWrap(id))) return { ok: false, reason: 'delegated' };
     const opened = await openDrawer(id);
@@ -2316,10 +2375,24 @@
       const w = () => columnWrap(id);
       const sw = w() && w().querySelector('input[role="switch"][aria-label="Rename column"]');
       if (!sw) return { ok: false, reason: 'norename' };
+      const colId = String(paired.get(id) || id);
+      const hasServerId = !colId.startsWith('local-');
+      const forCol = (d) => !!(d.vars && d.vars.columnId != null && String(d.vars.columnId) === colId);
       const want = String(title || fallback || '').trim().slice(0, 25);
       if (!want) {
-        if (sw.checked) sw.click();
-        await wait(1500);
+        if (!sw.checked) return { ok: true };
+        if (!hasServerId) {
+          sw.click();
+          await wait(1500);
+          return { ok: true };
+        }
+        const saved = watchOp('UpdateColumn', (d) => forCol(d) && !(d.vars.title && String(d.vars.title).trim()));
+        try {
+          sw.click();
+          await saved.wait(1500);
+        } finally {
+          saved.cancel();
+        }
         return { ok: true };
       }
       const wasOn = sw.checked;
@@ -2329,16 +2402,26 @@
         if (!wasOn && sw.checked) sw.click(); // put the switch back
         return { ok: false, reason: 'nofield' };
       }
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      box.focus();
-      set.call(box, want);
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      const t = await waitFor(() => {
-        const tw = w() && w().querySelector('[data-testid="column-title-wrapper"]');
-        return tw && tw.textContent.trim() === want;
-      }, 3000);
-      await wait(2500); // X Pro saved within about 2 s of typing (probe W7)
-      return t ? { ok: true } : { ok: false, reason: 'nochange' };
+      const saved = hasServerId
+        ? watchOp('UpdateColumn', (d) => forCol(d) && String(d.vars.title || '').trim() === want)
+        : null;
+      try {
+        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+        box.focus();
+        set.call(box, want);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        const t = await waitFor(() => {
+          const tw = w() && w().querySelector('[data-testid="column-title-wrapper"]');
+          return tw && tw.textContent.trim() === want;
+        }, 3000);
+        if (t) {
+          if (saved) await saved.wait(2500);
+          else await wait(2500);
+        }
+        return t ? { ok: true } : { ok: false, reason: 'nochange' };
+      } finally {
+        if (saved) saved.cancel();
+      }
     } finally {
       if (opened === 'opened') closeDrawer(id);
     }
@@ -2711,9 +2794,11 @@
       const keys = [[32, ' ']];
       for (let i = 0; i < Math.abs(delta); i++) keys.push(delta > 0 ? [40, 'ArrowDown'] : [38, 'ArrowUp']);
       keys.push([32, ' ']);
+      const t0 = Date.now();
       window.postMessage({ __sweeterKeys: 1, deck: id, keys }, location.origin);
       const moved = await waitFor(() => order() !== before, 1500 + keys.length * 160);
-      await wait(keys.length * 150 + 100);
+      const left = keys.length * 150 + 100 - (Date.now() - t0);
+      if (left > 0) await wait(left);
       if (!moved) {
         window.postMessage({ __sweeterKeys: 1, deck: id, keys: [[27, 'Escape']] }, location.origin);
         leaveDeckPage();

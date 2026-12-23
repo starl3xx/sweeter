@@ -141,6 +141,14 @@ function retrieve(id, env) {
   return stripe('/v1/checkout/sessions/' + id + '?expand[]=payment_intent', env);
 }
 
+// Stripe refuses a name used before with other details (the price has been
+// changed since).
+async function changed(r) {
+  if (r.status !== 400) return false;
+  const o = await r.clone().json().catch(() => null);
+  return !!o && !!o.error && o.error.type === 'idempotency_error';
+}
+
 // Throws unless Stripe answers, so "Stripe is down" is never taken for "no
 // such session".
 async function stripe(path, env, post) {
@@ -150,11 +158,23 @@ async function stripe(path, env, post) {
     headers['Idempotency-Key'] = post.idempotency;
   }
   let r;
-  for (let i = 0; ; i++) {
+  let waits = 0;
+  let failures = 0;
+  for (;;) {
     r = await fetch('https://api.stripe.com' + path, { method: post ? 'POST' : 'GET', headers, body: post ? post.body : undefined });
     // The same request is under way: its answer comes to this one as well.
-    if (r.status !== 409 || i === 4) break;
-    await new Promise((go) => setTimeout(go, 500));
+    if (r.status === 409 && waits++ < 4) {
+      await new Promise((go) => setTimeout(go, 500));
+      continue;
+    }
+    // Stripe keeps a failed answer for a day and gives it again. That is an
+    // earlier try's, whose session (if any) nobody was sent to: ask anew.
+    // Every try walks the same names, so two at once still make one.
+    if (post && !r.ok && failures < 20 && (r.headers.get('Idempotent-Replayed') === 'true' || (await changed(r)))) {
+      headers['Idempotency-Key'] = post.idempotency + '-' + ++failures;
+      continue;
+    }
+    break;
   }
   if (r.status === 404 && !post) return null;
   if (!r.ok) throw new Error('stripe ' + r.status);

@@ -44,7 +44,10 @@ const sent = [];
 const sessions = new Map();
 const byKey = new Map();
 let down = false;
+let failing = false; // Stripe answers, with an error it then keeps
 const busy = new Set();
+const failed500 = new Set();
+const mismatch = new Set();
 let made = 0;
 globalThis.fetch = async (u, init) => {
   const url = new URL(u);
@@ -58,6 +61,12 @@ globalThis.fetch = async (u, init) => {
   const idem = init.headers['Idempotency-Key'];
   // As Stripe does: the same request while the first is under way is a 409.
   if (busy.has(idem)) return answer({ error: { code: 'idempotency_key_in_use' } }, 409);
+  if (mismatch.has(idem)) return answer({ error: { type: 'idempotency_error' } }, 400);
+  if (failed500.has(idem)) return new Response('{}', { status: 500, headers: { 'Idempotent-Replayed': 'true' } });
+  if (failing) {
+    failed500.add(idem);
+    return answer({}, 500);
+  }
   if (!byKey.has(idem)) {
     busy.add(idem);
     await new Promise((go) => setTimeout(go, 50));
@@ -216,6 +225,22 @@ await test('the thanks page shows the key, before the webhook too', async () => 
   store.delete('session:' + first);
   ok((await (await call('/thanks?session_id=' + first)).text()).includes(key));
   for (const id of ['cs_test_zzzzzzzzzz', 'cs_test_other00001', 'cs_test_made000002', '<script>']) eq((await call('/thanks?session_id=' + id)).status, 404, id);
+});
+
+await test('an error Stripe keeps does not block the next try', async () => {
+  const o = newClaim();
+  const go = () => call('/checkout', { method: 'POST', body: JSON.stringify({ claim: o.claim }) });
+  failing = true;
+  eq([(await go()).status, (await go()).status], [500, 500]);
+  failing = false;
+  const before = made;
+  const [a, b] = await Promise.all([checkout(o.claim), checkout(o.claim)]);
+  ok(a.url && a.url === b.url, 'one checkout, for two tries at once');
+  eq(made, before + 1);
+  // The price changed after a failure: Stripe refuses the old name.
+  const n = newClaim();
+  mismatch.add('sweeter-' + n.claim + '-first');
+  ok((await checkout(n.claim)).url);
 });
 
 await test('a tampered key fails the signature', async () => {

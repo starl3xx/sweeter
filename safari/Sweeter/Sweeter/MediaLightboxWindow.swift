@@ -608,9 +608,9 @@ final class MediaLightboxController: NSObject, NSWindowDelegate {
             playerView.player = av
             seeking = startAt > 0 ? CMTime(seconds: startAt, preferredTimescale: 600) : nil
             if let to = seeking {
-                av.seek(to: to) { [weak self] done in
-                    // Cut short by another: the captions' stream has its place.
-                    DispatchQueue.main.async { if done, let self, self.player === av { self.seeking = nil } }
+                // There, or cut short by the reader's own seek, which counts.
+                av.seek(to: to) { [weak self] _ in
+                    DispatchQueue.main.async { if let self, self.player === av { self.seeking = nil } }
                 }
             }
             av.play()

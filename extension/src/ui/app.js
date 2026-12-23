@@ -5104,6 +5104,7 @@
     }
 
     function placePop(anchor) {
+      undoPop(); // the menu it takes the place of
       pop.hidden = false;
       const r = anchor.getBoundingClientRect();
       const w = pop.offsetWidth;
@@ -12180,6 +12181,9 @@
     // `pop.__undo`: what a menu left open in X Pro, if nothing is chosen.
     function closePop() {
       pop.hidden = true;
+      undoPop();
+    }
+    function undoPop() {
       const undo = pop.__undo;
       pop.__undo = null;
       if (undo) undo();

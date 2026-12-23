@@ -514,7 +514,14 @@
     const r = b.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
   };
-  const panelDone = () => Array.from(document.querySelectorAll('[aria-label="Done"]')).find((b) => !b.closest('[role="dialog"], [data-rfd-draggable-id]') && onScreen(b)) || null;
+  const panelDones = () => Array.from(document.querySelectorAll('[aria-label="Done"]')).filter((b) => !b.closest('[role="dialog"], [data-rfd-draggable-id]'));
+  const panelDone = () => panelDones().find(onScreen) || null;
+  // The same, once a panel that is sliding in or out has settled: Compose
+  // toggles the panel, so whether one is open must be known first.
+  async function panelUp() {
+    if (panelDones().length && !panelDone()) await waitFor(() => panelDone() || !panelDones().length, 800);
+    return panelDone();
+  }
   function composerDialog() {
     const loading = /^\/compose\//.test(location.pathname) ? ', [role="progressbar"]' : '';
     return dialogs().find((d) => dialogClose(d) && d.querySelector('[data-testid="toolBar"], [data-testid^="tweetTextarea_"]' + loading)) || null;
@@ -543,12 +550,13 @@
     }
     if (composerDialog()) return false;
     // The panel is the right place for a new post, open or still loading.
-    if (kind === 'new' && (composerOpen() || (panelDone() && (await waitFor(composerOpen, COMPOSER_MS))))) return true;
+    if (kind === 'new' && (composerOpen() || ((await panelUp()) && (await waitFor(composerOpen, COMPOSER_MS))))) return true;
     if (panelDone()) {
       panelDone().click();
       await waitFor(() => !panelDone(), 800);
-      if (kind !== 'new' && panelDone()) aside = {};
     }
+    // On screen or not: one sliding in could still load its text box.
+    if (kind !== 'new' && panelDones().length) aside = {};
     return true;
   }
   // before: the dialogs that were up before the press, which stay.
@@ -2021,9 +2029,8 @@
   async function panelHolds() {
     const b = document.querySelector('[role="button"][aria-label="Compose post"], [data-testid="SideNav_NewTweet_Button"]');
     if (!b) return null;
-    // The button toggles the panel: one still loading is waited for.
-    if (panelDone()) await waitFor(editor, COMPOSER_MS);
-    if (!editor()) b.click();
+    // The button toggles the panel: one already up is only waited for.
+    if (!(await panelUp())) b.click();
     const ed = await waitFor(editor, COMPOSER_MS);
     if (!ed) return null;
     const root = composerRoot();

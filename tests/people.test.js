@@ -72,6 +72,6 @@ test('mentions in a post being written, as X links them', () => {
   eq(at('mail a@b.co, @, @@x, #@y, @sixteen_letters_'), []);
   const s = 'https://medium.com/@me and @you';
   eq(at(s, globalThis.Sweeter.text.draftLinks(s)), ['@you']);
-  // Addresses draftLinks leaves out.
-  eq(at('HTTPS://medium.com/@me see:medium.com/@me @you'), ['@you']);
+  const u = 'HTTPS://medium.com/@me see:medium.com/@me index.html/@amy @you';
+  eq(at(u, globalThis.Sweeter.text.draftLinks(u)), ['@amy', '@you']);
 });

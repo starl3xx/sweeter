@@ -403,6 +403,8 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var sending = false {
         didSet { if sending != oldValue { showSending() } }
     }
+    /// Post was pressed while a photo is still being fitted or split.
+    private var held = false
     private let countDivider = NSBox()
     /// Bytes are on their way to the page: nothing else may start, whatever
     /// a late state says.
@@ -1046,7 +1048,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         if uploading { return }
         busy = s.busy
         // X Pro's image question holds the post until it is answered.
-        sending = busy && s.ask.isEmpty
+        sending = held || (busy && s.ask.isEmpty)
         statusLabel.stringValue = s.status
         statusLabel.textColor = s.invalid ? .systemRed : SweeterColor.secondary
         statusLabel.toolTip = s.status.isEmpty ? nil : s.status
@@ -1281,20 +1283,11 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             if on { links.append(r) }
             i = max(i + 1, NSMaxRange(r))
         }
-        let handles = (Self.mention?.matches(in: text, range: all).map(\.range) ?? []).filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } && !Self.inAddress(text as NSString, h.location) }
+        let handles = (Self.mention?.matches(in: text, range: all).map(\.range) ?? []).filter { h in !links.contains { NSIntersectionRange($0, h).length > 0 } }
         for r in links + handles { lm.addTemporaryAttribute(.foregroundColor, value: SweeterColor.link, forCharacterRange: r) }
     }
     /// The page's rule for a mention (people.js mentionRanges).
     private static let mention = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_!#$%&*@＠])@[A-Za-z0-9_]{1,15}(?![A-Za-z0-9_@＠])")
-
-    /// An @ in an address the page's links leave out (HTTPS://, or after a colon).
-    private static func inAddress(_ text: NSString, _ at: Int) -> Bool {
-        let from = max(0, at - 300)
-        let space = text.rangeOfCharacter(from: .whitespacesAndNewlines, options: .backwards, range: NSRange(location: from, length: at - from))
-        let start = space.location == NSNotFound ? from : NSMaxRange(space)
-        let word = text.substring(with: NSRange(location: start, length: at - start))
-        return word.range(of: #"://|[A-Za-z0-9]\.[A-Za-z]{2,24}(:\d+)?[/?#]"#, options: .regularExpression) != nil
-    }
 
     private var lastCard: ComposeState.Card?
     private var cardToken = 0
@@ -1739,9 +1732,24 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         if lost { say("A quote post can’t have a poll, so the poll of the post that is now first was removed.") } else { sync() }
     }
 
+    /// The held post isn't going out: Post is back.
+    private func letGo() {
+        guard held else { return }
+        held = false
+        sending = false
+    }
+
     @objc private func post() {
         guard isOpen, !busy else { return }
-        if waits(sends: true, { [weak self] in self?.post() }) { return }
+        guard !held else { return }
+        if waits(sends: true, { [weak self] in
+            self?.held = false
+            self?.post()
+        }) {
+            held = true
+            sending = true
+            return
+        }
         withMedia("post", draft())
     }
 
@@ -1800,6 +1808,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         uploadRun += 1
         uploading = false
         busy = false
+        held = false
         sending = false
         spinner.stopAnimation(nil)
     }
@@ -2005,9 +2014,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             let after = self.afterChange
             self.afterChange = []
             // Another draft is open, or none: a close that waited is off too.
-            guard self.isOpen, self.key == key else { return self.savingToClose = false }
+            guard self.isOpen, self.key == key else {
+                self.letGo()
+                return self.savingToClose = false
+            }
             // One at a time: the rest wait for the bytes a Save sends.
             let go = { (sends: Bool) in
+                if !sends { self.letGo() }
                 for next in after where sends || !next.sends {
                     if self.uploading { self.afterBytes.append(next.then) } else { next.then() }
                 }
@@ -2252,6 +2265,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         closingFromPage = false
         closeDecided = false
         busy = false
+        held = false
         sending = false
         userSized = false
         textHeight.isActive = false

@@ -109,16 +109,13 @@
 
   // Where a post being written mentions someone, as X will link it: [start,
   // end) in UTF-16 units. “.@name” counts; an email address and a handle too
-  // long for X don't, nor does one in an address: links are draftLinks' ranges,
-  // and IN_ADDRESS knows those it leaves out (HTTPS://, or after a colon).
-  const IN_ADDRESS = /:\/\/|[a-z0-9]\.[a-z]{2,24}(:\d+)?[/?#]/i;
+  // long for X don't. links: draftLinks' ranges, whose @ is the address's.
   function mentionRanges(text, links) {
     const out = [];
     for (const m of String(text || '').matchAll(/(^|[^\w!#$%&*@＠])@\w{1,15}(?![\w@＠])/g)) {
       const start = m.index + m[1].length;
       const end = m.index + m[0].length;
-      const word = /\S*$/.exec(m.input.slice(Math.max(0, start - 300), start))[0];
-      if (!IN_ADDRESS.test(word) && !(links || []).some((l) => start < l.end && end > l.start)) out.push({ start, end });
+      if (!(links || []).some((l) => start < l.end && end > l.start)) out.push({ start, end });
     }
     return out;
   }

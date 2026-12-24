@@ -102,6 +102,23 @@ test('pager: a redraw is not a scroll', () => {
   eq(t.asks, 1);
 });
 
+test('pager: a list drawn for the first time starts where that draw left it', () => {
+  const t = rig();
+  t.id = 'b';
+  t.box.scrollTop = 25000;
+  t.pager.drawn(25000);
+  t.box.scrollTop = 26100; // 3100 px from the end
+  t.pager.scrolled();
+  eq(t.asks, 1, 'a scroll down, not up');
+  const up = rig();
+  up.id = 'b';
+  up.box.scrollTop = 26500;
+  up.pager.drawn(-2000);
+  up.box.scrollTop = 26400;
+  up.pager.scrolled();
+  eq(up.asks, 0, 'a scroll up, not down');
+});
+
 test('pager: nothing came: it says so no longer, and only a scroll asks again', () => {
   const t = rig();
   t.to(500);

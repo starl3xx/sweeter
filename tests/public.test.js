@@ -66,6 +66,44 @@ test('public: pictures of a version that is not out yet are not old', () => {
   eq(old('1.1.0', { known: true, lines: 500, files: ['styles.js'] }), 1);
 });
 
+test('public: the pictures of Settings are this Settings, and the website has the same', () => {
+  const shot = (id) => Buffer.from('a picture of ' + id);
+  const name = (id) => '/shots/sweeter-set-' + id + '.' + require('crypto').createHash('sha256').update(shot(id)).digest('hex').slice(0, 8) + '.webp';
+  const html = F.panes.map((p) => name(p.id)).join(' ');
+  const old = Object.assign({}, F, { settings: 'before' });
+  const check = (settings, page, f, next, read) => P.settingsPictures({ settings }, page, f, next, read || shot);
+  eq(check(F.settings, html, F, F), []);
+  eq(check('before', html, F, F).length, 1);
+  // Drawn ahead of the release that ships them: they are not old.
+  eq(check(F.settings, html, old, F), []);
+  ok(check(F.settings, html.replace(name('media'), ''), F, F)[0].includes('(Media)'));
+  ok(check(F.settings, html, F, F, (id) => id !== 'keys' && shot(id))[0].includes('Keyboard'));
+  // The README's own are there, one for each page.
+  eq(P.settingsPictures({ settings: F.settings }, '', F, F), []);
+});
+
+test('public: only what Settings draws makes its pictures old', () => {
+  const read = (file, change) => (f) => f === file ? change(P.disk(f)) : P.disk(f);
+  const same = (file, change) => P.facts(read(file, change)).settings === F.settings;
+  const app = 'extension/src/ui/app.js';
+  ok(same(app, (s) => s + '\n// more'), 'the rest of app.js');
+  const moved = (what, from, to) => {
+    ok(P.disk(app).includes(from), what + ' is still in app.js');
+    ok(!same(app, (s) => s.replace(from, to)), what);
+  };
+  moved('a row', "text: 'Round avatars'", "text: 'Circles'");
+  moved('a default', '    fontSize: 14,', '    fontSize: 15,');
+  moved('a hint', 'A layout is Sweeter', 'A layout was Sweeter');
+  moved('which rows show', "const rowIdle = (r) => r.k === 'size' && !sizedMode()", 'const rowIdle = (r) => false');
+  moved('how long a mute lasts', "forever: 'Forever'", "forever: 'Always'");
+  moved('which keys may move', "const REBIND = { j: 'next post',", 'const REBIND = {');
+  moved('how keys show', "return [shown, d, def === '-' ? '' : def];", 'return [shown, d, def];');
+  moved('what the page sends', 'criteria: XF.CRITERIA,', 'criteria: [],');
+  moved('what becomes of a saved setting', 'if (!settings.gifsV2) settings.autoplayGifs = false;', '');
+  moved('and of the compose window', 'settings.composeNative = true;', '');
+  ok(!same('safari/Sweeter/Sweeter/SettingsWindow.swift', (s) => s.replace('.formStyle(.grouped)', '')), 'the window');
+});
+
 test('public: a change in the app is listed until the words are reviewed', () => {
   const now = P.lines(F);
   eq(P.words({ words: { facts: now } }, F, F), []);

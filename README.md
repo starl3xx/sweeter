@@ -76,7 +76,7 @@ Every switch lives in Sweeter’s native macOS Settings window (<code>⌘,</code
   <tr>
     <td width="50%" align="center" valign="top">
       <img src="design/shots/settings-general.webp" alt="Sweeter General Settings: five themes, appearance, accent colors, pure black OLED mode, font size, density, and column width" width="460" /><br />
-      <sub><strong>General</strong>: themes, accents, OLED black, density, sounds, accounts &amp; browsers</sub>
+      <sub><strong>General</strong>: themes, accents, OLED black, density, sounds, accounts, browsers &amp; saved posts</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="design/shots/settings-media.webp" alt="Sweeter Media Settings: Row/Grid/Small/None media styles, live photo/video height slider, autoplay, link previews, and native compose" width="460" /><br />

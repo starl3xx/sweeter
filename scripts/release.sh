@@ -50,8 +50,12 @@ node "$ROOT/tests/run.js"
 
 # The README, the GitHub page, https://starl3xx.fun/sweeter, and the pictures
 # on them, against this version (scripts/public.js). Fix what it lists, or
-# release first and fix the website right after: SWEETER_PUBLIC_LATER=1.
-if ! node "$ROOT/scripts/public.js" --release; then
+# release first and fix the website right after: SWEETER_PUBLIC_LATER=1. The
+# pictures of Settings are drawn again and compared, off screen.
+CURRENT=1
+"$ROOT/scripts/settings-shots.sh" --check || CURRENT=
+node "$ROOT/scripts/public.js" --release || CURRENT=
+if [ -z "$CURRENT" ]; then
   [ -n "${SWEETER_PUBLIC_LATER:-}" ] || { echo "error: the public pages are out of date (above). SWEETER_PUBLIC_LATER=1 releases anyway." >&2; exit 1; }
 fi
 

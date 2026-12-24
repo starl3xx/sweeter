@@ -320,7 +320,7 @@
   // id): X Pro links it to its search.
   async function openTag(o) {
     const bio = o.id ? null : (profileStack(String(o.who).toLowerCase()) || document.createElement('i')).querySelector('[data-testid="UserDescription"]');
-    const r = o.id ? await reveal(o.id, o.mapping, o.hint) : bio && { art: bio, restore() {} };
+    const r = o.id ? await reveal(o.id, o.mapping, o.hint, o.still) : bio && { art: bio, restore() {} };
     if (!r) return { ok: false, reason: 'notfound' };
     const want = o.tag.toLowerCase();
     const link = Array.from(r.art.querySelectorAll('a[href]')).find((a) => {
@@ -407,10 +407,13 @@
   // has for them, or its menu.
   async function openActivity(o) {
     const end = '/status/' + o.id + '/' + o.what;
-    const r = await reveal(o.id, o.mapping, o.hint);
+    const r = await reveal(o.id, o.mapping, o.hint, o.still);
     if (!r) return { ok: false, reason: 'notfound' };
     const link = Array.from(r.art.querySelectorAll('a[href]')).find((a) => (hrefPath(a) || {}).pathname && hrefPath(a).pathname.toLowerCase().endsWith(end));
-    if (o.still && !o.still()) return { ok: false, reason: 'closed' };
+    if (o.still && !o.still()) {
+      r.restore();
+      return { ok: false, reason: 'closed' };
+    }
     if (link) {
       link.click();
       return { ok: true };
@@ -492,20 +495,53 @@
     const sc = findScroller(scope.querySelector('[data-testid="multi-column-layout-column-content"]') || scope);
     const start = sc ? sc.scrollTop : 0;
     if (!cell && sc) {
-      const step = Math.round(sc.clientHeight * 0.8);
-      const at = async (top) => {
-        sc.scrollTop = Math.max(0, Math.min(top, sc.scrollHeight - sc.clientHeight));
-        await wait(90);
+      const step = Math.max(120, Math.round(sc.clientHeight * 0.8));
+      const tried = new Set();
+      const at = async (top, settleMs) => {
+        if (gone()) return;
+        const maxTop = Math.max(0, sc.scrollHeight - sc.clientHeight);
+        const clamped = Math.max(0, Math.min(top, maxTop));
+        const bucket = Math.round(clamped / 24);
+        if (tried.has(bucket)) return;
+        sc.scrollTop = clamped;
+        await nextFrame();
+        if (gone()) return;
         cell = find();
+        if (cell) return;
+        await wait(settleMs);
+        if (gone()) return;
+        cell = find();
+        if (!cell) tried.add(bucket);
       };
       // Outward from where Sweeter has it, then the whole column.
-      const from = typeof o.hint === 'number' ? o.hint * sc.scrollHeight - sc.clientHeight / 2 : 0;
-      for (let i = 0; !cell && !gone() && i <= 12; i++) {
-        await at(from + i * step);
-        if (!cell && i && from - (i - 1) * step > 0) await at(from - i * step);
+      if (typeof o.hint === 'number' && isFinite(o.hint)) {
+        if (o.hint <= 0.08) await at(0, 35);
+        if (!cell && !gone()) {
+          const from = o.hint * sc.scrollHeight - sc.clientHeight / 2;
+          await at(from, 35);
+          let hitTop = from <= 0;
+          let hitBot = from >= sc.scrollHeight - sc.clientHeight;
+          for (let i = 1; !cell && !gone() && i <= 12 && (!hitTop || !hitBot); i++) {
+            const down = from + i * step;
+            const up = from - i * step;
+            if (!hitBot) {
+              await at(down, 35);
+              if (down >= sc.scrollHeight - sc.clientHeight) hitBot = true;
+            }
+            if (!cell && !gone() && !hitTop) {
+              await at(up, 35);
+              if (up <= 0) hitTop = true;
+            }
+          }
+        }
       }
-      if (!cell && !gone()) await at(0);
-      for (let i = 0; !cell && !gone() && i < 60 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2; i++) await at(sc.scrollTop + step);
+      if (!cell && !gone()) {
+        tried.clear();
+        await at(0, 75);
+        for (let pos = step, i = 0; !cell && !gone() && i < 60 && pos <= Math.max(0, sc.scrollHeight - sc.clientHeight) + step; pos += step, i++) {
+          await at(pos, 75);
+        }
+      }
     }
     if (!cell || gone()) {
       if (sc) sc.scrollTop = start;
@@ -750,14 +786,29 @@
   // button carries aria-label “Compose post”.
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Synced to 1 display frame when visible, capped at 24 ms so an occluded
+  // WKWebView (e.g. acting from a pop-out) never stalls on rAF throttling.
+  const nextFrame = () =>
+    new Promise((res) => {
+      if (typeof requestAnimationFrame !== 'function' || (typeof document !== 'undefined' && document.hidden)) return setTimeout(res, 16);
+      let done = false;
+      const fin = () => {
+        if (done) return;
+        done = true;
+        res();
+      };
+      requestAnimationFrame(fin);
+      setTimeout(fin, 24);
+    });
 
   async function waitFor(fn, ms) {
     const t0 = Date.now();
+    let ticks = 0;
     for (;;) {
       const v = fn();
       if (v) return v;
       if (Date.now() - t0 > ms) return null;
-      await wait(60);
+      await (ticks++ < 4 ? nextFrame() : wait(50));
     }
   }
 
@@ -796,7 +847,6 @@
     await listAway();
     return revealNow(id, mapping, hint, still);
   }
-  const nextFrame = () => new Promise((res) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(res) : setTimeout(res, 16)));
   // `still` (optional): false ends the search, and the column goes back.
   async function revealNow(id, mapping, hint, still) {
     const scope = scopeOf(mapping);
@@ -2400,29 +2450,33 @@
   // slow to draw the person in time.
   async function openProfile(o) {
     await listAway();
+    if (o.still && !o.still()) return { ok: false, reason: 'closed' };
     const h = String(o.handle).toLowerCase();
     if (profileName(h)) return { ok: true, already: true };
+    const scope = scopeOf(o.mapping);
+    if (scope === false) return { ok: false, reason: 'delegated' };
     const pick = (root) => {
       const links = Array.from(root.querySelectorAll('a[href]')).filter((a) => opens(a, h));
       return links.find((a) => a.closest('[data-testid="Tweet-User-Avatar"]')) || links[0] || null;
     };
-    let link = null;
+    // Prefer an already-rendered link (0 ms, no scroll-search) before scrolling
+    // X Pro to reveal o.postId; keep column locality when a scope is known.
+    let link = scope ? pick(scope) : pick(document);
     let shown = null;
-    if (o.postId) {
-      shown = await reveal(o.postId, o.mapping, o.hint);
+    if (!link && o.postId) {
+      shown = await reveal(o.postId, o.mapping, o.hint, o.still);
       if (shown) {
         link = pick(shown.art);
         if (!link) shown.restore();
       }
     }
-    // A notification or a quote: any link to them in the column.
-    const scope = scopeOf(o.mapping);
-    if (scope === false) return { ok: false, reason: 'delegated' };
-    if (!link && scope) link = pick(scope);
-    if (!link) link = pick(document);
-    if (!link) return { ok: false, reason: 'notfound' };
+    if (!link && scope && (!o.still || o.still())) link = pick(document);
+    if (!link) return { ok: false, reason: o.still && !o.still() ? 'closed' : 'notfound' };
     // Its column’s scroll stays as the search left it (see openDetail).
-    if (o.still && !o.still()) return { ok: false, reason: 'closed' };
+    if (o.still && !o.still()) {
+      if (shown) shown.restore();
+      return { ok: false, reason: 'closed' };
+    }
     const w = wrapOf(link);
     const col = w ? w.getAttribute('data-rfd-draggable-id') : null;
     const before = stackState(w);
@@ -2435,8 +2489,7 @@
   // only those come off.
   function closeProfile(h, mapping, keepBelow, levels) {
     if (mapping && mapping.id && columnWrap(mapping.id) && stackButton(columnWrap(mapping.id))) {
-      popStack(mapping, keepBelow ? levels || 1 : true);
-      return true;
+      return popStack(mapping, keepBelow ? levels || 1 : true);
     }
     const stack = profileStack(String(h).toLowerCase());
     const b = stack && stack.querySelector('[data-testid="action-icon_Close stack"]');
@@ -2613,21 +2666,23 @@
     share: (art) => Array.from(art.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === 'Share post') || null,
   };
 
+  async function openPostMenuIn(art, which) {
+    const btn = POST_MENU[which](art);
+    if (!btn) return null;
+    btn.click();
+    const menu = await waitFor(() => document.querySelector('[role="menu"]'), 2500);
+    return menu ? { menu, btn } : null;
+  }
+
   async function openPostMenu(id, mapping, hint, which) {
     const r = await reveal(id, mapping, hint);
     if (!r) return null;
-    const btn = POST_MENU[which](r.art);
-    if (!btn) {
+    const open = await openPostMenuIn(r.art, which);
+    if (!open) {
       r.restore();
       return null;
     }
-    btn.click();
-    const menu = await waitFor(() => document.querySelector('[role="menu"]'), 2500);
-    if (!menu) {
-      r.restore();
-      return null;
-    }
-    return { menu, btn, restore: r.restore };
+    return { menu: open.menu, btn: open.btn, restore: r.restore };
   }
 
   const menuItems = (menu) => Array.from(menu.querySelectorAll('[role="menuitem"]'));
@@ -2635,20 +2690,31 @@
   // Both menus' items, in order: { menu: 'more' | 'share', text, testid }.
   // null when the post or its More menu can't be found.
   async function readPostMenu(id, mapping, hint) {
+    const r = await reveal(id, mapping, hint);
+    if (!r) return null;
     const out = [];
-    for (const which of ['more', 'share']) {
-      const open = await openPostMenu(id, mapping, hint, which);
-      if (!open) {
-        if (which === 'more') return null;
-        continue;
+    const scope = scopeOf(mapping) || null;
+    try {
+      for (const which of ['more', 'share']) {
+        const art = r.art.isConnected ? r.art : findArticle(id, scope);
+        if (!art) {
+          if (which === 'more') return null;
+          continue;
+        }
+        const open = await openPostMenuIn(art, which);
+        if (!open) {
+          if (which === 'more') return null;
+          continue;
+        }
+        for (const m of menuItems(open.menu)) out.push({ menu: which, text: (m.textContent || '').trim(), testid: m.getAttribute('data-testid') || '' });
+        const down = which === 'more' && downButton(art.isConnected ? art : findArticle(id, scope) || document.createElement('i'));
+        if (down) out.push({ menu: 'down', text: down.getAttribute('data-testid') === 'downvote' ? 'Downvote reply' : 'Undo downvote', testid: '' });
+        await closeMenu(open.btn);
       }
-      for (const m of menuItems(open.menu)) out.push({ menu: which, text: (m.textContent || '').trim(), testid: m.getAttribute('data-testid') || '' });
-      const down = which === 'more' && downButton(findArticle(id, scopeOf(mapping) || null) || document.createElement('i'));
-      if (down) out.push({ menu: 'down', text: down.getAttribute('data-testid') === 'downvote' ? 'Downvote reply' : 'Undo downvote', testid: '' });
-      await closeMenu(open.btn);
-      open.restore();
+      return out;
+    } finally {
+      r.restore();
     }
-    return out;
   }
 
   // Presses the item whose text is `match` (a string, or a RegExp) in one

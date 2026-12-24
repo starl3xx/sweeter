@@ -1,18 +1,24 @@
 # Sweeter download stats
 
-Updated 2026-12-23 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
+Updated 2026-12-24 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
 
 ## Issues
 
-0 open, **0** waiting for triage.
+1 open, **0** waiting for triage.
 
 ## Downloads
 
-**80** in total (every file of every release, as GitHub counts them, bots and repeats included).
+**93** in total (every file of every release, as GitHub counts them, bots and repeats included).
 
 | Release | File | Downloads |
 |---|---|---:|
-| v0.27.0 | appcast.xml | 3 |
+| v0.29.0 | appcast.xml | 1 |
+| v0.29.0 | Sweeter-0.29.0.zip | 1 |
+| v0.28.1 | appcast.xml | 2 |
+| v0.28.1 | Sweeter-0.28.1.zip | 2 |
+| v0.28.0 | appcast.xml | 2 |
+| v0.28.0 | Sweeter-0.28.0.zip | 2 |
+| v0.27.0 | appcast.xml | 6 |
 | v0.27.0 | Sweeter-0.27.0.zip | 2 |
 | v0.26.1 | appcast.xml | 4 |
 | v0.26.1 | Sweeter-0.26.1.zip | 2 |

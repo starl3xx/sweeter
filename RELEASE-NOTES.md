@@ -2,6 +2,28 @@
 
 Every version, newest first. The app shows this file in **Sweeter ▸ About Sweeter ▸ Release Notes**. `scripts/release.sh` checks that it has the version being released.
 
+## 0.29.0 (2026-12-23)
+
+More of X opens right inside Sweeter, the native compose window is now the default, deck windows remember their macOS Spaces, and clicking into posts is much faster.
+
+### What’s new
+**More of X in Sweeter.** Hashtags, cashtags, quotes, reposts, likes, edit history, followers, and posts from notifications open inside your column. Hover a name for a quick person card. Sort replies by Relevance, Recency, or Likes, translate a post or bio on demand, turn on video captions in the media viewer, and open Explore, Chat, Grok, Spaces, and other x.com pages in a clean Sweeter window. Posts and profiles also show tagged people, video credits, inner quotes, AI and paid labels, image descriptions, held-back replies, search spelling fixes, and found Lists and Communities.
+
+**Richer composing, native by default.** The native Mac compose window is now on by default. Choose who a reply goes to, tag people in photos, add content warnings and AI/paid labels, crop photos, trim videos, attach `.srt` captions, and post to Communities. **Post** shows live progress while sending, handles highlight as you type, and **Format ▸ Bold/Italic** and **File ▸ Save Draft** work from the menu bar.
+
+**More Mac-native feel.**
+- **Remembered Spaces:** Account deck windows return to their previous macOS Spaces when Sweeter relaunches.
+- **Trackpad & haptics:** Two-finger swipe back across conversations, profiles, and the article reader; swipe between items in the media viewer; and feel subtle Force Touch detents when dragging tabs, reordering compose media, zooming, or fitting columns.
+- **Liquid Glass & live system polish:** On macOS 26 and later, floating panels use Liquid Glass. Sweeter now follows macOS accent color changes live, dims chrome cleanly when inactive, shows a Safari-style hover URL pill and offline banner, supports `⌘F` / `⌘G` / `⇧⌘G` / `⌘E` Find, previews videos and GIFs in Quick Look, drags photos out of the media viewer to Finder or other apps, and offers instant shortcut tooltips.
+- **Optional sound effects:** Turn on subtle Tapbots-style tactile sound cues under **Settings ▸ General ▸ Sounds** (off by default).
+
+**Faster everywhere.** Eliminated the 1.5-second stall when opening a post right after closing another, switched X Pro bridge waits to frame-paced polling, routed merged-column actions straight to their source column, halved post `⋯` menu latency, and made opening profiles and notifications much snappier.
+
+**Fixed.**
+- Profiles of people who follow you open reliably again after X Pro’s layout change, and the photo viewer shows tagged people and video credits.
+- Non-deck windows (like the x.com window) no longer reopen unexpectedly on the next launch.
+- Column scrollbars honor macOS’s “Click in the scroll bar to jump” preference while staying clean auto-hiding overlays.
+
 ## 0.28.1 (2026-12-23)
 
 The loading bird flaps smoothly, the app icon follows the Dark, Tinted, and Clear icon styles, and the command palette can be moved.

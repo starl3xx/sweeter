@@ -3865,7 +3865,7 @@
       };
       set({ state: 'wait' });
       await d.asked;
-      const r = c.detail === d ? await xpro.translatePost(id, mapOf(c)) : { ok: false, reason: 'closed' };
+      const r = c.detail === d ? await xpro.translatePost(id, d.colMap || mapOf(c)) : { ok: false, reason: 'closed' };
       const tr = r.ok ? Sweeter.normalize.asked(r.pieces, r.from) : null;
       if (!tr && native) native.log('translation asked: ' + (r.reason || 'no words'));
       if (tr) postMutVer++;
@@ -4640,6 +4640,10 @@
 
     // ---------- conversations, pushed into the column ----------
 
+    function detailMap(c) {
+      return (c && c.detail && c.detail.colMap) || mapOf(c);
+    }
+
     // What opens over what is open (a post, or a list of them) goes back to
     // it: one level here is one level of X Pro's stack.
     function pushDetail(c, d) {
@@ -4647,8 +4651,8 @@
       hideCard();
       // A view and its column share one X Pro column, and X Pro shows one
       // stack there: close a conversation another of them has open.
-      const mine = mapOf(c);
-      for (const o of cols.values()) if (o !== c && o.detail && mapOf(o) && mine && mapOf(o).id === mine.id) dropDetail(o);
+      const mine = d.colMap || mapOf(c);
+      for (const o of cols.values()) if (o !== c && o.detail && detailMap(o) && mine && detailMap(o).id === mine.id) dropDetail(o);
       if (c.detail) c.detail.top = c.dscroll.scrollTop;
       d.back = c.detail || null;
       c.detail = d;
@@ -4672,8 +4676,9 @@
         await goBack(c);
         if (!c.el.isConnected) return;
       }
-      const srcKey = sourceKeyFor(c, parentId || post.id);
-      const colMap = mapOf(c) || (srcKey ? mappingFor(srcKey) : null);
+      const existingMap = c.detail && c.detail.colMap;
+      const srcKey = (existingMap && existingMap.key) || sourceKeyFor(c, parentId || post.id);
+      const colMap = existingMap || mapOf(c) || (srcKey ? mappingFor(srcKey) : null);
       const hint = note ? note.hint : hintFor(parentId || post.id, srcKey || c.key);
       const t0 = Date.now();
       const d = pushDetail(c, { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0, colMap });
@@ -4777,11 +4782,12 @@
     // spec: { title, url, empty, column, tabs: [{ id, label, x }], open }.
     async function openList(c, spec, at) {
       if (!c || (c.detail && c.detail.list && c.detail.list.tabs.some((t) => t.id === spec.tabs[0].id))) return;
-      const d = pushDetail(c, { id: spec.tabs[at || 0].id, list: spec, post: null, failed: false, scrolled: true, lastMore: 0 });
+      const colMap = spec.colMap || detailMap(c);
+      const d = pushDetail(c, { id: spec.tabs[at || 0].id, list: spec, post: null, failed: false, scrolled: true, lastMore: 0, colMap });
       c.dscroll.scrollTop = 0;
       const go = async () => {
         await c.leaving;
-        return spec.open(mapOf(c), () => c.detail === d);
+        return spec.open(colMap, () => c.detail === d);
       };
       const r = await (d.asked = go());
       d.openedAt = Date.now();
@@ -4811,7 +4817,7 @@
       c.dscroll.scrollTop = 0;
       await d.asked;
       if (c.detail !== d || d.id !== tab.id) return;
-      const ok = await xpro.listTab(mapOf(c), tab.x, 0, d.list.search);
+      const ok = await xpro.listTab(d.colMap || mapOf(c), tab.x, 0, d.list.search);
       if (c.detail !== d || d.id !== tab.id) return;
       if (!ok) return listFailed(c, d, 'notab');
       listWaits(c, d);
@@ -4856,12 +4862,15 @@
     // (their followers may still be closing).
     function openTag(c, tag, postId, under) {
       const tabs = [['Top', 'Top'], ['Latest', 'Latest'], ['People', 'People'], ['Media', 'Media']].map(([x, label]) => ({ id: 'search:' + tag.toLowerCase() + ':' + x, label, x }));
-      const hint = hintFor(postId, c.key);
+      const srcKey = postId ? sourceKeyFor(c, postId) : null;
+      const colMap = detailMap(c) || (srcKey ? mappingFor(srcKey) : null);
+      const hint = postId ? hintFor(postId, (colMap && colMap.key) || srcKey || c.key) : null;
       openList(c, {
         title: tag,
         url: 'https://x.com/search?q=' + encodeURIComponent(tag),
         empty: 'No results for ' + tag + '.',
         column: true,
+        colMap,
         search: { words: tag, exact: false },
         tabs,
         open: async (mapping, still) => {
@@ -4921,10 +4930,12 @@
             { id: 'reposters:' + p.id, label: 'Reposts', x: end + 'retweets' },
             mine ? { id: 'likers:' + p.id, label: 'Likes', x: end + 'likes' } : null,
           ].filter(Boolean);
-      const hint = hintFor(p.id, c.key);
+      const t = target(c.vid, p.id);
+      const colMap = detailMap(c) || t.m;
+      const hint = hintFor(p.id, (colMap && colMap.key) || t.key);
       openList(
         c,
-        { title: alone ? alone[0] : 'Activity', url: url + '/' + what, empty: alone ? alone[1] : '', tabs, open: (mapping, still) => xpro.openActivity({ id: p.id, what, mapping, hint, still }) },
+        { title: alone ? alone[0] : 'Activity', url: url + '/' + what, empty: alone ? alone[1] : '', colMap, tabs, open: (mapping, still) => xpro.openActivity({ id: p.id, what, mapping, hint, still }) },
         Math.max(0, tabs.findIndex((t) => t.x === end + what)),
       );
     }
@@ -4958,7 +4969,7 @@
       renderDetail(c, false);
       await d.asked;
       if (c.detail !== d) return;
-      const r = await xpro.sortReplies(d.id, mapOf(c), (SORTS.find((x) => x[0] === want) || SORTS[0])[1]);
+      const r = await xpro.sortReplies(d.id, d.colMap || mapOf(c), (SORTS.find((x) => x[0] === want) || SORTS[0])[1]);
       if (r.pushed) d.over = (d.over || 0) + 1;
       d.sorting = false;
       if (c.detail !== d) return;
@@ -5047,7 +5058,7 @@
       const sc = c.dscroll;
       if (!c.detail || sc.scrollTop + sc.clientHeight < sc.scrollHeight - 700 || Date.now() - c.detail.lastMore < 4000) return;
       // More replies: scroll X Pro’s own stack so it loads the next page.
-      if (xpro.loadOlder(mapOf(c))) c.detail.lastMore = Date.now();
+      if (xpro.loadOlder(detailMap(c))) c.detail.lastMore = Date.now();
     }
 
     // Presses X Pro's own button for them; its answer redraws the pane.
@@ -5058,7 +5069,7 @@
       if (!more || d.moreAsked === more) return;
       d.moreAsked = more;
       renderDetail(c, false);
-      const ok = await xpro.moreReplies(mapOf(c), more.action);
+      const ok = await xpro.moreReplies(d.colMap || mapOf(c), more.action);
       if (ok) await new Promise((r) => setTimeout(r, 8000));
       const now = store.detail(d.id);
       if (c.detail !== d || !now || now.more !== more) return;
@@ -5095,7 +5106,7 @@
       renderDetail(c, true);
       c.dscroll.scrollTop = to.top || 0;
       return (c.leaving = Promise.all([d.asked, c.leaving])
-        .then(([r]) => r && (r.ok || r.pushed) && xpro.backTo(mapOf(c), (r.levels || 1) + (d.over || 0)))
+        .then(([r]) => r && (r.ok || r.pushed) && xpro.backTo(d.colMap || mapOf(c), (r.levels || 1) + (d.over || 0)))
         .catch(() => {}));
     }
 
@@ -5522,8 +5533,11 @@
       profOpening++;
       const p = prof;
       // A conversation X Pro is still closing would take the profile with it.
+      const pt = p.key ? target(p.key, p.postId) : null;
+      const pMap = (pt && pt.m) || (p.key ? mappingFor(p.key) : null);
+      const pHintKey = (pt && pt.key) || p.key;
       Promise.all(Array.from(cols.values(), (c) => c.leaving))
-        .then(() => (still() ? xpro.openProfile({ handle, postId: p.postId, mapping: mappingFor(p.key), hint: p.postId && p.key ? hintFor(p.postId, p.key) : null, still }) : { ok: false, reason: 'closed' }))
+        .then(() => (still() ? xpro.openProfile({ handle, postId: p.postId, mapping: pMap, hint: p.postId && pHintKey ? hintFor(p.postId, pHintKey) : null, still }) : { ok: false, reason: 'closed' }))
         .then((r) => {
         if (r.pushed) {
           if (profStack) profStack.levels++;
@@ -5534,8 +5548,7 @@
         if (!prof) {
           if (profStack) {
             holds.add('profile');
-            closeProfileStack();
-            settleAfterProfile();
+            settleAfterProfile(closeProfileStack());
           }
           return;
         }
@@ -5550,7 +5563,10 @@
           prof.addAfter = false;
           addProfileColumn();
         }
-      }).finally(() => profOpening--);
+      }).finally(() => {
+        profOpening--;
+        if (!prof && !profOpening && !profStack && holds.has('profile')) settleAfterProfile(null);
+      });
     }
 
     // ---------- a person's followers and following, in their sheet ----------
@@ -5601,8 +5617,7 @@
           // The sheet closed while X Pro was still opening the list.
           if (!prof && !p.stack) {
             holds.add('profile');
-            closeProfileStack();
-            settleAfterProfile();
+            settleAfterProfile(closeProfileStack());
           }
         }
       }
@@ -5777,8 +5792,7 @@
       profBack.hidden = true;
       const pr = store.profile(p.handle);
       store.unwatch(p.handle, p.id || (pr && pr.id));
-      closeProfileStack();
-      settleAfterProfile();
+      settleAfterProfile(closeProfileStack());
       app.focus({ preventScroll: true });
       if (stay) dropReader(p.back);
       else returnToReader(p.back);
@@ -5789,26 +5803,45 @@
     // left open covers the column’s own timeline in X Pro, which then stops
     // refreshing it, and Sweeter’s column goes stale. They close in the X Pro
     // column they opened in; a conversation Sweeter shows there stays.
+    let settleGen = 0;
     function closeProfileStack() {
-      if (!profStack) return;
+      if (!profStack) return null;
       const ps = profStack;
       profStack = null;
-      const below = Array.from(cols.values()).some((x) => x.detail && (ps.col ? (mapOf(x) || {}).id === ps.col : x.key === ps.key));
-      xpro.closeProfile(ps.handle, ps.col ? { id: ps.col } : mappingFor(ps.key), below, ps.levels);
+      const below = Array.from(cols.values()).some((x) => x.detail && (ps.col ? (detailMap(x) || {}).id === ps.col : x.key === ps.key));
+      const targetMap = ps.col ? { id: ps.col } : mappingFor(ps.key);
+      const done = Promise.resolve(xpro.closeProfile(ps.handle, targetMap, below, ps.levels));
+      return { done, targetMap, below };
     }
 
-    // The columns map again once X Pro has closed the stacks: 900 ms after
-    // the LAST close (a late one restarts the wait), so the mapping never
-    // reads a column that still shows a stack.
-    function settleAfterProfile() {
+    // The columns map again once X Pro has closed the stacks: release promptly
+    // once unstacked (with a 900 ms ceiling so a stuck stack never holds forever).
+    function settleAfterProfile(closing) {
       clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        if (prof) return;
+      const gen = ++settleGen;
+      const finish = () => {
+        if (gen !== settleGen || prof) return;
+        clearTimeout(settleTimer);
+        settleTimer = null;
         holds.delete('profile');
         // A conversation or a search still open keeps the mapping (remap); the
         // columns map again when it closes (closeDetail).
         if (remap(!Array.from(cols.values()).some((c) => c.detail))) for (const cc of cols.values()) renderColumn(cc, false);
-      }, 900);
+      };
+      settleTimer = setTimeout(finish, 900);
+      if (closing) {
+        closing.done
+          .then(() => (!closing.below && closing.targetMap ? xpro.unstacked(closing.targetMap) : null))
+          .catch(() => {})
+          .then(() => {
+            if (gen !== settleGen || prof) return;
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(finish, 120);
+          });
+      } else if (!profOpening) {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(finish, 120);
+      }
     }
 
     // ---------- the article reader ----------
@@ -5918,7 +5951,8 @@
         const hold = 'article:' + token + ':' + load; // its own: an earlier load lets go of its hold late
         holds.add(hold);
         try {
-          const r = await xpro.loadArticle({ id: post.id, handle: post.author.handle, mapping: target(key).m, hint: hintFor(post.id, key), ready: () => !!articleOf(post.id), settled: () => embedsLoaded(articleOf(post.id)) });
+          const rt = target(key, post.id);
+          const r = await xpro.loadArticle({ id: post.id, handle: post.author.handle, mapping: rt.m, hint: hintFor(post.id, rt.key), ready: () => !!articleOf(post.id), settled: () => embedsLoaded(articleOf(post.id)) });
           if (r.ok) rdTried.add(post.id);
           else if (current()) readerFailed(token, r.reason);
         } catch (e) {
@@ -7137,8 +7171,8 @@
     async function conversationToColumn(c) {
       if (!c || !c.detail) return;
       if (c.detail.failed) return toast('X Pro doesn’t have this open, so nothing changed.', 'warn');
-      const m = mapOf(c);
-      if (refuseDelegated(c.key)) return;
+      const m = detailMap(c);
+      if (refuseDelegated((m && m.key) || c.key)) return;
       const id = c.detail.id;
       const r = await xproOp(() => (c.detail && c.detail.list ? xpro.listToColumn(m) : xpro.conversationToColumn(m, id)), null);
       if (r.ok) {
@@ -8748,9 +8782,22 @@
 
     // Post actions name where they happened: a column’s view id (so each
     // of two copies acts through its own X Pro column) or a source key.
-    function target(ref) {
+    // When `postId` is given for a merged column, resolve its underlying
+    // X Pro source column (or active detail stack) so reveal jumps straight
+    // there instead of scanning every column.
+    function target(ref, postId) {
       const col = ref ? cols.get(ref) : null;
-      if (col) return { col, key: col.key, m: mapOf(col) };
+      if (col) {
+        if (col.merge && postId) {
+          const dm = col.detail && col.detail.colMap;
+          if (dm && (col.detail.id === postId || (store.detail(col.detail.id) && store.detail(col.detail.id).blocks.some((b) => blockHas(b, postId))))) {
+            return { col, key: dm.key, m: dm };
+          }
+          const srcKey = sourceKeyFor(col, postId);
+          return { col, key: srcKey || col.key, m: srcKey ? mappingFor(srcKey) : null };
+        }
+        return { col, key: col.key, m: mapOf(col) };
+      }
       return { col: ref ? colOfSrc(ref) : null, key: ref, m: ref ? mappingFor(ref) : null };
     }
 
@@ -8821,7 +8868,8 @@
         q.card.choices[i - 1].count = base + (on ? 1 : 0);
       };
       updatePost(id, set(true));
-      const r = await xpro.votePoll(id, target(key).m, i, label, hintFor(id, key));
+      const t = target(key, id);
+      const r = await xpro.votePoll(id, t.m, i, label, hintFor(id, t.key));
       if (!r.ok) {
         updatePost(id, set(false));
         toast(VOTE_FAIL[r.reason] || FAIL[r.reason] || 'X Pro didn’t take that vote. Try again.', 'warn');
@@ -8839,7 +8887,8 @@
       };
       flipPost(id, 'like', flip(want), want);
       if (want) playSound('like');
-      const r = await xpro.setLiked(id, target(key).m, want, hintFor(id, key));
+      const t = target(key, id);
+      const r = await xpro.setLiked(id, t.m, want, hintFor(id, t.key));
       if (!r.ok) {
         updatePost(id, flip(!want));
         toast(FAIL[r.reason] || 'X Pro didn’t confirm that. Try again.', 'warn');
@@ -8862,8 +8911,9 @@
       if (want) playSound('bookmark');
       holds.add('bookmark');
       let r;
+      const t = target(key, id);
       try {
-        r = await xpro.setBookmarked(id, target(key).m, want, hintFor(id, key));
+        r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key));
       } finally {
         setTimeout(() => holds.delete('bookmark'), 900);
       }
@@ -8883,7 +8933,8 @@
         q.counts.repost = Math.max(0, q.counts.repost + (on ? 1 : -1));
       };
       flipPost(id, 'repost', flip(want), want);
-      const r = await xpro.setReposted(id, target(key).m, want, hintFor(id, key));
+      const t = target(key, id);
+      const r = await xpro.setReposted(id, t.m, want, hintFor(id, t.key));
       if (!r.ok) {
         updatePost(id, flip(!want));
         toast(FAIL[r.reason] || 'X Pro didn’t confirm that. Try again.', 'warn');
@@ -10412,7 +10463,8 @@
       updateCount();
       postingNote(c, '');
       await xWork;
-      let r = await xpro.openComposer('edit', c.id, target(c.key).m, hintFor(c.id, c.key));
+      const t = target(c.key, c.id);
+      let r = await xpro.openComposer('edit', c.id, t.m, hintFor(c.id, t.key));
       if (r.ok) r = await xpro.fillAndPost(p.text, { styles: styled(p), edit: true, lastEdit: !!c.lastEdit });
       if (r.reason === 'alttext') return askAltText(c);
       // X Pro knew it was the last edit before Sweeter did: the next Update confirms it.
@@ -10784,7 +10836,8 @@
       const marks = (p) => postMarks(p, c.when);
       c.threadNote = many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : '';
       postingNote(c, many ? c.threadNote : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
-      let r = await xpro.openComposer(c.kind, c.id, target(c.key).m, c.id ? hintFor(c.id, c.key) : null);
+      const t = target(c.key, c.id);
+      let r = await xpro.openComposer(c.kind, c.id, t.m, c.id ? hintFor(c.id, t.key) : null);
       if (native && r.ms > 2000) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open');
       if (r.ok) r = await xpro.fillAndPost(first.text, { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, marks: marks(first), leaveOut: c.leaveOut, community: c.community, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p), marks: marks(p) })) });
       if (r.reason === 'alttext') return askAltText(c);
@@ -11398,7 +11451,8 @@
       applySettings();
       await gifWork;
       await xWork;
-      const r = await xpro.openComposer(kind, id, target(key).m, id ? hintFor(id, key) : null);
+      const t = target(key, id);
+      const r = await xpro.openComposer(kind, id, t.m, id ? hintFor(id, t.key) : null);
       if (!r.ok) {
         endPassthrough();
         toast(COMPOSE_FAIL[r.reason] || 'X Pro’s composer didn’t open.', 'warn');
@@ -13579,11 +13633,12 @@
         // The post a notification is about, in this column with its replies.
         const row = q.closest('.cell[data-note]');
         const s = hostCol && row && store.get(hostCol.key);
-        const nb = s && s.sorted.find((b) => b.kind === 'notification' && String(b.n.id) === row.dataset.note);
+        const nbIdx = s ? s.sorted.findIndex((b) => b.kind === 'notification' && String(b.n.id) === row.dataset.note) : -1;
+        const nb = nbIdx >= 0 ? s.sorted[nbIdx] : null;
         if (!nb || !nb.n.target || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return openUrl(q.dataset.url);
         selectCell(row, false);
-        const rows = cellsOf(hostCol);
-        return openDetail(hostCol, nb.n.target, null, { who: nb.n.users[0] && nb.n.users[0].handle, line: nb.n.plain, text: nb.n.target.plain || q.textContent, hint: rows.indexOf(row) / Math.max(1, rows.length) });
+        const hint = s && s.sorted.length ? nbIdx / s.sorted.length : 0;
+        return openDetail(hostCol, nb.n.target, null, { who: nb.n.users[0] && nb.n.users[0].handle, line: nb.n.plain, text: nb.n.target.plain || q.textContent, hint });
       }
       const cell = t.closest('.cell');
       if (cell) selectCell(cell, false);
@@ -13837,7 +13892,8 @@
     async function showPostXMenu(id, key, anchor) {
       const p = findPost(id);
       if (!p || p.unavailable || refuseDelegated(key)) return;
-      const items = await xpro.readPostMenu(p.id, target(key).m, hintFor(p.id, key));
+      const t = target(key, p.id);
+      const items = await xpro.readPostMenu(p.id, t.m, hintFor(p.id, t.key));
       if (!items) return toast(XPOST_FAIL.nomenu, 'warn');
       const rows = [];
       let last = null;
@@ -13869,12 +13925,13 @@
       if (how === 'edit') return openCompose('edit', p.id, key);
       if (how === 'chat') return xPage('https://x.com/messages/compose?text=' + encodeURIComponent(p.url));
       if (how === 'down') return downvote(p, key);
-      if (how === 'hidden') return openActivity(target(key).col, p, 'hidden');
+      const t = target(key, p.id);
+      if (how === 'hidden') return openActivity(t.col, p, 'hidden');
       if (how === 'undown') {
-        const r = await xpro.undoDownvote(p.id, target(key).m, hintFor(p.id, key));
+        const r = await xpro.undoDownvote(p.id, t.m, hintFor(p.id, t.key));
         return toast(r.ok ? 'Downvote removed' : 'X Pro didn’t confirm that.', r.ok ? undefined : 'warn');
       }
-      const press = (confirmed) => xpro.postAction(p.id, target(key).m, hintFor(p.id, key), menu, match, confirmed);
+      const press = (confirmed) => xpro.postAction(p.id, t.m, hintFor(p.id, t.key), menu, match, confirmed);
       const still = () => xpro.dialogOpen() || xpro.composerOpen();
       if (how === 'xpro') return xproHandoff(() => press(false), still);
       const go = async (confirmed) => {
@@ -13916,7 +13973,8 @@
     // X Pro asks what is wrong with the reply, in a menu of its own: its
     // choices show in Sweeter's.
     async function downvote(p, key) {
-      const r = await xpro.openDownvote(p.id, target(key).m, hintFor(p.id, key));
+      const t = target(key, p.id);
+      const r = await xpro.openDownvote(p.id, t.m, hintFor(p.id, t.key));
       if (!r.ok) return toast('X Pro’s downvote didn’t open. Nothing changed.', 'warn');
       const items = [{ id: 'why', title: 'What is wrong with this reply? Your answer is private.', enabled: false, label: true }].concat(r.items.map((it) => ({ id: it.id, title: it.text })));
       const run = async (id) => {

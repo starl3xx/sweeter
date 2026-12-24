@@ -79,15 +79,16 @@ function facts(read) {
   const literal = (name, open, close) => need(name, new RegExp('\\n  const ' + name + ' = (\\' + open + '[\\s\\S]*?\\n  \\' + close + ');').exec(app))[1];
   const rows = run('return ' + literal('PREF_ROWS', '{', '}'), 'Sweeter')({ PALETTES: palettes });
   const keys = run('return ' + literal('KEY_LIST', '[', ']'))();
-  // Everything Settings is drawn from, in whole pieces, so that a new part of
-  // one counts too (settingsPictures): what the page makes of saved settings,
-  // the section up to the snapshot it sends, the keys, and the drawings.
+  // What Settings is drawn from (settingsPictures), in whole pieces, so that a
+  // new part of one counts too: what the page makes of saved settings, the
+  // section up to the snapshot it sends, the keys, and the drawings. This says
+  // so early, and needs no Mac; scripts/settings-shots.sh --check is exact.
   const piece = (what, re) => need(what + ' for Settings', re.exec(app))[0];
   const drawn = [
     settings, read('extension/src/ui/art.js'), read('extension/src/lib/filters.js'), read('extension/src/lib/mutes.js'), JSON.stringify(themes),
     literal('DEFAULTS', '{', '}'), literal('ACCENTS', '[', ']'), literal('PREF_ROWS', '{', '}'), literal('KEY_LIST', '[', ']'),
     piece('the names of times', /\n  const DURATION_LABEL = [^\n]+/),
-    piece('the saved settings', /\n    const settings = [\s\S]*?(?=\n    const version = )/),
+    piece('the saved settings', /\n    const settings = [\s\S]*?(?=\n    \/\/ -+ shell -+)/),
     piece('the snapshot', /\n    \/\/ -+ Settings \(native [\s\S]*?\n    function prefsSnapshot\(\) \{[\s\S]*?\n    \}/),
     piece('the movable keys', /\n    const REBIND = [^\n]+\n    const keyMap = [^\n]+/),
     piece('the list of keys', /\n    function keyListShown\(\) \{[\s\S]*?\n    \}/),

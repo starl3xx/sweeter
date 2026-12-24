@@ -100,6 +100,7 @@ test('public: only what Settings draws makes its pictures old', () => {
   moved('how keys show', "return [shown, d, def === '-' ? '' : def];", 'return [shown, d, def];');
   moved('what the page sends', 'criteria: XF.CRITERIA,', 'criteria: [],');
   moved('what becomes of a saved setting', 'if (!settings.gifsV2) settings.autoplayGifs = false;', '');
+  moved('and of the compose window', 'settings.composeNative = true;', '');
   ok(!same('safari/Sweeter/Sweeter/SettingsWindow.swift', (s) => s.replace('.formStyle(.grouped)', '')), 'the window');
 });
 

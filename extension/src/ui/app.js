@@ -2799,7 +2799,10 @@
         const top = scroll.getBoundingClientRect().top;
         for (const cell of list.querySelectorAll(rows || '.cell')) {
           const r = cell.getBoundingClientRect();
-          if (r.height && r.bottom > top + 1) return at.push([scroll, cell, (top - r.top) / r.height]);
+          if (!r.height || r.bottom <= top + 1) continue;
+          // A share of a post the top edge cuts. One that starts lower (under
+          // a profile's or an article's header) keeps its distance instead.
+          return at.push([scroll, cell, Math.max(0, top - r.top) / r.height, Math.max(0, r.top - top)]);
         }
       };
       for (const c of cols.values()) {
@@ -2813,10 +2816,10 @@
       return () => {
         // Batch all layout reads before writing scrollTop to avoid N-column thrash.
         const deltas = [];
-        for (const [scroll, cell, part] of at) {
+        for (const [scroll, cell, part, gap] of at) {
           if (!cell.isConnected) continue;
           const r = cell.getBoundingClientRect();
-          deltas.push([scroll, r.top + part * r.height - scroll.getBoundingClientRect().top]);
+          deltas.push([scroll, r.top + part * r.height - gap - scroll.getBoundingClientRect().top]);
         }
         for (const [scroll, dy] of deltas) scroll.scrollTop += dy;
       };

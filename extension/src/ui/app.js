@@ -787,7 +787,6 @@
     function playSound(cue) {
       if (native && native.sound && settings.soundEffects) native.sound(cue);
     }
-    let scrollerAlways = false;
     let scrollerJumpToSpot = false;
     const otherEl = shadow.querySelector('.me.other');
     const nocolsEl = shadow.querySelector('.nocols');
@@ -1795,7 +1794,7 @@
         }
         clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
-          if (!drag && !scrollerAlways && !bar.matches(':hover')) {
+          if (!drag && !bar.matches(':hover')) {
             shown = false;
             bar.classList.remove('on');
           }
@@ -14312,7 +14311,6 @@
       w.addEventListener('focus', () => root.classList.remove('inactive'));
       root.innerHTML = '<section class="col focus"><header class="ch"><span class="cic" hidden></span><span class="ct"></span><span class="cs"></span></header><div class="scroll"><div class="list"></div><div class="foot"></div></div></section><div class="urlbar" hidden aria-hidden="true"></div><div class="htip" hidden role="tooltip"></div>';
       const rec = { w, c, root, list: root.querySelector('.list'), scroll: root.querySelector('.scroll'), title: root.querySelector('.ct'), sub: root.querySelector('.cs'), cic: root.querySelector('.cic'), col: root.querySelector('.col') };
-      if (scrollerAlways) root.classList.add('always-sbar');
       wireUrlBar(root, root.querySelector('.urlbar'), w);
       wireTooltips(root, root.querySelector('.htip'), w);
       wireMediaDrag(root);
@@ -16308,10 +16306,7 @@
       },
       scrollerPrefs(o) {
         if (!o) return;
-        scrollerAlways = !!o.always;
         scrollerJumpToSpot = !!o.jumpToSpot;
-        app.classList.toggle('always-sbar', scrollerAlways);
-        for (const rec of popouts.values()) if (!rec.w.closed) rec.root.classList.toggle('always-sbar', scrollerAlways);
       },
       // For the local harness only.
       debug: {

@@ -224,7 +224,7 @@ img{display:block}
 /* Overlay scroll bar: drawn over the column so the posts keep the full
    width. It appears while scrolling or hovering, and the thumb drags. */
 .sbar{position:absolute;right:0;bottom:0;width:12px;z-index:3;opacity:0;pointer-events:none;transition:opacity .25s ease}
-.sbar.on,.app.always-sbar .sbar{opacity:1;pointer-events:auto}
+.sbar.on{opacity:1;pointer-events:auto}
 .sbar[hidden]{display:none}
 .sthumb{position:absolute;right:2px;top:0;width:6px;border-radius:3px;background:var(--thumb);transition:width .12s ease-out}
 .sbar.on .sthumb{will-change:transform}

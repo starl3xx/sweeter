@@ -90,7 +90,6 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private(set) var mounted = false
     private var mountedWaiters: [() -> Void] = []
     nonisolated(unsafe) private var licenseObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var scrollerObserver: NSObjectProtocol?
     let quickLook = QuickLookPhotos()
     /// The Share submenus' pickers, alive until the next context menu.
     private var sharePickers: [NSSharingServicePicker] = []
@@ -152,7 +151,6 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     deinit {
         if let obs = licenseObserver { NotificationCenter.default.removeObserver(obs) }
-        if let obs = scrollerObserver { NotificationCenter.default.removeObserver(obs) }
     }
 
     override func viewDidLoad() {
@@ -232,9 +230,6 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         if Licensing.entitlement().unlocked { installScripts() } else { lock() }
         licenseObserver = NotificationCenter.default.addObserver(forName: .sweeterLicense, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.licenseChanged() }
-        }
-        scrollerObserver = NotificationCenter.default.addObserver(forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncScrollerPrefs() }
         }
         webView.load(URLRequest(url: xProURL))
     }
@@ -1320,9 +1315,8 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
 
     private func syncScrollerPrefs() {
         guard mounted else { return }
-        let always = NSScroller.preferredScrollerStyle == .legacy
         let jumpToSpot = UserDefaults.standard.bool(forKey: "AppleScrollerPagingBehavior")
-        run("Sweeter.native && Sweeter.native.scrollerPrefs && Sweeter.native.scrollerPrefs({ always: \(always ? "true" : "false"), jumpToSpot: \(jumpToSpot ? "true" : "false") })")
+        run("Sweeter.native && Sweeter.native.scrollerPrefs && Sweeter.native.scrollerPrefs({ jumpToSpot: \(jumpToSpot ? "true" : "false") })")
     }
 
     private func syncWindowActive() {

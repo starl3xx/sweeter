@@ -24,6 +24,8 @@ final class Account {
     let id: String
     let storage: NativeStorage
     let dataStore: WKWebsiteDataStore
+    /// Its newest posts, saved for the next start.
+    let posts: SavedPosts
     var isFirst: Bool { id.isEmpty }
     /// A name for a window's saved frame, apart from the other account's.
     func frameName(_ name: String) -> String { isFirst ? name : name + "Second" }
@@ -46,6 +48,7 @@ final class Account {
         self.id = id
         self.storage = storage
         self.dataStore = dataStore
+        posts = SavedPosts(account: id)
         handle = UserDefaults.standard.string(forKey: id.isEmpty ? "SweeterFirstHandle" : "SweeterSecondHandle") ?? ""
         avatar = UserDefaults.standard.string(forKey: id.isEmpty ? "SweeterFirstAvatar" : "SweeterSecondAvatar") ?? ""
     }
@@ -628,7 +631,7 @@ enum Accounts {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = vc.account.handle.isEmpty ? "Remove the second account from Sweeter?" : "Remove @\(vc.account.handle) from Sweeter?"
-        alert.informativeText = "This signs it out in Sweeter and deletes its settings, filters, and unsent drafts from this Mac. Nothing changes on X."
+        alert.informativeText = "This signs it out in Sweeter and deletes its settings, filters, saved posts, and unsent drafts from this Mac. Nothing changes on X."
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         NSApp.activate()
@@ -664,6 +667,7 @@ enum Accounts {
         LiveVideoWindow.shared.close(for: vc.account)
         XPageWindow.close(for: vc.account)
         vc.shutDown()
+        vc.account.posts.delete()
         DeckSpaces.clear(for: vc.account)
         secondWindow?.isRestorable = false
         secondWindow?.identifier = nil
@@ -691,6 +695,7 @@ enum Accounts {
     /// the data is in use: it stays on the list, for the next launch.
     private static func erase(_ id: UUID) {
         let folder = Account.folder(id)
+        SavedPosts(account: id.uuidString).delete()
         if FileManager.default.fileExists(atPath: folder.path) { try? FileManager.default.removeItem(at: folder) }
         WKWebsiteDataStore.remove(forIdentifier: id) { error in
             DispatchQueue.main.async {
@@ -701,6 +706,18 @@ enum Accounts {
                 Log.write("removed account: its data is deleted")
             }
         }
+    }
+
+    /// Settings ▸ General ▸ Empty Cache: every account's saved posts, and the
+    /// pictures and files WebKit keeps from X and other sites. Sign-ins,
+    /// settings, and drafts stay.
+    static func emptyCache() {
+        SavedPosts.deleteAll()
+        for vc in all {
+            vc.account.dataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast) {}
+        }
+        URLCache.shared.removeAllCachedResponses()
+        Log.write("cache emptied")
     }
 
     // MARK: Windows

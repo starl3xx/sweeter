@@ -89,6 +89,19 @@
       return s;
     }
 
+    // The cursor X Pro gets the next older page with: '' once X sent none
+    // (the end), undefined while nobody knows. asked: the page's own cursor.
+    // Only the first page, and the one after the last, say where that is.
+    function noteBottom(d, asked, list) {
+      if (asked && asked !== d.bottom) return;
+      let at = null;
+      for (const ins of list) {
+        if (ins.type === 'add' && !ins.replaces) at = String(ins.cursors.bottom || at || '');
+        else if (ins.type === 'cursor' && ins.cursorType === 'bottom') at = String(ins.value || '');
+      }
+      if (at != null) d.bottom = at;
+    }
+
     function resort(s) {
       s.sorted = Array.from(s.blocks.values()).sort((a, b) => compareSort(b.sortIndex, a.sortIndex));
       if (s.sorted.length > MAX_BLOCKS) {
@@ -266,7 +279,12 @@
       // a column's stale clock say why.
       if (msg.body.__status) {
         const src = N.sourceFor(msg.op, msg.vars);
-        if (src && sources.has(src.key)) sources.get(src.key).lastError = { status: msg.body.__status, at: Date.now() };
+        const s = src && sources.get(src.key);
+        if (s) {
+          s.lastError = { status: msg.body.__status, at: Date.now() };
+          // Before its first answer a column has nothing else to show.
+          if (!s.refreshed) emit(s.key);
+        }
         return null;
       }
       if (Sweeter.decks.OPS.has(msg.op)) {
@@ -401,7 +419,9 @@
         let t = byOp.get(msg.op);
         if (!t) byOp.set(msg.op, (t = { blocks: new Map(), sorted: [], pinned: null, seq: 0 }));
         t.seq = ++timelineSeq;
-        for (const ins of N.timeline(msg.body)) {
+        const page = N.timeline(msg.body);
+        noteBottom(t, String(msg.vars.cursor || ''), page);
+        for (const ins of page) {
           if (ins.type === 'clear') t.blocks.clear();
           else if (ins.type === 'add') for (const b of ins.blocks) t.blocks.set(b.key, b);
           else if (ins.type === 'remove') for (const k of ins.keys) t.blocks.delete(k);
@@ -493,6 +513,7 @@
           }
         }
         if (!d) return null;
+        noteBottom(d, asked, list);
         d.updated = Date.now();
         details.delete(id);
         details.set(id, d);
@@ -522,7 +543,9 @@
         const d = details.get(listId) || { blocks: [], keys: new Set(), updated: 0 };
         // Its first page again replaces an earlier visit's.
         if (!msg.vars.cursor) d.blocks = [];
-        for (const ins of N.timeline(msg.body)) {
+        const page = N.timeline(msg.body);
+        noteBottom(d, String(msg.vars.cursor || ''), page);
+        for (const ins of page) {
           if (ins.type === 'clear') d.blocks = [];
           else if (ins.type === 'remove') d.blocks = d.blocks.filter((b) => !ins.keys.includes(b.key));
           else if (ins.type === 'add') d.blocks = d.blocks.filter((b) => !ins.blocks.some((n) => n.key === b.key)).concat(ins.blocks);
@@ -545,7 +568,9 @@
       const older = !!(msg.vars && msg.vars.cursor && s.cursors.bottom && msg.vars.cursor === s.cursors.bottom);
       // X Pro polls every column every ~30 s, and most answers carry
       // nothing new: only a change redraws (and wakes) anything.
-      let changed = isNew;
+      // (The first answer always does, even an empty one: until it comes, the
+      // column says it is loading, or shows what the last session saved.)
+      let changed = isNew || !s.refreshed;
       for (const ins of N.timeline(msg.body)) {
         switch (ins.type) {
           case 'clear':
@@ -811,6 +836,11 @@
         return s && b ? blockTime(s, b) : null;
       },
       get: (key) => sources.get(key),
+      // It holds as many posts as Sweeter keeps: older ones would go at once.
+      full: (key) => {
+        const s = sources.get(key);
+        return !!s && s.sorted.length >= MAX_BLOCKS;
+      },
       detail(id) {
         const k = String(id);
         const d = details.get(k);
@@ -984,6 +1014,12 @@
           if (changed) emit('timeline:' + uid);
         }
         posts.delete(pid);
+      },
+      // What the last session knew (lib/cache.js): people's ids, by handle,
+      // without which a profile's column has no source yet, and lists' names.
+      remember(ids, lists) {
+        for (const [hl, id] of Object.entries(ids)) if (!handleIds.has(hl)) handleIds.set(hl, String(id));
+        for (const [id, name] of Object.entries(lists)) if (!listNames.has(id)) listNames.set(id, String(name));
       },
       // A column whose timeline has not arrived yet (or never will: a
       // placeholder) still needs a source to draw.

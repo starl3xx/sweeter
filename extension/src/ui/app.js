@@ -40,6 +40,7 @@
     tickerPrices: true, // ticker cards on screen show DexScreener's price
     updateCheck: true, // look for a newer release on GitHub once a day
     updateInstall: false, // Mac app: and install it when Sweeter quits (Sparkle keeps this one: showUpdates)
+    savePosts: true, // Mac app: each column's newest posts are saved, for the next start (lib/cache.js)
     tips: true, // a tip when Sweeter opens (at most every few hours: tips.js)
     telemetry: true, // Mac app: anonymous usage counts through TelemetryDeck
     menuBar: true, // Mac app: the bird in the menu bar
@@ -438,6 +439,7 @@
       { k: 'check', key: 'counts', label: 'Engagement counts', text: 'Show engagement counts in columns', note: 'Replies, reposts, likes, and views under each post, and followers in a list of people. Off, the buttons stay, and a post you open still shows its counts.' },
       { k: 'check', key: 'pinToTop', label: 'Timeline', text: 'Pin timeline to top when at top', note: 'Clicking a column header also jumps to the newest post and keeps it pinned. For You never pins: X adds to it all the time.' },
       { k: 'check', key: 'pauseOnHover', label: '', text: 'Hold a pinned column still under the pointer', note: 'New posts wait above; the count shows how many.' },
+      { k: 'check', key: 'savePosts', label: 'Saved posts', text: 'Show your last posts while X Pro loads', btn: ['Empty Cache', 'cache-empty'], note: 'Sweeter saves the newest posts of each column on this Mac and shows them when it opens, until X Pro has loaded new ones. They never leave this Mac. Posts older than a day are deleted when Sweeter opens, and signing out of X deletes them too. Empty Cache deletes them now, with the pictures and files kept from X, for every account. You stay signed in.', lbl: true, app: true },
       { k: 'select', key: 'dedupe', label: 'Seen elsewhere', opts: [['off', 'Show every post as usual'], ['dim', 'Dim posts you saw earlier in another column'], ['hide', 'Hide them']], note: 'A post counts as seen after a second on screen. Two copies on screen together are never dimmed.' },
       { k: 'select', key: 'replyShield', label: 'Reply spam', opts: [['off', 'Show every reply'], ['7', 'Fold replies from accounts under a week old'], ['30', 'Fold replies from accounts under a month old'], ['90', 'Fold replies from accounts under 3 months old']], note: 'In a conversation. Replies from accounts with no profile picture, or that one of your mutes matches, fold too. You, the post’s author, and people you follow never fold. “Show hidden replies” at the end brings them back.' },
       { k: 'head', label: 'Action bar' },
@@ -1720,11 +1722,16 @@
         marker: null,
         markerSort: null,
         visSorts: [],
-        lastOlder: 0,
         ticking: false,
         full: true,
+        saved: false, // it shows the last session's posts (savedFor)
+        madeAt: Date.now(),
+        pager: null, // older posts, as the reader scrolls (columnPager)
+        dpager: null, // and an open conversation's or list's (detailPager)
         pinned: settings.pinToTop && key !== 'home-foryou',
       };
+      c.pager = columnPager(c);
+      c.dpager = detailPager(c);
       c.scroll.style.position = 'relative';
       c.scroll.addEventListener('scroll', () => onScroll(c), { passive: true });
       c.scroll.addEventListener('pointerenter', () => {
@@ -1866,7 +1873,8 @@
       const m = own || mapping.find((x) => x.key === key);
       if (m && m.col && m.col.title) return m.col.title;
       const generic = standIn(s);
-      return (generic && m && m.dom && m.dom.title) || s.title || (m && m.dom && m.dom.title) || '';
+      const was = generic && keptPosts && keptPosts.cols[key];
+      return (generic && m && m.dom && m.dom.title) || (was && was.title) || s.title || (m && m.dom && m.dom.title) || '';
     }
 
     const vidOf = (m) => (m.colId ? 'c:' + m.colId : m.key);
@@ -2825,9 +2833,147 @@
       };
     }
 
+    // ---------- saved posts ----------
+    // The newest posts of each column are saved on this Mac (lib/cache.js,
+    // Settings ▸ General ▸ Saved posts), and the next start shows them at
+    // once, marked as saved, until X Pro has loaded the column. They are
+    // never in the store, so nothing counts, marks or alerts by them, and
+    // nothing is done on them: X Pro has no such post to press yet.
+    let keptPosts = opts.cache || null; // Sweeter.cache.open
+    const SLOW = 20000; // ms after which a column that hasn't loaded says so
+    // X Pro has answered for this source, if only to say it is empty.
+    const answered = (s) => !!s && (s.sorted.length > 0 || !!s.refreshed);
+    function savedFor(c, s) {
+      if (!keptPosts || s.kind === 'placeholder' || answered(s)) return null;
+      // A merged column numbers posts its own way: saved ones never mix in.
+      if (c.merge && c.merge.srcs.every((k) => answered(store.get(k)))) return null;
+      return keptPosts.cols[c.key] || null;
+    }
+    const savedOn = () => !!keptPosts && Array.from(cols.values()).some((c) => c.saved);
+    // The post an event is on, if it is a saved one.
+    function savedCell(el) {
+      const cell = el && el.closest ? el.closest('.col.saved .cell') : null;
+      const c = cell && cols.get(cell.closest('.col').dataset.vid);
+      return c && c.list.contains(cell) ? cell : null;
+    }
+    const notYet = () => toast('X Pro is still loading this column. Try again in a moment.', 'info');
+    function savedAgo(at) {
+      const m = Math.round((Date.now() - at) / 60000);
+      return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago';
+    }
+    // What a column says at its end until X Pro has loaded it.
+    function waitText(c, s, kept) {
+      const err = s.lastError && s.lastError.status;
+      const slow = Date.now() - c.madeAt > SLOW;
+      const reload = '<br><button class="more" type="button" data-cmd="reload">Reload X Pro</button>';
+      const what = err
+        ? 'X refused X Pro’s request for this column (' + (err === 429 ? 'too many requests' : 'HTTP ' + err) + '). X Pro tries again by itself.' + (slow ? reload : '')
+        : slow ? 'X Pro hasn’t loaded this column yet.' + reload : '';
+      return kept ? 'You saw these posts last time. ' + (what || 'X Pro is loading new ones.') : what || 'Loading posts…';
+    }
+    // X Pro's posts are here: the saved ones go. Returns where they were read.
+    function leaveSaved(c) {
+      const place = { top: null, rows: [] };
+      const first = firstNode(c);
+      if (first) place.top = first.dataset.key;
+      if (!modeOf(c.vid) && c.scroll.scrollTop > PIN_SLOP) {
+        const y = c.scroll.getBoundingClientRect().top;
+        for (const cell of c.list.querySelectorAll('.cell[data-id], .cell[data-note], .cell[data-person]')) {
+          const r = cell.getBoundingClientRect();
+          if (r.height && r.bottom > y + 1) place.rows.push([cellId(cell), r.top - y]);
+        }
+      }
+      startOver(c);
+      return place;
+    }
+    // Back to the first of the posts that were on screen and are here again.
+    // With none, time decides: they are older than every post here. (For You
+    // isn't in time order: it starts at its top.)
+    function toPlace(c, place) {
+      for (const [id, gap] of place.rows) {
+        const cell = cellFor(c, id);
+        if (!cell) continue;
+        c.scroll.scrollTop += cell.getBoundingClientRect().top - c.scroll.getBoundingClientRect().top - gap;
+        return;
+      }
+      if (follows(c)) c.scroll.scrollTop = c.scroll.scrollHeight;
+    }
+    // Another account's page, Saved posts turned off, or an emptied cache.
+    function dropSaved(erase) {
+      if (erase && native && native.cacheClear) native.cacheClear();
+      if (!keptPosts) return;
+      keptPosts = null;
+      for (const c of cols.values()) if (c.saved) renderColumn(c, false);
+    }
+    // Now and then, and when the window goes out of sight, for the next start.
+    let keepDirty = false;
+    let keptAt = 0;
+    function keepPosts() {
+      if (!keepDirty || !settings.savePosts || !native || !native.cacheSet) return;
+      // Only posts known to be this account's.
+      const me = xpro.viewerHandle();
+      if (!me || !store.decks.synced() || store.decks.viewer() !== me) return;
+      keepDirty = false;
+      keptAt = Date.now();
+      const out = [];
+      const ids = {};
+      const lists = {};
+      for (const e of layout) {
+        const c = cols.get(e.vid);
+        const s = store.get(e.key);
+        if (!c || !s || s.kind === 'placeholder' || removing.has(e.vid)) continue;
+        const who = /^(?:user|likes|(?:verified)?followers|following):(\d+)$/.exec(e.key);
+        const path = who && /^\/([A-Za-z0-9_]{1,15})(\/|$)/.exec((e.m && e.m.col && e.m.col.pathname) || '');
+        if (path) ids[path[1].toLowerCase()] = who[1];
+        if (s.listId && store.listName(s.listId)) lists[s.listId] = store.listName(s.listId);
+        const old = c.saved && keptPosts ? keptPosts.cols[e.key] : null;
+        // Without the column's Find, which the next start doesn't open.
+        const blocks = old ? old.sorted : visibleBlocks(s, Object.assign(Object.create(c), { findPred: null, findNote: null, findTerms: null })).slice(0, Sweeter.cache.KEEP).map((x) => x.b);
+        out.push({ key: e.key, kind: s.kind, title: columnTitle(e.key, s, e.m), at: old ? old.at : keptAt, blocks });
+      }
+      const text = Sweeter.cache.pack({ viewer: me, now: keptAt, ids, lists, cols: out });
+      if (text) native.cacheSet(text);
+    }
+    const keepSoon = () => Date.now() - keptAt > 5000 && keepPosts();
+    setInterval(() => {
+      if (Date.now() - keptAt > 110000) keepPosts();
+      if (keptPosts && Date.now() - bootStart > 60000 && !savedOn()) keptPosts = null;
+    }, 30000);
+    window.addEventListener('pagehide', keepSoon);
+    // Settings and the command palette: every account's saved posts, and the
+    // pictures and files WebKit keeps from X (SavedPosts, ViewController.swift).
+    function emptyCache() {
+      if (!native || !native.cacheEmpty) return false;
+      dropSaved(false);
+      keepDirty = false;
+      keptAt = Date.now();
+      native.cacheEmpty();
+      return true;
+    }
+
+    // Everything drawn in the column goes: the next draw is its first.
+    function startOver(c) {
+      for (const node of c.nodes.values()) dropNode(node);
+      c.nodes.clear();
+      c.list.textContent = '';
+      c.marker = null;
+      c.markerSort = null;
+      c.gridCut = null;
+      c.notifiedSort = null;
+      c.lastUnread = 0;
+      c.full = true;
+    }
+
     function renderColumn(c, dataChanged) {
-      const s = store.get(c.key);
-      if (!s) return;
+      const own = store.get(c.key);
+      if (!own) return;
+      const kept = savedFor(c, own);
+      const place = c.saved && !kept ? leaveSaved(c) : null;
+      if (c.saved !== !!kept) {
+        c.saved = !!kept;
+        c.el.classList.toggle('saved', c.saved);
+      }
+      const s = kept || own;
       c.title.textContent = titleOf(c.vid);
       c.title.title = c.title.textContent;
       const kindWord = s.kind === 'list' ? 'List' : s.kind === 'search' ? 'Search' : s.kind === 'community' && s.key !== 'communities' ? 'Community' : /^folder:/.test(s.key) ? 'Folder' : '';
@@ -2835,6 +2981,7 @@
       const who = actingAs(c.vid);
       c.el.classList.toggle('delegated', !!who);
       if (who) c.sub.textContent = who === 'another account' ? 'as ' + who : 'as @' + who;
+      if (kept) c.sub.textContent = 'Saved ' + savedAgo(kept.at);
       c.el.dataset.kind = s.kind;
       if (c.predFor !== s.kind) {
         buildPreds(c);
@@ -2843,7 +2990,11 @@
       c.el.dataset.media = colSettings(c).media;
       const grid = !!(settings.colGrid || {})[c.vid] && s.kind !== 'notifications' && s.kind !== 'placeholder';
       c.el.classList.toggle('grid', grid);
-      if (grid) return renderGrid(c, s, dataChanged);
+      if (grid) {
+        renderGrid(c, s, dataChanged && !kept);
+        if (kept || !answered(own)) c.foot.innerHTML = waitText(c, own, kept);
+        return;
+      }
       if (c.wasGrid) {
         // Back from the grid: the list is drawn from nothing.
         c.wasGrid = false;
@@ -2879,12 +3030,13 @@
       // Collapsed or hidden: nothing is on screen to scroll or pin, so the
       // posts are drawn and the scroll state is left as it is.
       const frozen = !!modeOf(c.vid);
-      const pinned = !frozen && !paused && follows(c) && (c.pinned || (settings.pinToTop && st <= PIN_SLOP));
+      const away = !!place && place.rows.length > 0;
+      const pinned = !frozen && !paused && !away && follows(c) && (c.pinned || (settings.pinToTop && st <= PIN_SLOP));
       const anchor = pinned || frozen ? null : firstVisible(c);
       const delta = anchor ? anchor.offsetTop - st : 0;
 
       if (dataChanged || c.markerSort == null) c.markerSort = s.readSort;
-      if (dataChanged) notifyNew(c, s);
+      if (dataChanged && !kept) notifyNew(c, s);
       if (c.marker) c.marker.remove();
       // Long columns draw a window: the newest blocks (WIN, more as the
       // reader scrolls down, onScroll), always covering the read marker, the
@@ -2899,6 +3051,7 @@
         if (c.markerSort) limit = Math.max(limit, at((b) => compareSort(b.sortIndex, c.markerSort) <= 0) + 50);
         if (c.selId) limit = Math.max(limit, at((b) => blockHas(b, c.selId)) + 50);
         if (anchor && anchor.dataset.key) limit = Math.max(limit, at((b) => b.key === anchor.dataset.key) + 100);
+        if (away) limit = Math.max(limit, at((b) => place.rows.some(([id]) => blockHas(b, id))) + 100);
       }
       const drawn = limit < vis.length ? vis.slice(0, limit) : vis;
       c.drawnCount = drawn.length;
@@ -2973,14 +3126,17 @@
       if (pinned) {
         c.pinned = true;
         c.scroll.scrollTop = 0;
-        if (prevFirst && prevFirst.isConnected && prevFirst.offsetTop > 0) {
-          for (let n = c.list.firstChild; n && n !== prevFirst; n = n.nextSibling) n.classList.add('enter');
-          slideIn(c, prevFirst.offsetTop);
+        // (X Pro's posts come in over the saved ones the same way.)
+        const was = prevFirst || (place && c.nodes.get(place.top));
+        if (was && was.isConnected && was.offsetTop > 0) {
+          for (let n = c.list.firstChild; n && n !== was; n = n.nextSibling) n.classList.add('enter');
+          slideIn(c, was.offsetTop);
         }
       } else if (anchor && anchor.isConnected) {
         c.scroll.scrollTop = anchor.offsetTop - delta;
         c.progTop = c.scroll.scrollTop;
-      }
+      } else if (away) toPlace(c, place);
+      if (!frozen) c.pager.drawn(c.scroll.scrollTop - st);
       c.el.classList.toggle('pinned', !!c.pinned);
       c.el.classList.toggle('paused', paused && c.scroll.scrollTop > PIN_SLOP);
       c.rendered = true;
@@ -2991,11 +3147,13 @@
         const bs = store.get(below.by);
         return below.n + (below.n === 1 ? ' older post waits' : ' older posts wait') + ' until “' + (bs ? columnTitle(below.by, bs) : 'a column') + '” loads that far back. Scroll down to load more.';
       };
-      if (vis.length && !clearedAt) c.foot.textContent = c.loadingUntil > Date.now() ? 'Loading older posts…' : below ? belowText() : '';
+      if (kept && vis.length) c.foot.innerHTML = waitText(c, own, kept);
+      else if (vis.length && !clearedAt) c.foot.textContent = c.pager.busy() ? OLDER : below ? belowText() : store.full(c.key) ? 'Sweeter keeps the newest ' + s.sorted.length + ' posts of a column.' : '';
       else if (clearedAt) c.foot.innerHTML = (vis.length ? '' : 'Cleared. New posts show up here as they arrive.<br>') + '<button class="more" type="button" data-cmd="uncleared">Show Cleared Posts</button>';
       else if (s.sorted.length && c.findPred) c.foot.innerHTML = 'No loaded post has “' + h(c.find.trim()) + '”. Find searches only what this column has loaded.<br><button class="more" type="button" data-cmd="find-close">Clear Find</button>';
       else if (s.sorted.length && (c.pred || c.notePred)) c.foot.innerHTML = 'Nothing loaded matches “' + h(activeLabel(c)) + '”.<br><button class="more" type="button" data-cmd="flt-clear">Show everything</button>';
       else if (s.sorted.length) c.foot.innerHTML = 'Your mute filters hide every post here.<br><button class="more" type="button" data-cmd="edit-mutes">Edit mute filters</button>';
+      else if (!answered(own)) c.foot.innerHTML = waitText(c, own, null);
       else c.foot.innerHTML = 'No posts here yet. X Pro checks for new ones every 30 seconds.<br><button class="more" type="button" data-cmd="reload">Reload X Pro</button>';
       reselect(c);
       watchTickers(c.el);
@@ -3087,6 +3245,7 @@
         c.scroll.scrollTop = 0;
       } else if (at) c.scroll.scrollTop = at.offsetTop - anchor.delta;
       else c.scroll.scrollTop = st;
+      if (!modeOf(c.vid)) c.pager.drawn(c.scroll.scrollTop - st);
       c.el.classList.toggle('pinned', !!c.pinned);
       c.rendered = true;
       reselect(c);
@@ -3353,7 +3512,7 @@
     function checkRead(c) {
       // A filtered or searched view skips posts, so it never moves the
       // reading position: posts it hides are still unread afterward.
-      if (!settings.visible || booting || c.pred || c.notePred || c.findPred || modeOf(c.vid)) return;
+      if (!settings.visible || booting || c.saved || c.pred || c.notePred || c.findPred || modeOf(c.vid)) return;
       const node = firstVisible(c);
       if (node && node.dataset.sort && store.markRead(c.key, node.dataset.sort)) updatePill(c);
     }
@@ -3441,33 +3600,70 @@
         if (nearEnd && c.drawnCount < c.visCount) {
           c.limit = c.drawnCount + 100;
           renderColumn(c, false);
-        } else if (nearEnd && Date.now() - c.lastOlder > 5000) {
-          let m = mapOf(c);
-          if (c.merge) {
-            // The source whose oldest post is newest holds the rest back.
-            let best = null;
-            for (const k of c.merge.srcs.filter((x) => mappingFor(x))) {
-              const s = store.get(k);
-              let oldest = null;
-              for (const b of s ? s.sorted : []) {
-                const id = idOf(b);
-                if (id && (!oldest || compareSort(id, oldest) < 0)) oldest = id;
-              }
-              if (oldest && (!best || compareSort(oldest, best.oldest) > 0)) best = { k, oldest };
-            }
-            m = best ? mappingFor(best.k) : null;
-          }
-          if (xpro.loadOlder(m)) {
-            c.lastOlder = Date.now();
-            c.loadingUntil = Date.now() + 4000;
-            c.foot.textContent = 'Loading older posts…';
-            setTimeout(() => {
-              if (c.loadingUntil <= Date.now() && c.foot.textContent === 'Loading older posts…') c.foot.textContent = '';
-            }, 4100);
-          }
-        }
+        } else c.pager.scrolled();
       });
     }
+
+    // ---------- older posts ----------
+    // X Pro loads the next page once its own column is scrolled to its end
+    // (xpro.loadOlder). lib/pager.js says when: early enough that a reader
+    // seldom waits, and one page for one scroll.
+    const OLDER = 'Loading older posts…';
+    const OLDER_REPLIES = 'Loading more replies…';
+    const lastKey = (blocks) => (blocks && blocks.length ? blocks.length + ':' + blocks[blocks.length - 1].key : '');
+    // “Loading…” at the end, unless something else is said there.
+    function sayLoading(foot, text, on) {
+      if (on && !foot.textContent) foot.textContent = text;
+      else if (!on && foot.textContent === text) foot.textContent = '';
+    }
+    // The X Pro column whose next page a column needs. In a merged one, the
+    // source whose oldest post is newest holds the rest back.
+    function olderFrom(c) {
+      if (!c.merge) return mapOf(c);
+      let best = null;
+      for (const k of c.merge.srcs.filter((x) => mappingFor(x) && !store.full(x))) {
+        const s = store.get(k);
+        let oldest = null;
+        for (const b of s ? s.sorted : []) {
+          const id = idOf(b);
+          if (id && (!oldest || compareSort(id, oldest) < 0)) oldest = id;
+        }
+        if (oldest && (!best || compareSort(oldest, best.oldest) > 0)) best = { k, oldest };
+      }
+      return best ? mappingFor(best.k) : null;
+    }
+    const columnPager = (c) => Sweeter.pager.createPager({
+      floor: 900,
+      most: 4600,
+      wait: 5000,
+      box: () => c.scroll,
+      id: () => c.key + (c.saved ? ' saved' : ''),
+      // Every loaded post is drawn, and Sweeter would keep an older one.
+      can: () => !c.saved && c.drawnCount >= c.visCount && !store.full(c.key),
+      sure: () => true,
+      // (Not the count: new posts come at the top.)
+      mark: () => (c.merge ? c.merge.srcs : [c.key]).map((k) => lastKey((store.get(k) || { sorted: [] }).sorted.slice(-1))).join(' '),
+      ask: () => xpro.loadOlder(olderFrom(c)),
+      show: (on) => {
+        if (!on) sayLoading(c.foot, OLDER, false);
+        else if (!c.foot.querySelector('button')) c.foot.textContent = OLDER;
+      },
+    });
+    const detailPager = (c) => Sweeter.pager.createPager({
+      floor: 700,
+      most: 2500,
+      wait: 4000,
+      box: () => c.dscroll,
+      id: () => c.detail && c.detail.n + ':' + c.detail.id,
+      can: () => {
+        const data = c.detail && !c.detail.failed && store.detail(c.detail.id);
+        return !!data && data.bottom !== '';
+      },
+      sure: () => !!store.detail(c.detail.id).bottom,
+      mark: () => lastKey((store.detail(c.detail.id) || {}).blocks),
+      ask: () => xpro.loadOlder(detailMap(c)),
+      show: (on) => c.dfoot && sayLoading(c.dfoot, c.detail && c.detail.list ? OLDER : OLDER_REPLIES, on),
+    });
 
     // A list the signed-in account made (ListByRestId names its owner).
     function listMine(id) {
@@ -3536,8 +3732,13 @@
       // While a conversation is open, X Pro’s column shows the stack, not the
       // timeline, so matching by post IDs would go wrong: keep the mapping.
       if (holds.size || (!force && Array.from(cols.values()).some((c) => c.detail))) return false;
+      const me = keptPosts && xpro.viewerHandle();
+      if (me && me !== keptPosts.viewer) dropSaved(true);
       let next = xpro.order(store);
       noteCols(next);
+      // While saved posts stand in, X Pro's half-drawn page takes no column
+      // away: its own deck, or time, settles that.
+      if (!force && next.length < mapping.length && !store.decks.synced() && Date.now() - bootStart < 15000 && savedOn() && deckKnown()) return false;
       // A new account's page can load posts, but it has no columns.
       if (isNew(next)) next = next.filter(isReal);
       for (const m of next) {
@@ -3586,16 +3787,12 @@
           if (c.detail) dropDetail(c);
           c.key = e.key;
           c.el.dataset.key = e.key;
-          for (const node of c.nodes.values()) dropNode(node);
-          c.nodes.clear();
-          c.list.textContent = '';
-          c.marker = null;
-          c.markerSort = null;
-          c.gridCut = null;
-          c.notifiedSort = null;
-          c.lastUnread = 0;
+          startOver(c);
           c.selId = null;
-          c.full = true;
+          c.saved = false;
+          c.el.classList.remove('saved');
+          c.madeAt = Date.now();
+          c.slow = false;
           if ((settings.colCleared || {})[c.vid]) {
             const nc = Object.assign({}, settings.colCleared);
             delete nc[c.vid];
@@ -3732,12 +3929,18 @@
       if ((total && loaded >= total) || (mapping.length && waited > most) || (!nocolsEl.hidden && waited > 1500)) finishBoot();
     }
 
-    function finishBoot() {
+    // now: saved posts are there to show, so nothing needs to arrive.
+    function finishBoot(now) {
       booting = false;
       setTimeout(checkNewAlerts, 1500);
       setTimeout(greet, 1200);
       setTimeout(autoCheckUpdates, 8000);
       colsEl.classList.remove('hold');
+      if (now) {
+        bootEl.remove();
+        Sweeter.LOADER = null;
+        return;
+      }
       let i = 0;
       for (const el of colsEl.children) {
         if (el === nocolsEl) continue;
@@ -3774,6 +3977,7 @@
     let dataT = 0;
     function schedule(key) {
       if (key) {
+        keepDirty = true;
         dirty.add(key);
         dataDirty.add(key);
       }
@@ -3816,7 +4020,10 @@
     }
     // Back on screen: draw what changed, refresh the clocks, look again.
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) return pauseLoops();
+      if (document.hidden) {
+        keepSoon();
+        return pauseLoops();
+      }
       if (!settings.visible) return;
       wake();
     });
@@ -4227,7 +4434,7 @@
       whoTimer = setTimeout(() => {
         hideCard();
         const handle = at.dataset.user || handleOf(at.getAttribute('href'));
-        const over = at.matches(':hover') && pop.hidden && !lb && !nativeLbOpen;
+        const over = at.matches(':hover') && pop.hidden && !lb && !nativeLbOpen && !savedCell(at);
         const u = over && handle && personOf(handle);
         // Only a name to say: the row says it already.
         if (!u || (u.fans == null && u.followers == null && !u.about && !u.bio)) return;
@@ -4298,16 +4505,20 @@
       if (col) {
         const c = cols.get(col.dataset.vid);
         if (c.detail && cell.closest('.dpane')) c.detail.selId = cell.dataset.id;
-        else c.selId = cell.dataset.id || cell.dataset.note || (cell.dataset.person ? '@' + cell.dataset.person : null);
+        else c.selId = cellId(cell);
         setFocus(col.dataset.vid);
       }
       if (native) setTimeout(reportState, 0);
       if (scroll) cell.scrollIntoView({ block: 'nearest' });
     }
 
+    // A row's name in its column: its post's or notification's id, or '@'
+    // and the person's handle.
+    const cellId = (cell) => cell.dataset.id || cell.dataset.note || (cell.dataset.person ? '@' + cell.dataset.person : null);
+    const cellFor = (c, id) => c.list.querySelector(id[0] === '@' ? '.cell[data-person="' + CSS.escape(id.slice(1)) + '"]' : '.cell[data-id="' + CSS.escape(id) + '"], .cell[data-note="' + CSS.escape(id) + '"]');
     function reselect(c) {
       if (!c.selId) return;
-      const cell = c.selId.startsWith('@') ? c.list.querySelector('.cell[data-person="' + CSS.escape(c.selId.slice(1)) + '"]') : c.list.querySelector('.cell[data-id="' + CSS.escape(c.selId) + '"], .cell[data-note="' + CSS.escape(c.selId) + '"]');
+      const cell = cellFor(c, c.selId);
       if (cell) {
         cell.classList.add('sel');
         fillActs(cell);
@@ -4379,6 +4590,7 @@
       const c = focusCol();
       const cell = c && rootOf(c).querySelector('.cell.sel');
       if (!cell) return;
+      if (savedCell(cell)) return notYet();
       if (cell.dataset.person) return openProfile(cell.dataset.person, { key: c.key });
       const p = cell.dataset.id ? findPost(cell.dataset.id) : null;
       if (p && p.media.length) return openLightbox(p, 0);
@@ -4727,7 +4939,9 @@
 
     // What opens over what is open (a post, or a list of them) goes back to
     // it: one level here is one level of X Pro's stack.
+    let detailsOpened = 0;
     function pushDetail(c, d) {
+      d.n = ++detailsOpened;
       closePop();
       hideCard();
       // A view and its column share one X Pro column, and X Pro shows one
@@ -4762,7 +4976,7 @@
       const colMap = existingMap || mapOf(c) || (srcKey ? mappingFor(srcKey) : null);
       const hint = note ? note.hint : hintFor(parentId || post.id, srcKey || c.key);
       const t0 = Date.now();
-      const d = pushDetail(c, { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, lastMore: 0, colMap });
+      const d = pushDetail(c, { id: post.id, post, parentId: parentId || null, failed: false, scrolled: false, colMap });
       // Closed before X Pro found the post: X Pro opens nothing (still).
       const still = () => c.detail === d;
       const loaded = () => (store.detail(post.id) || { updated: 0 }).updated > t0;
@@ -4865,7 +5079,7 @@
     async function openList(c, spec, at) {
       if (!c || (c.detail && c.detail.list && c.detail.list.tabs.some((t) => t.id === spec.tabs[0].id))) return;
       const colMap = spec.colMap || detailMap(c);
-      const d = pushDetail(c, { id: spec.tabs[at || 0].id, list: spec, post: null, failed: false, scrolled: true, lastMore: 0, colMap });
+      const d = pushDetail(c, { id: spec.tabs[at || 0].id, list: spec, post: null, failed: false, scrolled: true, colMap });
       c.dscroll.scrollTop = 0;
       const go = async () => {
         await c.leaving;
@@ -4926,9 +5140,10 @@
         : !data
           ? 'Loading…'
           : blocks.length
-            ? ''
+            ? c.dpager.busy() ? OLDER : ''
             : h(d.list.empty || 'Nothing here.');
       if (!first) c.dscroll.scrollTop = keep;
+      c.dpager.drawn(c.dscroll.scrollTop - keep);
       if (d.selId) {
         const v = CSS.escape(d.selId);
         const cell = c.dlist.querySelector('.cell[data-id="' + v + '"]');
@@ -5115,7 +5330,7 @@
           ? 'Loading the conversation…'
           : data.blocks.length <= 1
             ? 'No replies yet.'
-            : '';
+            : c.dpager.busy() ? OLDER_REPLIES : '';
       // The replies X holds back behind a button of its own.
       if (data && data.more && !d.failed) {
         c.dfoot.innerHTML = (data.more.label ? '<div>' + h(data.more.label) + '</div>' : '') + '<button type="button" class="lnk" data-cmd="more-replies"' + (d.moreAsked === data.more ? ' disabled' : '') + '>' + h(d.moreAsked === data.more ? 'Loading…' : data.more.action) + '</button>';
@@ -5126,6 +5341,7 @@
         c.dscroll.scrollTop = f ? Math.max(0, f.offsetTop - 6) : 0;
         d.scrolled = true;
       } else if (!first) c.dscroll.scrollTop = keep;
+      c.dpager.drawn(c.dscroll.scrollTop - keep);
       if (sel) {
         const cell = c.dlist.querySelector('.cell[data-id="' + CSS.escape(sel) + '"]');
         if (cell) {
@@ -5138,11 +5354,9 @@
       observeVideos(c.dlist);
     }
 
+    // More replies: X Pro’s own stack scrolls, and loads the next page.
     function onDetailScroll(c) {
-      const sc = c.dscroll;
-      if (!c.detail || sc.scrollTop + sc.clientHeight < sc.scrollHeight - 700 || Date.now() - c.detail.lastMore < 4000) return;
-      // More replies: scroll X Pro’s own stack so it loads the next page.
-      if (xpro.loadOlder(detailMap(c))) c.detail.lastMore = Date.now();
+      if (c.detail) c.dpager.scrolled();
     }
 
     // Presses X Pro's own button for them; its answer redraws the pane.
@@ -5189,6 +5403,7 @@
       const to = (c.detail = d.back);
       renderDetail(c, true);
       c.dscroll.scrollTop = to.top || 0;
+      c.dpager.rest();
       return (c.leaving = Promise.all([d.asked, c.leaving])
         .then(([r]) => r && (r.ok || r.pushed) && xpro.backTo(d.colMap || mapOf(c), (r.levels || 1) + (d.over || 0)))
         .catch(() => {}));
@@ -5724,6 +5939,7 @@
       letPeopleGo(p);
       renderProfile();
       profScroll.scrollTop = p.top || 0;
+      profPager.rest();
       p.leaving = Promise.resolve(p.asked).then(async () => {
         // p.stack: the levels a tag in the profile took over (tagFromProfile).
         const stack = p.stack || (prof === p ? profStack : null);
@@ -5734,16 +5950,27 @@
       });
     }
     // Further down the sheet: X Pro's own copy scrolls too, and loads more.
-    let profMore = 0;
-    profScroll.addEventListener(
-      'scroll',
-      () => {
-        if (!prof || !prof.xpro || Date.now() - profMore < 4000 || profScroll.scrollTop + profScroll.clientHeight < profScroll.scrollHeight - 700) return;
-        const m = profCol(prof);
-        if (m.id && xpro.stacked(m) && xpro.loadOlder(m)) profMore = Date.now();
+    // What the sheet shows of it: the open tab's posts, or a list of people.
+    const profData = () => (!prof ? null : prof.list ? store.detail(peopleId(prof)) : prof.id ? store.timeline(prof.id, (PTABS.find((t) => t[0] === prof.tab) || PTABS[0])[2]) : null);
+    const profPager = Sweeter.pager.createPager({
+      floor: 700,
+      most: 2500,
+      wait: 4000,
+      box: () => profScroll,
+      id: () => prof && prof.handle + '/' + (prof.list || prof.tab),
+      can: () => !!prof && !!prof.xpro && (profData() || {}).bottom !== '',
+      sure: () => !!(profData() || {}).bottom,
+      mark: () => {
+        const t = profData() || {};
+        return lastKey(t.sorted || t.blocks);
       },
-      { passive: true },
-    );
+      ask: () => {
+        const m = profCol(prof);
+        return !!m.id && xpro.stacked(m) && xpro.loadOlder(m);
+      },
+      show: (on) => sayLoading(profFoot, OLDER, on),
+    });
+    profScroll.addEventListener('scroll', () => prof && profPager.scrolled(), { passive: true });
 
     // What X Pro's page of this person has: its tabs, the bell, Message, the
     // bio's translation, and “About this account”.
@@ -6403,11 +6630,13 @@
         const sig = 'list|' + peopleId(p) + '|' + (data ? data.updated : 0) + '|' + postMutVer;
         if (profList.dataset.sig !== sig) {
           const ctx = { settings, now: Date.now(), viewer, expanded, originals };
+          const st = profScroll.scrollTop;
           profList.innerHTML = data ? data.blocks.map((b) => R.block(b, ctx, null)).join('') : '';
           profList.dataset.sig = sig;
+          profPager.drawn(profScroll.scrollTop - st);
         }
         if (p.listFailed && !data) profFoot.innerHTML = 'X Pro couldn’t open this list here. <a href="' + h(safeUrl('https://x.com/' + p.handle + '/' + p.list)) + '" target="_blank" rel="noopener noreferrer">Open on x.com</a>';
-        else profFoot.textContent = !data ? 'Loading…' : data.blocks.length ? '' : 'Nobody here.';
+        else profFoot.textContent = !data ? 'Loading…' : data.blocks.length ? (profPager.busy() ? OLDER : '') : 'Nobody here.';
         return;
       }
       profHead.innerHTML = profileHead(u, p);
@@ -6417,12 +6646,14 @@
       const l = profileList(p, pr);
       if (profList.dataset.sig !== p.tab + '|' + l.html.length + '|' + (pr ? pr.id : '')) {
         const at = rowsAt(profList);
+        const st = profScroll.scrollTop;
         profList.innerHTML = l.html;
         rowsTo(profList, at);
         fitFolds(profList);
         profList.dataset.sig = p.tab + '|' + l.html.length + '|' + (pr ? pr.id : '');
+        profPager.drawn(profScroll.scrollTop - st);
       }
-      profFoot.textContent = l.foot;
+      profFoot.textContent = l.foot || (l.html && profPager.busy() ? OLDER : '');
       profBox.setAttribute('aria-label', (u.name || p.handle) + ', profile');
     }
 
@@ -7508,6 +7739,7 @@
     // arrive. “Show Cleared Posts” brings them back. X Pro is not touched.
     function clearCol(c, on, quiet) {
       if (!c) return;
+      if (on && c.saved) return quiet ? undefined : notYet();
       const s = store.get(c.key);
       const next = Object.assign({}, settings.colCleared);
       if (on && s && s.sorted.length) {
@@ -7788,7 +8020,7 @@
     function greet() {
       clearTimeout(greetTimer);
       if (greeted || booting || !settings.visible) return;
-      if (sheetOpen()) {
+      if (sheetOpen() || (savedOn() && Date.now() - bootStart < SLOW)) {
         greetTimer = setTimeout(greet, 3000);
         return;
       }
@@ -7871,6 +8103,10 @@
       const now = Date.now();
       for (const c of cols.values()) {
         const s = store.get(c.key);
+        if (s && !c.slow && now - c.madeAt > SLOW) {
+          c.slow = true;
+          if (s.kind !== 'placeholder' && !answered(s)) renderColumn(c, false);
+        }
         const last = s && (s.refreshed || s.updated);
         const age = last && s.kind !== 'placeholder' && s.kind !== 'conversation' ? now - last : 0;
         const err = age && s.lastError && s.lastError.at > last ? s.lastError.status : 0;
@@ -9057,10 +9293,21 @@
         .filter(([, d]) => d && typeof d.text === 'string' && Date.now() - (d.at || 0) < DRAFT_DAYS * 864e5)
         .map(([k, d]) => [k, { text: d.text, styles: d.styles || null, reply: d.reply || 'Everyone', gif: d.gif || null, poll: draftPoll(d.poll), marks: Sweeter.text.marksOf(d.marks), leaveOut: draftLeft(d.leaveOut), community: draftCommunity(d.community), more: draftMore(d.more), when: d.when || null, files: [], at: d.at, saved: true, xid: d.xid || null, xtext: typeof d.xtext === 'string' ? d.xtext : null, xsig: typeof d.xsig === 'string' ? d.xsig : null, xmedia: d.xmedia | 0 }]),
     );
-    // Drafts on X: X Pro tasks one at a time (posting waits for them too),
-    // and the ones being deleted, out of the list already.
+    // X Pro has one composer, so what opens it takes turns, each to its end:
+    // a post (with the question X Pro may ask first), an edit, Open in X
+    // Pro, a draft on X saved, opened or deleted, a GIF search, the list of
+    // Communities. Resolves to what the step returned, or undefined when it
+    // threw. Every wait in xpro.js has its own limit, so a step ends by
+    // itself; one cut off would still be pressing X Pro's buttons as the
+    // next began. A step never waits for one queued after it.
     let xWork = Promise.resolve();
-    const xStep = (fn) => (xWork = xWork.then(fn).catch(() => {}));
+    const xStep = (fn) =>
+      (xWork = xWork.then(fn).catch((e) => {
+        if (native) native.log('composer step failed: ' + ((e && e.message) || e));
+      }));
+    // X Pro's composer still closes for a moment after the step before.
+    const composerGone = (ms) => until(() => !xpro.composerOpen() && !xpro.dialogOpen(), ms);
+    // The drafts on X being deleted, out of the list already.
     const xGoing = new Set();
     // A new post's key carries its own id ('new:' alone is a draft from
     // before there were many).
@@ -9207,10 +9454,19 @@
       const ref = xDraftRef(id);
       if (!m || !m.id || !ref) return toast(X_DRAFT_FAIL.nocolumn, 'warn');
       if (compose && cmpOpen()) closeCompose(true);
-      xproHandoff(
-        () => xpro.openXDraft(m.id, ref).then((r) => (r.ok ? r : Object.assign(r, { msg: X_DRAFT_FAIL[r.reason] || X_DRAFT_FAIL.noopen }))),
-        () => xpro.composerOpen() || xpro.dialogOpen(),
-      );
+      openInXPro(m.id, () => xDraftRef(id), X_DRAFT_FAIL);
+    }
+    // A draft or a scheduled post into X Pro's composer, for the person to
+    // go on with there. ref(): its place in the column, once its turn comes.
+    function openInXPro(colId, ref, fail) {
+      return xproHandoff(async () => {
+        const r = await xStep(async () => {
+          await composerGone(2000);
+          const at = ref();
+          return at ? xpro.openXDraft(colId, at) : { ok: false, reason: 'nodraft' };
+        });
+        return r && r.ok ? r : { ok: false, msg: fail[r && r.reason] || fail.noopen };
+      }, () => xpro.composerOpen() || xpro.dialogOpen());
     }
     // ---------- saving to X ----------
     // Save (⌘S, the close sheet's Save, the Mac window's) also saves a new
@@ -9219,8 +9475,7 @@
     // who can reply, and Sweeter sends no thread or reply there: those stay
     // on this Mac only. Saved again after a change, the copy on X is
     // replaced: a new draft, then the old one deleted. A deck with no Drafts
-    // column gets one first (kept out of sight). One X Pro task at a time:
-    // posting waits for them (xWork).
+    // column gets one first (kept out of sight). It waits its turn (xStep).
     const xSig = (d) => {
       const st = d.styles && ((d.styles.bold || []).length || (d.styles.italic || []).length) ? [d.styles.bold || [], d.styles.italic || []] : null;
       return JSON.stringify([d.text || '', st, d.gif ? d.gif.id || d.gif.url || '' : null, (d.files || []).map((f) => [f.name || '', f.size || 0, f.type || '', f.__alt || ''])]);
@@ -9263,6 +9518,7 @@
         // The copy it replaces must be found in X's list, which X Pro asks
         // for as the column opens.
         if (d.xid && !(await until(() => store.xDrafts(), 6000))) return say('X Pro hasn’t listed your drafts on X yet. Try again in a moment.');
+        await composerGone(2000);
         const r = await xpro.saveXDraft(snap);
         if (!r.ok) return say(X_SAVE_FAIL[r.reason] || 'X Pro didn’t save it to X.');
         const now = drafts.get(key);
@@ -9320,8 +9576,7 @@
       const xid = c.xid || (was && was.xid);
       if (xid) deleteXDrafts([xid]);
     }
-    // Deletes drafts from X, one X Pro task at a time; a failure is said,
-    // and the list shows them still.
+    // Deletes drafts from X; a failure is said, and the list shows them still.
     function deleteXDrafts(ids) {
       return xStep(() => deleteXDraftsNow(ids));
     }
@@ -9336,8 +9591,7 @@
       }
     }
     async function deleteXDraftsRun(ids) {
-      // Just after a post, X Pro's composer is still closing.
-      for (let i = 0; i < 30 && (xpro.composerOpen() || xpro.dialogOpen()); i++) await new Promise((r) => setTimeout(r, 200));
+      await composerGone(6000);
       const m = mappingFor('x:drafts');
       const refs = ids.map(xDraftRef).filter(Boolean);
       if (!refs.length) return;
@@ -9394,10 +9648,7 @@
       const ref = schedRef(id);
       if (!m || !m.id || !ref) return toast(X_SCHED_FAIL.nocolumn, 'warn');
       if (compose && cmpOpen()) closeCompose(true);
-      xproHandoff(
-        () => xpro.openXDraft(m.id, ref).then((r) => (r.ok ? r : Object.assign(r, { msg: X_SCHED_FAIL[r.reason] || X_SCHED_FAIL.noopen }))),
-        () => xpro.composerOpen() || xpro.dialogOpen(),
-      );
+      openInXPro(m.id, () => schedRef(id), X_SCHED_FAIL);
     }
     function askDeleteScheduled(id) {
       const d = (store.xScheduled() || []).find((x) => x.id === id);
@@ -9407,7 +9658,7 @@
       showConfirm('Delete this scheduled post' + (when && !d.failed ? ', due ' + when : '') + '? X won’t send it, and this can’t be undone.', 'Delete Post', () => xStep(() => deleteScheduled(id)));
     }
     async function deleteScheduled(id) {
-      for (let i = 0; i < 30 && (xpro.composerOpen() || xpro.dialogOpen()); i++) await new Promise((r) => setTimeout(r, 200));
+      await composerGone(6000);
       const m = mappingFor('x:scheduled');
       const ref = schedRef(id);
       if (!ref) return;
@@ -10553,17 +10804,19 @@
       posting = true;
       updateCount();
       postingNote(c, '');
-      await xWork;
-      const t = target(c.key, c.id);
-      let r = await xpro.openComposer('edit', c.id, t.m, hintFor(c.id, t.key));
-      if (r.ok) r = await xpro.fillAndPost(p.text, { styles: styled(p), edit: true, lastEdit: !!c.lastEdit });
-      if (r.reason === 'alttext') return askAltText(c);
-      // X Pro knew it was the last edit before Sweeter did: the next Update confirms it.
-      if (r.reason === 'lastedit' && !c.lastEdit) {
-        c.lastEdit = true;
-        if (compose === c) cmpCtx.innerHTML = editNote(c);
-      }
-      composeResult(c, r);
+      const { text } = p;
+      const styles = styled(p);
+      sendPost(c, async () => {
+        const t = target(c.key, c.id);
+        let r = await xpro.openComposer('edit', c.id, t.m, hintFor(c.id, t.key));
+        if (r.ok) r = await xpro.fillAndPost(text, { styles, edit: true, lastEdit: !!c.lastEdit });
+        // X Pro knew it was the last edit before Sweeter did: the next Update confirms it.
+        if (r.reason === 'lastedit' && !c.lastEdit) {
+          c.lastEdit = true;
+          if (compose === c) cmpCtx.innerHTML = editNote(c);
+        }
+        return r;
+      });
     }
 
     function contextHTML(kind, p) {
@@ -10921,19 +11174,43 @@
       posting = true;
       updateCount();
       closeGifs(false);
-      await gifWork;
-      await xWork;
       const first = posts[0];
       const marks = (p) => postMarks(p, c.when);
       c.threadNote = many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : '';
       postingNote(c, many ? c.threadNote : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
-      const t = target(c.key, c.id);
-      let r = await xpro.openComposer(c.kind, c.id, t.m, c.id ? hintFor(c.id, t.key) : null);
-      if (native && r.ms > 2000) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open');
-      if (r.ok) r = await xpro.fillAndPost(first.text, { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, marks: marks(first), leaveOut: c.leaveOut, community: c.community, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p), marks: marks(p) })) });
-      if (r.reason === 'alttext') return askAltText(c);
-      composeResult(c, r);
+      const { text } = first;
+      const what = { files: first.files, gif: first.gif, poll: first.poll, reply: c.kind === 'reply' ? null : cmpReply.value, styles: styled(first), when: c.when, marks: marks(first), leaveOut: c.leaveOut, community: c.community, more: posts.slice(1).map((p) => ({ text: p.text, files: p.files, gif: p.gif, poll: p.poll, styles: styled(p), marks: marks(p) })) };
+      sendPost(c, async () => {
+        const t = target(c.key, c.id);
+        const r = await xpro.openComposer(c.kind, c.id, t.m, c.id ? hintFor(c.id, t.key) : null);
+        if (native && r.ms != null && (r.ms > 2000 || !openedOnce)) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open' + (openedOnce ? '' : ', the first time'));
+        if (r.ok) openedOnce = true;
+        return r.ok ? xpro.fillAndPost(text, what) : r;
+      });
     }
+    // A post's or an edit's turn with X Pro's composer, until X has answered,
+    // with the question about image descriptions in between: nothing else
+    // opens the composer meanwhile. send(): opens it, fills it and posts.
+    let altDone = null; // ends the turn of the post altAsk waits on
+    function sendPost(c, send) {
+      return xStep(async () => {
+        let r;
+        try {
+          r = await send();
+        } catch (e) {
+          // It may be out: X Pro is where to look (COMPOSE_FAIL.unsent).
+          if (native) native.log('compose error: ' + ((e && e.message) || e));
+          r = { ok: false, reason: 'unsent' };
+        }
+        if (r.reason !== 'alttext') return composeResult(c, r);
+        await new Promise((done) => {
+          altDone = done;
+          askAltText(c);
+        });
+      });
+    }
+
+    let openedOnce = false; // a post has opened X Pro's composer
 
     // View, in the “Posted” toast: the new post (a thread's first) in a
     // column that has it already, or on X. X's answer names its id.
@@ -10944,6 +11221,7 @@
       return { label: 'View', title: 'View your post', run: () => showPost(null, null, url) || openUrl(url) };
     }
 
+    // Resolves once X Pro's composer has let go of a post that failed.
     function composeResult(c, r) {
       posting = false;
       clearTimeout(slowTimer);
@@ -10978,10 +11256,9 @@
         afterPassthrough = msg;
         return xproHandoff(async () => ({ ok: true }), () => xpro.dialogOpen() || xpro.composerOpen());
       }
-      if (r.reason !== 'unsent' && !r.keep) {
-        xpro.clearEditor();
-        xpro.closePanel(true);
-      } else xpro.composeEnd();
+      let emptied = null;
+      if (r.reason !== 'unsent' && !r.keep) emptied = emptyComposer();
+      else xpro.composeEnd();
       if (native) native.log('compose failed: ' + c.kind + ' ' + (r.reason || 'unknown') + (r.step ? ' (' + r.step + ')' : ''));
       // X's own words, when it gave a reason (xerror), or X Pro's message.
       const failMsg = (r.reason === 'notag' && r.who ? 'X doesn’t let you tag ' + r.who + ' in photos, or can’t find them. Nothing was posted; your text is still here.' : COMPOSE_FAIL[r.reason] || 'X Pro didn’t post it. Your text is still here.') + (r.detail ? ' X says: “' + r.detail + '”' : '');
@@ -10993,7 +11270,9 @@
         cmpStatus.textContent = failMsg;
         updateCount();
       }
+      return emptied;
     }
+    const emptyComposer = () => Promise.all([xpro.clearEditor(), xpro.closePanel(true)]);
 
     // X Pro's reminder to describe images (on when the person turned it on
     // in X's settings) stopped the post, and its sheet waits under the cover.
@@ -11013,25 +11292,33 @@
     async function answerAltText(choice) {
       const c = altAsk;
       if (!c) return;
-      altAsk = null;
+      const done = altDone;
+      altAsk = altDone = null;
       cmpAsk.hidden = true;
+      try {
+        await altAnswered(c, choice);
+      } finally {
+        // The post's turn with X Pro's composer ends here (sendPost).
+        if (done) done();
+      }
+    }
+    async function altAnswered(c, choice) {
       if (choice === 'post') {
         showPosting();
         // The media are up by now; a thread still has its posts to send.
         if (compose === c) postingNote(c, c.threadNote || '');
-        return composeResult(c, await xpro.answerAltPrompt('post'));
+        return composeResult(c, await xpro.answerAltPrompt('post').catch(() => ({ ok: false, reason: 'unsent' })));
       }
       if (choice === 'add') {
-        const r = await xpro.answerAltPrompt('add');
+        const r = await xpro.answerAltPrompt('add').catch(() => ({ ok: false }));
         posting = false;
         if (!r.ok) {
-          xpro.clearEditor();
-          xpro.closePanel(true);
+          const emptied = emptyComposer();
           if (compose === c) {
             cmpStatus.textContent = 'X Pro’s media editor didn’t open. Nothing was posted; your text is still here.';
             updateCount();
           }
-          return;
+          return emptied;
         }
         // As Open in X Pro does: the post goes on in X Pro (its media editor,
         // then its composer), and Sweeter comes back when both close.
@@ -11046,15 +11333,15 @@
         }
         return xproHandoff(async () => ({ ok: true }), () => xpro.dialogOpen() || xpro.composerOpen());
       }
-      await xpro.answerAltPrompt('back');
-      xpro.clearEditor();
-      xpro.closePanel(true);
+      await xpro.answerAltPrompt('back').catch(() => {});
+      const emptied = emptyComposer();
       posting = false;
       if (compose === c) {
         cmpStatus.textContent = 'Not posted. Your text is still here.';
         updateCount();
         cmpText.focus();
       }
+      return emptied;
     }
 
     // ---------- the Mac compose window (ComposeWindow.swift, beta) ----------
@@ -11411,7 +11698,7 @@
       return g && typeof g.id === 'string' && /^https:\/\/media\d?\.giphy\.com\//.test(String(g.url || '')) ? { query: String(g.query || ''), id: g.id, alt: String(g.alt || ''), url: String(g.url), still: String(g.still || ''), w: g.w | 0, h: g.h | 0 } : null;
     }
     // The Mac window's GIF picker: X Pro's own GIF search, one query after
-    // another (gifStep, as the web picker's), and closed again when the
+    // another (xStep, as the web picker's), and closed again when the
     // picker closes. The answer is JSON: the GIFs and what to say if none;
     // stale when a newer query came first.
     let macGifs = null; // { opened, query }
@@ -11420,7 +11707,7 @@
       const s = macGifs;
       s.query = q;
       return new Promise((resolve) => {
-        gifStep(async () => {
+        xStep(async () => {
           if (macGifs !== s || s.query !== q) return resolve(JSON.stringify({ stale: true }));
           const r = await xpro.gifSearchOnce(q);
           if (r.opened) s.opened = true;
@@ -11432,7 +11719,7 @@
     function macGifsClose() {
       const s = macGifs;
       macGifs = null;
-      if (s) gifStep(() => xpro.gifClose(s.opened));
+      if (s) xStep(() => xpro.gifClose(s.opened));
     }
     // Only real files for the web window: the window's stand-ins have no bytes.
     function webFiles(list) {
@@ -11540,16 +11827,19 @@
       passthrough = true;
       closePalette();
       applySettings();
-      await gifWork;
-      await xWork;
-      const t = target(key, id);
-      const r = await xpro.openComposer(kind, id, t.m, id ? hintFor(id, t.key) : null);
-      if (!r.ok) {
+      let pf = null;
+      const r = await xStep(async () => {
+        const t = target(key, id);
+        const open = await xpro.openComposer(kind, id, t.m, id ? hintFor(id, t.key) : null);
+        // Open, it stays: what it took of the post is the person's now.
+        if (open.ok) pf = await xpro.prefill(text, files, tool, gif, styles, poll, more, when, extra).catch(() => null);
+        return open;
+      });
+      if (!r || !r.ok) {
         endPassthrough();
-        toast(COMPOSE_FAIL[r.reason] || 'X Pro’s composer didn’t open.', 'warn');
+        toast(COMPOSE_FAIL[r && r.reason] || 'X Pro’s composer didn’t open.', 'warn');
         return;
       }
-      const pf = await xpro.prefill(text, files, tool, gif, styles, poll, more, when, extra);
       const say = (msg) => {
         // Sweeter may already be back (⌥X): then now, not after a later hand-off.
         if (passthrough) afterPassthrough = afterPassthrough ? afterPassthrough + ' ' + msg : msg;
@@ -12015,7 +12305,7 @@
       if (communities && communities.length) return JSON.stringify({ names: communities });
       if (posting) return JSON.stringify({ names: [], failed: true });
       let r = null;
-      await gifStep(async () => {
+      await xStep(async () => {
         r = posting ? null : await xpro.readCommunities();
       });
       if (r && r.ok) communities = r.names;
@@ -12464,11 +12754,6 @@
     // composer X Pro opens for the post, with that GIF pressed (xpro.js).
     // Stills show until the pointer is on one, so only one GIF moves.
     let gifSession = null;
-    // X Pro’s GIF search opening or closing (its panel too, when Sweeter
-    // opened it), one step after another: posting, Open in X Pro, and the
-    // next search wait for every step in flight.
-    let gifWork = Promise.resolve();
-    const gifStep = (fn) => (gifWork = gifWork.then(fn).catch(() => {}));
     let gifItems = [];
     let gifTimer = 0;
     const placeGifs = () => placePanel(gifEl, gifGrid, 'cmp-gif');
@@ -12480,10 +12765,10 @@
       gifGrid.scrollTop = 0;
     }
     // One query: X Pro’s picker opens, gets it, and closes again (xpro.js),
-    // queued with the session’s other steps. A newer query, or a closed
-    // picker, skips a step still waiting its turn.
+    // in its turn (xStep). A newer query, or a closed picker, skips a step
+    // still waiting.
     function gifRun(s, q) {
-      gifStep(async () => {
+      xStep(async () => {
         if (gifSession !== s || s.query !== q) return;
         const r = await xpro.gifSearchOnce(q);
         // Read by the close step queued after this one.
@@ -12519,7 +12804,7 @@
       const s = gifSession;
       gifSession = null;
       // Read when the step runs, after any search still in flight.
-      if (s) gifStep(() => xpro.gifClose(s.opened));
+      if (s) xStep(() => xpro.gifClose(s.opened));
       if (focusText) cmpText.focus();
     }
     function pickGif(i) {
@@ -12587,7 +12872,7 @@
     function selectedPost() {
       const c = focusCol();
       const cell = c && rootOf(c).querySelector('.cell.sel[data-id]');
-      return cell ? { id: cell.dataset.id, key: c.vid, cell, c } : null;
+      return cell && !savedCell(cell) ? { id: cell.dataset.id, key: c.vid, cell, c } : null;
     }
 
     function showRepostMenu(anchor, id, key) {
@@ -13428,6 +13713,15 @@
       }
     }
 
+    // On a saved post: what needs nothing from X Pro (its links, its text,
+    // selecting it).
+    function savedClick(t, e) {
+      const act = t.closest('[data-act]');
+      if (act) return ['alt', 'copy', 'more-text', 'open'].includes(act.dataset.act);
+      const a = t.closest('a[href]');
+      if (a) return e.metaKey || e.ctrlKey || e.shiftKey || !a.matches(WHO + ', .tx a.h, a[data-spell], a.card.article');
+      return !t.closest('[data-cmd], .media:not(.sensitive), .quote, .snip, .vt, .cell[data-person]');
+    }
     app.addEventListener('scroll', onRowScroll, { capture: true, passive: true });
     app.addEventListener('click', (e) => {
       const t = e.target;
@@ -13435,6 +13729,10 @@
       if (nav) return stepRow(nav);
       // The click that ends a sidebar icon's drag is not a click on it.
       if (Date.now() - colDragEnd < 400 && t.closest('.tab')) return;
+      if (savedCell(t) && !savedClick(t, e)) {
+        e.preventDefault();
+        return notYet();
+      }
       const cmd = t.closest('[data-cmd]');
       if (cmd) {
         const go = () => run(cmd.dataset.cmd, cmd);
@@ -14039,6 +14337,7 @@
           const open = Array.from(cols.values()).filter((c) => c.detail && c.detail.post && c.detail.post.id === p.id);
           for (const c of open) c.detail.gone = match === 'Delete' ? 'You deleted this post.' : 'You said you’re not interested in this post.';
           store.forget(p.id);
+          setTimeout(keepPosts, 1000);
           for (const c of open) renderDetail(c, false);
           if (rd && rd.post && rd.post.id === p.id) closeReader();
         }
@@ -14110,6 +14409,15 @@
       const key = popCol ? popCol.key : colEl ? colEl.dataset.key : null;
       const ref = popCol ? popCol.vid : colEl ? colEl.dataset.vid : null;
       const pcell = t.closest('.cell[data-person]');
+      const sv = savedCell(t);
+      if (sv) {
+        const words = postOfCell(sv);
+        const link = sv.dataset.url;
+        return !link ? null : {
+          items: [{ id: 'copy', title: 'Copy Link', symbol: 'link' }].concat(words ? [{ id: 'words', title: 'Copy Text', symbol: 'doc.on.doc' }] : [], [{ id: 'open', title: 'Open on x.com', symbol: 'safari' }]),
+          run: { copy: () => copyText(link, 'Link copied'), words: () => copyText(wordsOf(words).plain.trim(), 'Text copied'), open: () => openUrl(link) },
+        };
+      }
       if (pcell && !t.closest('a.u')) return userMenu(pcell.dataset.person, c, { key });
       const cell = t.closest('.cell[data-id]');
       const p = cell ? postOfCell(cell) : null;
@@ -14235,6 +14543,7 @@
     app.addEventListener('dblclick', (e) => {
       const t = e.target;
       if (t.closest('a, button, .media, .quote, .card, .prefs, .cmp, .lb')) return;
+      if (savedCell(t)) return notYet();
       const cell = t.closest('.cell[data-id]');
       const colEl = cell && cell.closest('.col');
       if (!cell || !colEl) return;
@@ -14311,6 +14620,7 @@
       add('prefs', 'Settings', 'Sweeter', openPrefs, { keys: ',', icon: 'gear', keywords: ['preferences'] });
       add('report', 'Report a Problem…', 'Sweeter', openReport, { icon: 'warn' });
       add('updates', 'Check for Updates…', 'Sweeter', () => checkUpdates(true), { icon: 'open' });
+      if (native && native.cacheEmpty) add('cache', 'Empty Cache', 'Sweeter', () => emptyCache() && toast('Cache emptied. You’re still signed in.'), { keywords: ['saved posts pictures clear delete'] });
       // Saved searches: the search step, filled in, for a new column.
       for (const q of searchList('searchSaved')) add('ss:' + q, 'Search: ' + q, 'Saved Searches', () => openSearchStep(q), { icon: 'bookmarkOn', keywords: ['saved search ' + q] });
       add('keys', 'Keyboard Shortcuts', 'Sweeter', () => openPrefsTab('keys'), { icon: 'keyboard' });
@@ -14932,6 +15242,13 @@
       if (key === 'updateCheck' && native && native.updates) askUpdates('set', { checks: !!val });
       if (key === 'updateInstall' && native && native.updates) askUpdates('set', { installs: !!val });
       if (key === 'composeCards') queueCard();
+      if (key === 'savePosts') {
+        if (!val) dropSaved(true);
+        else {
+          keepDirty = true;
+          keepPosts();
+        }
+      }
       if (key === 'atFollows' && !val) {
         for (const me of Object.keys(followLists)) delete followLists[me];
         clearTimeout(followsTimer);
@@ -15082,6 +15399,7 @@
         case 'run':
           if (a === 'check-updates') checkUpdates(true);
           else if (a === 'tip-show') showTip(false);
+          else if (a === 'cache-empty') return emptyCache() ? ok('Emptied') : no('Unknown command.');
           else return no('Unknown command.');
           return ok();
         case 'filter-save': {
@@ -15444,6 +15762,10 @@
       // nothing, and its new key does what it did.
       const key = keyOf(e.key);
       if (key === null) return false;
+      if (['Enter', 'ArrowRight', 'l', 'f', 't', 'r', 'b', 'p', 'u', 'x', 's'].includes(key)) {
+        const fc = focusCol();
+        if (fc && fc.saved && savedCell(rootOf(fc).querySelector('.cell.sel'))) return notYet(), true;
+      }
       switch (key) {
         case 'j':
         case 'ArrowDown':
@@ -15730,7 +16052,8 @@
     setInterval(() => live() && paintStale(), 5000);
     let bootTimer = setInterval(bootTick, 500);
     function bootTick() {
-      if (!booting) return clearInterval(bootTimer);
+      // (Saved posts end the loading screen early: X Pro still draws its deck.)
+      if (!booting && !(savedOn() && Date.now() - bootStart < SLOW)) return clearInterval(bootTimer);
       remap(false);
       checkBoot();
       // X Pro shows no columns (an error page, signed out, rate limited):
@@ -15749,6 +16072,7 @@
     remap(true);
     paintDeck();
     for (const c of cols.values()) renderColumn(c, true);
+    if (savedOn()) finishBoot(true);
     if (settings.visible) app.focus({ preventScroll: true });
 
     // Safari-style bottom-left URL preview pill on link hover/focus (zero extra DOM per post).
@@ -16384,7 +16708,10 @@
         const next = !!hidden;
         if (next === macOccluded) return;
         macOccluded = next;
-        if (next) pauseLoops();
+        if (next) {
+          keepSoon();
+          pauseLoops();
+        }
         else if (settings.visible && !document.hidden) wake();
       },
       windowActive(on) {

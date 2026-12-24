@@ -97,6 +97,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     func applicationWillTerminate(_ notification: Notification) {
         DeckSpaces.recordAll()
         NativeStorage.flushAll()
+        SavedPosts.finish()
         Log.flush()
     }
 

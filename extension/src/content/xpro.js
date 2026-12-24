@@ -1663,7 +1663,10 @@
       if (!b) return { ok: false };
       b.click();
       opened = true;
-      if (!(await waitFor(editor, 5000))) return { ok: false };
+      if (!(await waitFor(editor, 5000))) {
+        await gifClose(true);
+        return { ok: false };
+      }
     }
     const b = await waitFor(audienceButton, 2500);
     let names = [];

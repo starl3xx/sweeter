@@ -379,6 +379,32 @@ struct RowsPane: View {
     if let note, !note.isEmpty { Text(note) }
 }
 
+/// A row's own button, and what the page says it did (if anything).
+struct RunButton: View {
+    let model: SettingsModel
+    let title: String
+    let command: String
+    @State private var said = ""
+
+    var body: some View {
+        HStack {
+            Button(title) {
+                model.run("run", command) { ok, msg in
+                    guard ok, !msg.isEmpty else { return }
+                    said = msg
+                    AccessibilityNotification.Announcement(msg).post()
+                }
+            }
+            Text(said).foregroundStyle(.secondary)
+        }
+        .task(id: said) {
+            guard !said.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { said = "" }
+        }
+    }
+}
+
 struct PrefRowView: View {
     @ObservedObject var model: SettingsModel
     let row: PrefRow
@@ -410,9 +436,7 @@ struct PrefRowView: View {
                 titled(row.text ?? row.label ?? "", row.note)
             }
             .toggleStyle(.switch)
-            if let btn = row.btn, btn.count == 2 {
-                Button(btn[0]) { model.run("run", btn[1]) }
-            }
+            if let btn = row.btn, btn.count == 2 { RunButton(model: model, title: btn[0], command: btn[1]) }
         case "range":
             let lo = row.min ?? 0, hi = row.max ?? 100, step = row.step ?? 1
             LabeledContent {

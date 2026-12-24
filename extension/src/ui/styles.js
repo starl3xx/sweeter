@@ -1370,6 +1370,8 @@ button.pf-known:hover span:last-child{text-decoration:underline}
 .ch .stl svg{width:12px;height:12px}
 .ch .stl[hidden]{display:none}
 .col.paused .ch .live{display:block;background:#C8650F}
+/* The last session’s posts: none stream in yet. */
+.col.saved .ch .live{display:none}
 .cell.seen{opacity:.5}
 .cell.seen:hover,.cell.seen.sel{opacity:1}
 /* A single column on show (a deck or group of one) shrinks with the window

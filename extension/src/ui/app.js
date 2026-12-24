@@ -3745,11 +3745,12 @@
     }
 
     function remap(force) {
+      // Another account's page: its columns never show this one's saved posts.
+      const me = keptPosts && xpro.viewerHandle();
+      if (me && me !== keptPosts.viewer) dropSaved(true);
       // While a conversation is open, X Pro’s column shows the stack, not the
       // timeline, so matching by post IDs would go wrong: keep the mapping.
       if (holds.size || (!force && Array.from(cols.values()).some((c) => c.detail))) return false;
-      const me = keptPosts && xpro.viewerHandle();
-      if (me && me !== keptPosts.viewer) dropSaved(true);
       let next = xpro.order(store);
       noteCols(next);
       // While saved posts stand in, X Pro's half-drawn page takes no column

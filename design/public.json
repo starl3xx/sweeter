@@ -1,6 +1,6 @@
 {
   "words": {
-    "version": "0.27.0",
+    "version": "0.29.0",
     "facts": [
       "Command: Add Column",
       "Command: All Decks",
@@ -97,7 +97,7 @@
       "Menu: Copy Link to Post",
       "Menu: Edit Deck…",
       "Menu: Edit Filters…",
-      "Menu: Find…",
+      "Menu: Keyboard Shortcuts…",
       "Menu: Like",
       "Menu: Manage Decks…",
       "Menu: Mark All as Read",
@@ -186,6 +186,7 @@
       "Settings ▸ General: Open links in",
       "Settings ▸ General: Open on x.com",
       "Settings ▸ General: Pin timeline to top when at top",
+      "Settings ▸ General: Play subtle sound effects",
       "Settings ▸ General: Post action buttons",
       "Settings ▸ General: Pure black background",
       "Settings ▸ General: Reply",
@@ -202,6 +203,7 @@
       "Settings ▸ General: Show engagement counts in columns",
       "Settings ▸ General: Show verified checkmarks and organization badges",
       "Settings ▸ General: Snap columns into place when scrolling sideways",
+      "Settings ▸ General: Sounds",
       "Settings ▸ General: Theme",
       "Settings ▸ General: Timeline",
       "Settings ▸ General: Tips",
@@ -219,7 +221,6 @@
       "Settings ▸ Media: Keep drafts on X too",
       "Settings ▸ Media: Link previews",
       "Settings ▸ Media: Links",
-      "Settings ▸ Media: Make it a Mac window (beta)",
       "Settings ▸ Media: Number the posts of a split thread (1/3)",
       "Settings ▸ Media: Obscure possibly sensitive media",
       "Settings ▸ Media: Open X Articles in Sweeter’s reader",
@@ -230,6 +231,7 @@
       "Settings ▸ Media: Sensitive media",
       "Settings ▸ Media: Show a thumbnail of the media in quoted posts",
       "Settings ▸ Media: Suggest everyone you follow",
+      "Settings ▸ Media: Use native Mac compose window",
       "Settings ▸ Media: Videos",
       "Settings ▸ Media: Write posts in a window of their own",
       "Settings ▸ Media: X Articles",
@@ -246,13 +248,13 @@
     ]
   },
   "pictures": {
-    "version": "0.27.0",
-    "readme": "b014d4796a7183a0",
+    "version": "0.29.0",
+    "readme": "6c75334b75676e24",
     "site": [
-      "sweeter-hero-1100.2a70d563.webp",
-      "sweeter-hero-1760.68d3b4cb.webp",
-      "sweeter-hero-before-1100.23edf000.webp",
-      "sweeter-hero-before-1760.2460203f.webp"
+      "sweeter-hero-1100.9e1ebf5d.webp",
+      "sweeter-hero-1760.492a0c42.webp",
+      "sweeter-hero-before-1100.ea66ed1d.webp",
+      "sweeter-hero-before-1760.a30fd40d.webp"
     ]
   }
 }

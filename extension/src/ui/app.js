@@ -5565,7 +5565,7 @@
         }
       }).finally(() => {
         profOpening--;
-        if (!prof && !profOpening && !profStack && holds.has('profile')) settleAfterProfile(null);
+        if (!prof && !profOpening && !profStack && !profClosing && holds.has('profile')) settleAfterProfile(null);
       });
     }
 
@@ -5816,11 +5816,13 @@
 
     // The columns map again once X Pro has closed the stacks: release promptly
     // once unstacked (with a 900 ms ceiling so a stuck stack never holds forever).
+    let profClosing = 0;
     function settleAfterProfile(closing) {
+      if (!closing && profClosing > 0) return;
       clearTimeout(settleTimer);
       const gen = ++settleGen;
       const finish = () => {
-        if (gen !== settleGen || prof) return;
+        if (gen !== settleGen || prof || profOpening) return;
         clearTimeout(settleTimer);
         settleTimer = null;
         holds.delete('profile');
@@ -5830,11 +5832,13 @@
       };
       settleTimer = setTimeout(finish, 900);
       if (closing) {
+        profClosing++;
         closing.done
           .then(() => (!closing.below && closing.targetMap ? xpro.unstacked(closing.targetMap) : null))
           .catch(() => {})
-          .then(() => {
-            if (gen !== settleGen || prof) return;
+          .finally(() => {
+            profClosing--;
+            if (gen !== settleGen || prof || profOpening) return;
             clearTimeout(settleTimer);
             settleTimer = setTimeout(finish, 120);
           });
@@ -8786,19 +8790,18 @@
     // X Pro source column (or active detail stack) so reveal jumps straight
     // there instead of scanning every column.
     function target(ref, postId) {
-      const col = ref ? cols.get(ref) : null;
-      if (col) {
-        if (col.merge && postId) {
-          const dm = col.detail && col.detail.colMap;
-          if (dm && (col.detail.id === postId || (store.detail(col.detail.id) && store.detail(col.detail.id).blocks.some((b) => blockHas(b, postId))))) {
-            return { col, key: dm.key, m: dm };
-          }
-          const srcKey = sourceKeyFor(col, postId);
-          return { col, key: srcKey || col.key, m: srcKey ? mappingFor(srcKey) : null };
+      const byVid = ref ? cols.get(ref) : null;
+      const col = byVid || (ref ? colOfSrc(ref) : null);
+      if (col && col.merge && postId) {
+        const dm = col.detail && col.detail.colMap;
+        if (dm && (col.detail.id === postId || (store.detail(col.detail.id) && store.detail(col.detail.id).blocks.some((b) => blockHas(b, postId))))) {
+          return { col, key: dm.key, m: dm };
         }
-        return { col, key: col.key, m: mapOf(col) };
+        const srcKey = sourceKeyFor(col, postId);
+        return { col, key: srcKey || col.key, m: srcKey ? mappingFor(srcKey) : null };
       }
-      return { col: ref ? colOfSrc(ref) : null, key: ref, m: ref ? mappingFor(ref) : null };
+      if (byVid) return { col: byVid, key: byVid.key, m: mapOf(byVid) };
+      return { col, key: ref, m: ref ? mappingFor(ref) : null };
     }
 
     function mappingFor(key) {

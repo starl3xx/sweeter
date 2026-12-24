@@ -1086,6 +1086,25 @@
     if (close) close.click();
     return { ok: false, reason: 'noopen', step: close ? 'no text box' : 'no panel' };
   }
+  // X Pro's compose panel opened and closed again, empty, so X Pro has its
+  // composer before the first post needs it (app.js warmComposer). Never
+  // lifted: X Pro stays hidden, so its text box can't take the keys. One
+  // that is open or on its way already, or any dialog, is left alone, and
+  // Done only hides the panel, so what it may hold stays. wanted(): someone
+  // needs X Pro now, so the rest of the wait is theirs.
+  async function warmComposer(wanted) {
+    if (composerOpen() || dialogOpen() || panelDones().length) return { ok: false };
+    const b = document.querySelector('[role="button"][aria-label="Compose post"], [data-testid="SideNav_NewTweet_Button"]');
+    if (!b) return { ok: false };
+    const t0 = Date.now();
+    b.click();
+    await waitFor(() => composerOpen() || wanted(), COMPOSER_MS);
+    const r = { ok: composerOpen(), ms: Date.now() - t0 };
+    const done = await waitFor(() => panelDones()[0], 1500);
+    if (done) done.click();
+    await waitFor(() => !composerOpen() && !panelDones().length, 2000);
+    return r;
+  }
   // keep: what it holds may be the person's, so it is not cleared.
   const STUCK = { ok: false, reason: 'stuck', keep: true };
 
@@ -3834,5 +3853,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openSpelling, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m, ms) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), ms || 400), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
+  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openSpelling, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m, ms) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), ms || 400), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), warmComposer, composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

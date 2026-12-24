@@ -2789,14 +2789,15 @@
       return kids[ans];
     }
 
-    // Where each column, open conversation and pop-out window is read, and
-    // back there once heights have changed. One at its top stays there.
+    // Where each column, open conversation, pop-out window, profile and
+    // article is read, and back there once heights have changed. One at its
+    // top stays there.
     function readingPlaces() {
       const at = [];
-      const note = (scroll, list) => {
+      const note = (scroll, list, rows) => {
         if (!scroll || !list || scroll.scrollTop <= PIN_SLOP) return;
         const top = scroll.getBoundingClientRect().top;
-        for (const cell of list.querySelectorAll('.cell')) {
+        for (const cell of list.querySelectorAll(rows || '.cell')) {
           const r = cell.getBoundingClientRect();
           if (r.height && r.bottom > top + 1) return at.push([scroll, cell, (top - r.top) / r.height]);
         }
@@ -2807,6 +2808,8 @@
         if (c.detail) note(c.dscroll, c.dlist);
       }
       for (const rec of popouts.values()) if (!rec.w.closed) note(rec.scroll, rec.list);
+      note(profScroll, profList);
+      note(rdScroll, rdPage, '.rd-body > *');
       return () => {
         // Batch all layout reads before writing scrollTop to avoid N-column thrash.
         const deltas = [];
@@ -13656,7 +13659,7 @@
               else expanded.delete(id);
               const tx = act.previousElementSibling;
               if (tx) tx.classList.toggle('open', open);
-              if (!open) fitFolds(cell);
+              if (!open) fitFolds(cell, true); // the width may have changed while it was open
               act.textContent = open ? 'Show less' : 'Show more';
               break;
             }

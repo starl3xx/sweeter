@@ -2849,6 +2849,16 @@
       if (c.merge && c.merge.srcs.every((k) => answered(store.get(k)))) return null;
       return keptPosts.cols[c.key] || null;
     }
+    // Read from disk after the columns were drawn (main.js): they show now,
+    // in every column X Pro hasn't loaded, unless some were saved or the
+    // cache was emptied meanwhile.
+    function lateSaved(cache) {
+      if (keptPosts || keptAt || !settings.savePosts) return;
+      keptPosts = cache;
+      remap(true);
+      for (const c of cols.values()) renderColumn(c, false);
+      if (booting && savedOn()) finishBoot(true);
+    }
     const savedOn = () => !!keptPosts && Array.from(cols.values()).some((c) => c.saved);
     // The post an event is on, if it is a saved one.
     function savedCell(el) {
@@ -2880,7 +2890,7 @@
         const y = c.scroll.getBoundingClientRect().top;
         for (const cell of c.list.querySelectorAll('.cell[data-id], .cell[data-note], .cell[data-person]')) {
           const r = cell.getBoundingClientRect();
-          if (r.height && r.bottom > y + 1) place.rows.push([cellId(cell), r.top - y]);
+          if (r.height && r.bottom > y + 1) place.rows.push([cellId(cell), r.top - y, cell.classList.contains('gt') ? tileKey(cell) : null]);
         }
       }
       startOver(c);
@@ -2890,8 +2900,8 @@
     // With none, time decides: they are older than every post here. (For You
     // isn't in time order: it starts at its top.)
     function toPlace(c, place) {
-      for (const [id, gap] of place.rows) {
-        const cell = cellFor(c, id);
+      for (const [id, gap, tile] of place.rows) {
+        const cell = tile ? Array.from(c.list.children).find((t) => tileKey(t) === tile) : cellFor(c, id);
         if (!cell) continue;
         c.scroll.scrollTop += cell.getBoundingClientRect().top - c.scroll.getBoundingClientRect().top - gap;
         return;
@@ -2991,7 +3001,7 @@
       const grid = !!(settings.colGrid || {})[c.vid] && s.kind !== 'notifications' && s.kind !== 'placeholder';
       c.el.classList.toggle('grid', grid);
       if (grid) {
-        renderGrid(c, s, dataChanged && !kept);
+        renderGrid(c, s, dataChanged && !kept, place);
         if (kept || !answered(own)) c.foot.innerHTML = waitText(c, own, kept);
         return;
       }
@@ -3170,7 +3180,12 @@
 
     // Media grid: every photo, video and GIF the column shows, as tiles.
     // A tile is the post’s cell (so j, k, o and the viewer work as usual).
-    function renderGrid(c, s, dataChanged) {
+    const tileKey = (t) => {
+      const g = t.querySelector('[data-i]');
+      return t.dataset.id + ':' + (g ? g.dataset.i : '');
+    };
+    // place: where saved posts were read, when X Pro's take over (leaveSaved).
+    function renderGrid(c, s, dataChanged, place) {
       // The grid draws everything: no list window to extend (onScroll then
       // asks X Pro for older posts as usual).
       c.drawnCount = c.visCount = 0;
@@ -3184,19 +3199,16 @@
       if (dataChanged) notifyNew(c, s);
       const st = c.scroll.scrollTop;
       if (!follows(c)) c.pinned = false;
-      const pinned = !modeOf(c.vid) && follows(c) && (c.pinned || (settings.pinToTop && st <= PIN_SLOP));
-      // Not following: the first tile on screen stays put, as in the list
-      // (the grid is drawn anew each time, new tiles first).
-      const tileKey = (t) => {
-        const g = t.querySelector('[data-i]');
-        return t.dataset.id + ':' + (g ? g.dataset.i : '');
-      };
+      const away = !!place && place.rows.length > 0;
+      const pinned = !modeOf(c.vid) && !away && follows(c) && (c.pinned || (settings.pinToTop && st <= PIN_SLOP));
       // A reveal (the header's click, a new view, the grid's first draw)
       // starts at the top with every tile. A grid with no tiles on screen
       // has nothing to hold still (after Clear, or a filter that matches
       // nothing), so it shows what arrives.
       if (!c.list.querySelector('.cell.gt')) c.gridCut = null;
       const reveal = c.gridCut == null;
+      // Not following: the first tile on screen stays put, as in the list
+      // (the grid is drawn anew each time, new tiles first).
       let anchor = null;
       if (!pinned && !reveal) {
         for (const t of c.list.children) {
@@ -3244,6 +3256,7 @@
         c.pinned = true;
         c.scroll.scrollTop = 0;
       } else if (at) c.scroll.scrollTop = at.offsetTop - anchor.delta;
+      else if (away) toPlace(c, place);
       else c.scroll.scrollTop = st;
       if (!modeOf(c.vid)) c.pager.drawn(c.scroll.scrollTop - st);
       c.el.classList.toggle('pinned', !!c.pinned);
@@ -16735,6 +16748,7 @@
         }
         else if (settings.visible && !document.hidden) wake();
       },
+      lateSaved,
       windowActive(on) {
         app.classList.toggle('inactive', !on);
       },

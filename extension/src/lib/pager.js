@@ -27,15 +27,17 @@
     let asked = null; // o.mark() at the last request
     let owed = false; // the reader scrolled on while a page was on its way
 
+    // Another list than the last time: true, and it starts where it is now.
     function fresh() {
       const k = o.id();
-      if (k === id) return;
+      if (k === id) return false;
       const b = o.box();
       id = k;
       top = b ? b.scrollTop : 0;
       askedAt = 0;
       asked = null;
       owed = false;
+      return true;
     }
     const waiting = () => askedAt > 0 && now() - askedAt < o.wait && o.mark() === asked;
 
@@ -104,7 +106,7 @@
       },
       // After every redraw. by: how far the redraw itself scrolled.
       drawn(by) {
-        fresh();
+        if (fresh()) return;
         top += by;
         if (!owed || !askedAt || o.mark() === asked) return;
         owed = false;

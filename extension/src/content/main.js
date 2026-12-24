@@ -63,22 +63,25 @@
     } catch (e) {}
   }
 
-  // The last session's posts (lib/cache.js, the Mac app). The columns never
-  // wait for them.
+  // The last session's posts (lib/cache.js, the Mac app). The columns wait
+  // half a second for them at most; later ones still show (ui.lateSaved).
   const native = globalThis.SweeterNative;
-  const kept = native && native.cacheGet
-    ? Promise.race([Promise.resolve(native.cacheGet()).catch(() => ''), new Promise((r) => setTimeout(r, 500, ''))])
-    : '';
+  const kept = native && native.cacheGet ? Promise.resolve(native.cacheGet()).catch(() => '') : '';
+  const soon = kept && Promise.race([kept, new Promise((r) => setTimeout(r, 500, null))]);
 
-  Promise.all([get(['settings', 'mutes', 'read', 'filters', 'decks', 'drafts', 'follows']), kept]).then(([saved, text]) => {
+  Promise.all([get(['settings', 'mutes', 'read', 'filters', 'decks', 'drafts', 'follows']), soon]).then(([saved, text]) => {
     store = Sweeter.createStore({
       readPositions: saved.read || {},
       onRead: debounce((key, sortIndex, all) => set({ read: all }), 1500),
     });
     // The last deck model stands in until X Pro’s first deck sync arrives.
     store.decks.load(saved.decks);
-    const cache = text && (saved.settings || {}).savePosts !== false ? Sweeter.cache.open(text, saved.decks && saved.decks.viewer, Date.now()) : null;
-    if (cache) store.remember(cache.ids, cache.lists);
+    const openSaved = (t) => {
+      const cache = t && (saved.settings || {}).savePosts !== false ? Sweeter.cache.open(t, saved.decks && saved.decks.viewer, Date.now()) : null;
+      if (cache) store.remember(cache.ids, cache.lists);
+      return cache;
+    };
+    const cache = openSaved(text);
     store.decks.subscribe(debounce(() => set({ decks: store.decks.snapshot() }), 2000));
     for (const m of queue.splice(0)) store.ingest(m);
 
@@ -100,6 +103,12 @@
       // The native Mac app drives these from its menus and global hotkeys.
       Sweeter.native = { compose: ui.compose, toggle: ui.toggle, cmd: ui.cmd, closeTop: ui.closeTop, prefs: ui.prefs, composeClosed: ui.composeClosed, cw: ui.cw, occluded: ui.occluded, windowActive: ui.windowActive, systemColorsChanged: ui.systemColorsChanged, scrollerPrefs: ui.scrollerPrefs };
       if (globalThis.SweeterNative) globalThis.SweeterNative.log('mounted');
+      if (text === null) {
+        kept.then((t) => {
+          const lateCache = openSaved(t);
+          if (lateCache) ui.lateSaved(lateCache);
+        });
+      }
     };
     if (document.body) start();
     else document.addEventListener('DOMContentLoaded', start, { once: true });

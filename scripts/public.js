@@ -11,10 +11,12 @@
 //                                       are right for this source: record that
 //   node scripts/public.js --pictures   the README picture and the website's
 //                                       stills are new (scripts/shots.sh does this)
+//   node scripts/public.js --settings   the pictures of Settings are new
+//                                       (scripts/settings-shots.sh does this)
 //
 // It exits 1 when something is out of date, and 2 when it could not look.
 // design/public.json holds what was last reviewed: the facts the words were
-// read against, and the version the pictures show. .github/workflows/public.yml
+// read against, the version the pictures show, and the Settings drawn in its own. .github/workflows/public.yml
 // runs this each day and keeps one issue. tests/public.test.js runs the part
 // that needs no network, so a change that makes the README wrong fails there.
 'use strict';
@@ -77,6 +79,7 @@ function facts(read) {
   const literal = (name, open, close) => need(name, new RegExp('\\n  const ' + name + ' = (\\' + open + '[\\s\\S]*?\\n  \\' + close + ');').exec(app))[1];
   const rows = run('return ' + literal('PREF_ROWS', '{', '}'), 'Sweeter')({ PALETTES: palettes });
   const keys = run('return ' + literal('KEY_LIST', '[', ']'))();
+  const says = need('the hints in Settings', all(app, /\n( {4}(?:const (?:MUTES_HINT|MUTE_NOTES_NOTE|LAYOUTS_HINT) = [^\n]+|function filtersHint\(\) \{[\s\S]*?\n {4}\}))/g));
   const panes = need('the Settings pages', Array.from(settings.matchAll(/^\s+\("(\w+)", "([^"]+)", "[\w.0-9]+"\),$/gm), (m) => ({ id: m[1], title: m[2] })));
   const target = need('the macOS version', all(read('safari/Sweeter/Sweeter.xcodeproj/project.pbxproj'), /MACOSX_DEPLOYMENT_TARGET = ([\d.]+);/g));
 
@@ -84,7 +87,10 @@ function facts(read) {
     version: JSON.parse(read('extension/manifest.json')).version,
     macOS: Math.max(...target.map((v) => parseInt(v, 10))),
     themes: themes.map((t) => ({ name: t.name, light: t.light, dark: t.dark })),
-    panes: panes.map((p) => ({ title: p.title, rows: (rows[p.id] || []).flatMap((r) => [r.label, r.text]).concat(OWN_ROWS[p.id] || []).filter(Boolean) })),
+    panes: panes.map((p) => ({ id: p.id, title: p.title, rows: (rows[p.id] || []).flatMap((r) => [r.label, r.text]).concat(OWN_ROWS[p.id] || []).filter(Boolean) })),
+    // All that scripts/settings-shots.sh draws the pages of Settings from.
+    settings: sha([settings, read('extension/src/ui/art.js'), read('extension/src/lib/filters.js'), literal('DEFAULTS', '{', '}'), literal('ACCENTS', '[', ']'), literal('PREF_ROWS', '{', '}'), literal('KEY_LIST', '[', ']'), JSON.stringify(palettes)]
+      .concat(says).join('\n').replace(/^\s*\/\/.*\n/gm, '')),
     keys,
     intents: need('the Shortcuts actions', all(intents, /struct \w+: AppIntent \{\s*static let title: LocalizedStringResource = "([^"]+)"/g)),
     commands: need('the commands', all(app, /\n\s+add\('[\w:-]+', '([^']+)'/g)),
@@ -220,6 +226,21 @@ function pictures(record, html, changed, latest) {
   return out;
 }
 
+// The pages of Settings: drawn from this source, or the release's (words() says
+// why both), and the same pictures on the website, whose names end in a hash.
+const shotOf = (id) => path.join(ROOT, 'design/shots/settings-' + id + '.webp');
+function settingsPictures(record, html, f, next, read = (id) => fs.existsSync(shotOf(id)) && fs.readFileSync(shotOf(id))) {
+  const out = [];
+  const shots = f.panes.map((p) => ({ title: p.title, id: p.id, file: read(p.id) }));
+  const none = shots.filter((s) => !s.file);
+  const other = shots.filter((s) => s.file && html && !html.includes('/shots/sweeter-set-' + s.id + '.' + sha(s.file).slice(0, 8) + '.webp'));
+  const names = (list) => list.map((s) => s.title).join(', ');
+  if (none.length) out.push('The README has no picture of Settings ▸ ' + names(none) + '. New ones: scripts/settings-shots.sh.');
+  if (record.settings !== f.settings && record.settings !== next.settings) out.push('Settings has changed since its pictures in the README and on the website. New ones: scripts/settings-shots.sh.');
+  if (other.length) out.push('The website’s pictures of Settings are not the README’s (' + names(other) + '). scripts/settings-shots.sh <the website’s checkout> puts them there.');
+  return out;
+}
+
 // Lines changed in the files that draw the window, since the pictures. They
 // may show a version that is not out yet: nothing is newer than that.
 function lookSince(version, ref) {
@@ -269,8 +290,8 @@ async function websiteText(read = () => get(SITE + '.md'), wait = 5000) {
 
 async function main() {
   const flag = process.argv[2] || '';
-  if (!['', '--release', '--reviewed', '--pictures'].includes(flag)) {
-    console.error('usage: node scripts/public.js [--release | --reviewed | --pictures]');
+  if (!['', '--release', '--reviewed', '--pictures', '--settings'].includes(flag)) {
+    console.error('usage: node scripts/public.js [--release | --reviewed | --pictures | --settings]');
     process.exit(2);
   }
   const record = JSON.parse(disk(RECORD));
@@ -280,6 +301,12 @@ async function main() {
     record.words = { version: here.version, facts: lines(here) };
     save();
     console.log('Recorded: the words are right for ' + here.version + '.');
+    return;
+  }
+  if (flag === '--settings') {
+    record.settings = here.settings;
+    save();
+    console.log('Recorded: the pictures of Settings are drawn from this source.');
     return;
   }
   if (flag === '--pictures') {
@@ -306,7 +333,7 @@ async function main() {
     ['The README and the policies', readme(disk, here)],
     ['The GitHub page', github(repo, release, latest)],
     ['starl3xx.fun/sweeter', website(md, html, shipped, latest)],
-    ['The pictures', pictures(record, html, lookSince(record.pictures.version, ref), latest)],
+    ['The pictures', pictures(record, html, lookSince(record.pictures.version, ref), latest).concat(settingsPictures(record, html, shipped, here))],
     ['New in the app', words(record, shipped, here)],
   ].filter(([, list]) => list.length);
   if (!found.length) {
@@ -323,4 +350,4 @@ if (require.main === module) {
     process.exit(2);
   });
 }
-module.exports = { websiteText, facts, lines, keySet, wording, sameFacts, readme, website, github, pictures, words, stills, disk };
+module.exports = { websiteText, facts, lines, keySet, wording, sameFacts, readme, website, github, pictures, settingsPictures, words, stills, disk };

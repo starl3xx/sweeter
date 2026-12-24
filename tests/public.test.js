@@ -66,6 +66,33 @@ test('public: pictures of a version that is not out yet are not old', () => {
   eq(old('1.1.0', { known: true, lines: 500, files: ['styles.js'] }), 1);
 });
 
+test('public: the pictures of Settings are this Settings, and the website has the same', () => {
+  const shot = (id) => Buffer.from('a picture of ' + id);
+  const name = (id) => '/shots/sweeter-set-' + id + '.' + require('crypto').createHash('sha256').update(shot(id)).digest('hex').slice(0, 8) + '.webp';
+  const html = F.panes.map((p) => name(p.id)).join(' ');
+  const old = Object.assign({}, F, { settings: 'before' });
+  const check = (settings, page, f, next, read) => P.settingsPictures({ settings }, page, f, next, read || shot);
+  eq(check(F.settings, html, F, F), []);
+  eq(check('before', html, F, F).length, 1);
+  // Drawn ahead of the release that ships them: they are not old.
+  eq(check(F.settings, html, old, F), []);
+  ok(check(F.settings, html.replace(name('media'), ''), F, F)[0].includes('(Media)'));
+  ok(check(F.settings, html, F, F, (id) => id !== 'keys' && shot(id))[0].includes('Keyboard'));
+  // The README's own are there, one for each page.
+  eq(P.settingsPictures({ settings: F.settings }, '', F, F), []);
+});
+
+test('public: only what Settings draws makes its pictures old', () => {
+  const read = (file, change) => (f) => f === file ? change(P.disk(f)) : P.disk(f);
+  const same = (file, change) => P.facts(read(file, change)).settings === F.settings;
+  const app = 'extension/src/ui/app.js';
+  ok(same(app, (s) => s + '\n// more'), 'the rest of app.js');
+  ok(!same(app, (s) => s.replace("text: 'Round avatars'", "text: 'Circles'")), 'a row');
+  ok(!same(app, (s) => s.replace('    fontSize: 14,', '    fontSize: 15,')), 'a default');
+  ok(!same(app, (s) => s.replace('A layout is Sweeter', 'A layout was Sweeter')), 'a hint');
+  ok(!same('safari/Sweeter/Sweeter/SettingsWindow.swift', (s) => s.replace('.formStyle(.grouped)', '')), 'the window');
+});
+
 test('public: a change in the app is listed until the words are reviewed', () => {
   const now = P.lines(F);
   eq(P.words({ words: { facts: now } }, F, F), []);

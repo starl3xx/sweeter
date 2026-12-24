@@ -1,6 +1,6 @@
 {
   "words": {
-    "version": "0.29.0",
+    "version": "0.30.0",
     "facts": [
       "Command: Add Column",
       "Command: All Decks",
@@ -194,6 +194,7 @@
       "Settings ▸ General: Repost",
       "Settings ▸ General: Reposts",
       "Settings ▸ General: Round avatars",
+      "Settings ▸ General: Saved posts",
       "Settings ▸ General: Seen elsewhere",
       "Settings ▸ General: Send anonymous usage counts",
       "Settings ▸ General: Show",
@@ -202,6 +203,7 @@
       "Settings ▸ General: Show a tip when Sweeter opens",
       "Settings ▸ General: Show engagement counts in columns",
       "Settings ▸ General: Show verified checkmarks and organization badges",
+      "Settings ▸ General: Show your last posts while X Pro loads",
       "Settings ▸ General: Snap columns into place when scrolling sideways",
       "Settings ▸ General: Sounds",
       "Settings ▸ General: Theme",

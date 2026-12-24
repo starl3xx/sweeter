@@ -2,6 +2,23 @@
 
 Every version, newest first. The app shows this file in **Sweeter ▸ About Sweeter ▸ Release Notes**. `scripts/release.sh` checks that it has the version being released.
 
+## 0.30.0 (2026-12-24)
+
+Your columns show their last posts as soon as Sweeter opens, older posts load before you reach the end, and the first post you write waits less for X Pro.
+
+### What’s new
+**Your last posts at once.** Sweeter saves the 15 newest posts of each column on your Mac and shows them when it opens, marked “Saved”, until X Pro has loaded new ones. You can read, scroll, and copy them right away; liking, replying, and opening a post wait for X Pro. Your place stays put when the new posts arrive. Saved posts never leave your Mac, ones saved more than a day ago are never shown, and signing out of X deletes them.
+
+**Empty Cache.** **Settings ▸ General ▸ Saved posts** turns saved posts off, and its **Empty Cache** button deletes them for both accounts, with the pictures and files kept from X. You stay signed in, and your settings and drafts stay.
+
+**Older posts, sooner.** Columns, conversations, lists, and profiles ask X Pro for older posts before you reach the end, so you wait less as you scroll.
+
+**A quicker first post.** The first time you open the compose window, Sweeter also opens X Pro’s own composer, empty and out of sight, and closes it again, so X Pro has it ready when you post. Nothing is written in it.
+
+**Fixed.**
+- A GIF search no longer runs in the middle of saving a draft, and an unexpected error while posting no longer leaves **Post** locked: everything that uses X Pro’s composer now takes turns.
+- A long post folded at a blank line no longer ends with “…” alone on a row.
+
 ## 0.29.0 (2026-12-23)
 
 More of X opens right inside Sweeter, the native compose window is now the default, deck windows remember their macOS Spaces, and clicking into posts is much faster.

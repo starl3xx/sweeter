@@ -2850,12 +2850,14 @@
       return keptPosts.cols[c.key] || null;
     }
     // Read from disk after the columns were drawn (main.js): they show now,
-    // in every column X Pro hasn't loaded, unless some were saved or the
-    // cache was emptied meanwhile.
+    // in every column X Pro hasn't loaded, unless they were erased meanwhile.
+    let erased = false;
     function lateSaved(cache) {
-      if (keptPosts || keptAt || !settings.savePosts) return;
+      if (keptPosts || erased || !settings.savePosts) return;
       keptPosts = cache;
-      remap(true);
+      // A save since the start left these columns out.
+      keepDirty = true;
+      remap(!Array.from(cols.values()).some((c) => c.detail));
       for (const c of cols.values()) renderColumn(c, false);
       if (booting && savedOn()) finishBoot(true);
     }
@@ -2910,6 +2912,7 @@
     }
     // Another account's page, Saved posts turned off, or an emptied cache.
     function dropSaved(erase) {
+      erased = true;
       if (erase && native && native.cacheClear) native.cacheClear();
       if (!keptPosts) return;
       keptPosts = null;

@@ -79,7 +79,19 @@ function facts(read) {
   const literal = (name, open, close) => need(name, new RegExp('\\n  const ' + name + ' = (\\' + open + '[\\s\\S]*?\\n  \\' + close + ');').exec(app))[1];
   const rows = run('return ' + literal('PREF_ROWS', '{', '}'), 'Sweeter')({ PALETTES: palettes });
   const keys = run('return ' + literal('KEY_LIST', '[', ']'))();
-  const says = need('the hints in Settings', all(app, /\n( {4}(?:const (?:MUTES_HINT|MUTE_NOTES_NOTE|LAYOUTS_HINT) = [^\n]+|function filtersHint\(\) \{[\s\S]*?\n {4}\}))/g));
+  // Everything Settings is drawn from, in whole pieces, so that a new part of
+  // one counts too (settingsPictures): what the page makes of saved settings,
+  // the section up to the snapshot it sends, the keys, and the drawings.
+  const piece = (what, re) => need(what + ' for Settings', re.exec(app))[0];
+  const drawn = [
+    settings, read('extension/src/ui/art.js'), read('extension/src/lib/filters.js'), read('extension/src/lib/mutes.js'), JSON.stringify(themes),
+    literal('DEFAULTS', '{', '}'), literal('ACCENTS', '[', ']'), literal('PREF_ROWS', '{', '}'), literal('KEY_LIST', '[', ']'),
+    piece('the names of times', /\n  const DURATION_LABEL = [^\n]+/),
+    piece('the saved settings', /\n    const settings = [\s\S]*?(?=\n    const version = )/),
+    piece('the snapshot', /\n    \/\/ -+ Settings \(native [\s\S]*?\n    function prefsSnapshot\(\) \{[\s\S]*?\n    \}/),
+    piece('the movable keys', /\n    const REBIND = [^\n]+\n    const keyMap = [^\n]+/),
+    piece('the list of keys', /\n    function keyListShown\(\) \{[\s\S]*?\n    \}/),
+  ];
   const panes = need('the Settings pages', Array.from(settings.matchAll(/^\s+\("(\w+)", "([^"]+)", "[\w.0-9]+"\),$/gm), (m) => ({ id: m[1], title: m[2] })));
   const target = need('the macOS version', all(read('safari/Sweeter/Sweeter.xcodeproj/project.pbxproj'), /MACOSX_DEPLOYMENT_TARGET = ([\d.]+);/g));
 
@@ -88,9 +100,7 @@ function facts(read) {
     macOS: Math.max(...target.map((v) => parseInt(v, 10))),
     themes: themes.map((t) => ({ name: t.name, light: t.light, dark: t.dark })),
     panes: panes.map((p) => ({ id: p.id, title: p.title, rows: (rows[p.id] || []).flatMap((r) => [r.label, r.text]).concat(OWN_ROWS[p.id] || []).filter(Boolean) })),
-    // All that scripts/settings-shots.sh draws the pages of Settings from.
-    settings: sha([settings, read('extension/src/ui/art.js'), read('extension/src/lib/filters.js'), literal('DEFAULTS', '{', '}'), literal('ACCENTS', '[', ']'), literal('PREF_ROWS', '{', '}'), literal('KEY_LIST', '[', ']'), JSON.stringify(palettes)]
-      .concat(says).join('\n').replace(/^\s*\/\/.*\n/gm, '')),
+    settings: sha(drawn.join('\n').replace(/^\s*\/\/.*\n/gm, '')),
     keys,
     intents: need('the Shortcuts actions', all(intents, /struct \w+: AppIntent \{\s*static let title: LocalizedStringResource = "([^"]+)"/g)),
     commands: need('the commands', all(app, /\n\s+add\('[\w:-]+', '([^']+)'/g)),

@@ -87,9 +87,19 @@ test('public: only what Settings draws makes its pictures old', () => {
   const same = (file, change) => P.facts(read(file, change)).settings === F.settings;
   const app = 'extension/src/ui/app.js';
   ok(same(app, (s) => s + '\n// more'), 'the rest of app.js');
-  ok(!same(app, (s) => s.replace("text: 'Round avatars'", "text: 'Circles'")), 'a row');
-  ok(!same(app, (s) => s.replace('    fontSize: 14,', '    fontSize: 15,')), 'a default');
-  ok(!same(app, (s) => s.replace('A layout is Sweeter', 'A layout was Sweeter')), 'a hint');
+  const moved = (what, from, to) => {
+    ok(P.disk(app).includes(from), what + ' is still in app.js');
+    ok(!same(app, (s) => s.replace(from, to)), what);
+  };
+  moved('a row', "text: 'Round avatars'", "text: 'Circles'");
+  moved('a default', '    fontSize: 14,', '    fontSize: 15,');
+  moved('a hint', 'A layout is Sweeter', 'A layout was Sweeter');
+  moved('which rows show', "const rowIdle = (r) => r.k === 'size' && !sizedMode()", 'const rowIdle = (r) => false');
+  moved('how long a mute lasts', "forever: 'Forever'", "forever: 'Always'");
+  moved('which keys may move', "const REBIND = { j: 'next post',", 'const REBIND = {');
+  moved('how keys show', "return [shown, d, def === '-' ? '' : def];", 'return [shown, d, def];');
+  moved('what the page sends', 'criteria: XF.CRITERIA,', 'criteria: [],');
+  moved('what becomes of a saved setting', 'if (!settings.gifsV2) settings.autoplayGifs = false;', '');
   ok(!same('safari/Sweeter/Sweeter/SettingsWindow.swift', (s) => s.replace('.formStyle(.grouped)', '')), 'the window');
 });
 

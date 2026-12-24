@@ -63,13 +63,22 @@
     } catch (e) {}
   }
 
-  get(['settings', 'mutes', 'read', 'filters', 'decks', 'drafts', 'follows']).then((saved) => {
+  // The last session's posts (lib/cache.js, the Mac app). The columns never
+  // wait for them.
+  const native = globalThis.SweeterNative;
+  const kept = native && native.cacheGet
+    ? Promise.race([Promise.resolve(native.cacheGet()).catch(() => ''), new Promise((r) => setTimeout(r, 500, ''))])
+    : '';
+
+  Promise.all([get(['settings', 'mutes', 'read', 'filters', 'decks', 'drafts', 'follows']), kept]).then(([saved, text]) => {
     store = Sweeter.createStore({
       readPositions: saved.read || {},
       onRead: debounce((key, sortIndex, all) => set({ read: all }), 1500),
     });
     // The last deck model stands in until X Pro’s first deck sync arrives.
     store.decks.load(saved.decks);
+    const cache = text && (saved.settings || {}).savePosts !== false ? Sweeter.cache.open(text, saved.decks && saved.decks.viewer, Date.now()) : null;
+    if (cache) store.remember(cache.ids, cache.lists);
     store.decks.subscribe(debounce(() => set({ decks: store.decks.snapshot() }), 2000));
     for (const m of queue.splice(0)) store.ingest(m);
 
@@ -82,6 +91,7 @@
         filters: saved.filters || [],
         drafts: saved.drafts || {},
         follows: saved.follows || '',
+        cache,
         save: set,
         late,
         version: (api.runtime && api.runtime.getManifest && api.runtime.getManifest().version) || '',

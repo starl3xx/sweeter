@@ -135,8 +135,8 @@ Every switch lives in Sweeter’s native macOS Settings window (<code>⌘,</code
 
 1. **You need X Pro.** Sweeter is a new face for pro.x.com, not a separate service. If you can’t open [pro.x.com](https://pro.x.com) with your X account (X includes X Pro in The X Subscription starting with Premium at $30 a month, plus Super and Ultra, as well as grandfathered Premium+ accounts), Sweeter has nothing to show.
 2. **Mac only.** macOS 14 Sonoma or later (Apple silicon and Intel). Built and tested on macOS 26 Tahoe and macOS 27 Golden Gate; earlier versions are untested.
-3. **No X API.** Sweeter makes no API calls and has no API keys. It reads the timelines the X Pro page already loads in your own window, and when you like, reply, or bookmark, it presses X Pro’s own button for you, once. It never sends a request of its own to X and never reads your cookies, passwords, or tokens.
-4. **Local by default.** No accounts and no servers of its own. Your settings, filters, and reading positions stay on your Mac. See [Privacy Policy](PRIVACY.md) and [Terms of Use](TERMS.md) for full details.
+3. **No X API.** Sweeter makes no API calls and has no API keys. It reads the timelines the X Pro page already loads in your own window, and when you like, reply, or bookmark, it presses X Pro’s own button for you, once. One thing it asks of X Pro a little early, so you wait less: older posts, before your scrolling reaches the end of a column. It never sends a request of its own to X and never reads your cookies, passwords, or tokens.
+4. **Local by default.** No accounts and no servers of its own. Your settings, filters, reading positions, and the last posts of each column stay on your Mac. See [Privacy Policy](PRIVACY.md) and [Terms of Use](TERMS.md) for full details.
 
 <details>
   <summary><strong>What Sweeter contacts on the network (and how to turn each off)</strong></summary>
@@ -169,6 +169,7 @@ Besides X Pro itself, Sweeter contacts only:
   <summary><strong>Keyboard, command palette, sidebar &amp; window controls</strong></summary>
 
 - **Welcome, tips, and updates:** The first time it opens, Sweeter shows a short welcome; after that, a tip when it opens (at most every few hours). Turn tips off in the tip itself or in Settings. **Help ▸ Welcome to Sweeter** shows the welcome again.
+- **Your last posts at once:** Sweeter saves the newest posts of each column on your Mac and shows them when it opens, marked “Saved”, until X Pro has loaded new ones. You can read, scroll, and copy them; liking, replying, and opening wait for X Pro. They never leave your Mac, and ones older than a day are deleted. Settings ▸ General ▸ **Saved posts** turns this off, and **Empty Cache** there deletes them, with the pictures and files kept from X.
 - **⌥X** shows or hides Sweeter over X Pro. Anything Sweeter doesn’t do yet is one key away in X Pro itself. Sweeter always opens in Sweeter’s view; signing in to X happens on X’s own pages, before Sweeter appears.
 - **j / k** move through posts, **1–9** jump to a column, **n** writes a post, **/** finds in a column, **,** opens Settings, and **?** lists every key. Settings ▸ Keyboard ▸ **Change** moves a single key (j, k, l, t, r, b, and the rest) to one you choose; the chord keys (c, g, d), the digits, f, [ ], and the size keys (− + =) stay put. X Pro’s own keys work too: **c n** adds a column, **g h** goes to Home, **d 1** switches to your first deck, and so on.
 - **⇧⌘P** opens the draggable command palette: every command, found by typing (typing “tweet” or “retweet” also matches post and repost commands).

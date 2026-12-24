@@ -23,6 +23,8 @@
         "src/lib/decks.js",
         "src/lib/people.js",
         "src/lib/store.js",
+        "src/lib/cache.js",
+        "src/lib/pager.js",
         "src/content/xpro.js",
         "src/ui/symbols.js",
         "src/ui/mark.js",

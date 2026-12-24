@@ -392,6 +392,10 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             prefsChanged: (json) => post({ type: 'prefsChanged', json: String(json || '') }),
             windowDrag: () => post({ type: 'windowDrag' }),
             sound: (cue) => post({ type: 'sound', cue: String(cue || '') }),
+            cacheGet: () => post({ type: 'cacheGet' }),
+            cacheSet: (t) => { post({ type: 'cacheSet', text: String(t || '') }); },
+            cacheClear: () => { post({ type: 'cacheClear' }); },
+            cacheEmpty: () => { post({ type: 'cacheEmpty' }); },
           };
           globalThis.browser = {
             runtime: { getManifest: () => ({ version: '\(version)' }) },
@@ -417,6 +421,19 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         case "set":
             storage.set(json: body["json"] as? String ?? "{}")
             replyHandler(true, nil)
+        // The newest posts, saved for the next start (SavedPosts).
+        case "cacheGet":
+            Task { replyHandler(await account.posts.read(), nil) }
+        case "cacheSet":
+            // A page that is on its way to X's sign-in has nothing to save.
+            if !offXPro { account.posts.write(body["text"] as? String ?? "") }
+            replyHandler(nil, nil)
+        case "cacheClear":
+            account.posts.delete()
+            replyHandler(nil, nil)
+        case "cacheEmpty":
+            Accounts.emptyCache()
+            replyHandler(nil, nil)
         case "counts":
             var perColumn: [[String: Any]] = []
             if let d = (body["columns"] as? String)?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] { perColumn = o }
@@ -1545,6 +1562,8 @@ class ViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         // A new page: X's sign-in pages show as they are; pro.x.com starts
         // covered, and Sweeter's page reports when X Pro shows.
         offXPro = webView.url?.host != "pro.x.com"
+        // Signed out (or not signed in): the last person's posts go.
+        if offXPro, webView.url?.host != nil { account.posts.delete() }
         xProShown = false
         placeWebView()
     }
@@ -1944,6 +1963,60 @@ final class NativeStorage {
         setAside = nil
         return (file, writable)
     }
+}
+
+/// The newest posts of each column, saved for the next start, which shows
+/// them while X Pro loads (extension/src/lib/cache.js has the format). One
+/// file for each account, in the Caches folder: Time Machine leaves it out,
+/// and macOS may delete it when the disk is full.
+nonisolated final class SavedPosts: Sendable {
+    static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Sweeter", isDirectory: true)
+    /// One at a time, in the order asked: a file deleted stays deleted.
+    private static let queue = DispatchQueue(label: "fun.starl3xx.Sweeter.posts", qos: .userInitiated)
+    private static let maxAge: TimeInterval = 24 * 60 * 60
+    private static let maxBytes = 8 * 1024 * 1024
+    private let url: URL
+
+    init(account id: String) {
+        url = Self.folder.appendingPathComponent(id.isEmpty ? "posts.json" : "posts-\(id).json")
+    }
+
+    /// "" when there are none, or only old ones (deleted).
+    func read() async -> String {
+        await withCheckedContinuation { done in
+            Self.queue.async { [url] in
+                let saved = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+                guard let saved else { return done.resume(returning: "") }
+                guard abs(saved.timeIntervalSinceNow) < Self.maxAge, let text = try? String(contentsOf: url, encoding: .utf8) else {
+                    try? FileManager.default.removeItem(at: url)
+                    return done.resume(returning: "")
+                }
+                done.resume(returning: text)
+            }
+        }
+    }
+
+    func write(_ text: String) {
+        guard !text.isEmpty, text.utf8.count <= Self.maxBytes else { return }
+        Self.queue.async { [url] in
+            let files = FileManager.default
+            try? files.createDirectory(at: Self.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? Data(text.utf8).write(to: url, options: .atomic)
+            try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+    }
+
+    func delete() {
+        Self.queue.async { [url] in try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// Every account's.
+    static func deleteAll() {
+        queue.async { try? FileManager.default.removeItem(at: folder) }
+    }
+
+    /// Before Sweeter quits: what was asked is done.
+    static func finish() { queue.sync {} }
 }
 
 /// The main window. macOS answers a double-click on a window's left or

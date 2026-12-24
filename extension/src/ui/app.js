@@ -4401,8 +4401,8 @@
     // The pointer resting on a name, a picture or an @mention shows who it
     // is, as X does, from what Sweeter already has. Someone it knows only by
     // handle gets the link's tooltip instead: never both, so the tooltips
-    // leave these links to cardOver. Follow is for a post's own author: X Pro
-    // offers it in that post's menu.
+    // leave a link to cardOver whenever a card may open on it. Follow is for a
+    // post's own author: X Pro offers it in that post's menu.
     const WHO = 'a.avl, a.nm, a.hd, .tx a.m, .minis a, a.who, .rtop a';
     const cardEl = shadow.querySelector('.hc');
     let card = null; // { at, handle, post, key }
@@ -4437,11 +4437,13 @@
       cardEl.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left)) + 'px';
       cardEl.style.top = Math.max(8, below ? r.bottom + 6 : r.top - hgt - 6) + 'px';
     }
+    // The person's link at an element, if this pointer may open a card there.
+    const cardAt = (t, e) => ((!e.pointerType || e.pointerType === 'mouse') && !e.buttons && pop.hidden && t.closest ? t.closest(WHO) : null);
     function cardOver(e) {
       if (e.pointerType && e.pointerType !== 'mouse') return;
       const t = e.target;
       if (cardEl.contains(t)) return clearTimeout(whoTimer);
-      const at = !e.buttons && pop.hidden && t.closest ? t.closest(WHO) : null;
+      const at = cardAt(t, e);
       if (card && at === card.at) return clearTimeout(whoTimer);
       clearTimeout(whoTimer);
       if (!at) {
@@ -4451,8 +4453,8 @@
       whoTimer = setTimeout(() => {
         hideCard();
         const handle = at.dataset.user || handleOf(at.getAttribute('href'));
-        if (!at.matches(':hover') || !pop.hidden) return;
-        const u = !lb && !nativeLbOpen && !savedCell(at) && handle && personOf(handle);
+        if (!at.matches(':hover')) return;
+        const u = pop.hidden && !lb && !nativeLbOpen && !savedCell(at) && handle && personOf(handle);
         // Only a name to say: the row says it already.
         if (!u || (u.fans == null && u.followers == null && !u.about && !u.bio)) return tooltips.show(at);
         const cell = at.closest('.cell[data-id]');
@@ -16196,8 +16198,8 @@
     wireUrlBar(shadow, urlBarEl, window);
 
     // Instant delegated tooltips with keycap badges (replaces slow browser title="").
-    // `left`: links whose tooltip waits for show(), because something else may
-    // open over them (cardOver).
+    // left(el, e): this one's tooltip waits for show(), because something else
+    // may open over it (cardAt).
     function wireTooltips(scope, tip, winObj, left) {
       let timer = 0;
       let target = null;
@@ -16253,15 +16255,16 @@
         target = el;
         renderAndPlace(el, text);
       };
-      const showFor = (el) => {
+      const showFor = (el, e) => {
         const text = wordsOf(el);
         if (!text) return hide();
         if (el === target) return;
-        if (left && el.closest(left)) return hide();
+        if (left && left(el, e)) return hide();
         clearTimeout(timer);
         timer = 0;
         target = el;
-        const warm = !tip.hidden || Date.now() - lastHiddenAt < 600;
+        // Never at once beside a card, which stays a moment after the pointer.
+        const warm = cardEl.hidden && (!tip.hidden || Date.now() - lastHiddenAt < 600);
         if (warm) renderAndPlace(el, text);
         else {
           timer = setTimeout(() => {
@@ -16274,7 +16277,7 @@
         'pointerover',
         (e) => {
           const el = tipOf(e.target);
-          if (el) showFor(el);
+          if (el) showFor(el, e);
           else if (target) hide();
         },
         { passive: true },
@@ -16285,7 +16288,7 @@
           if (!target) return;
           const next = tipOf(e.relatedTarget);
           if (next === target) return;
-          if (next && scope.contains(next)) showFor(next);
+          if (next && scope.contains(next)) showFor(next, e);
           else hide();
         },
         { passive: true },
@@ -16299,7 +16302,7 @@
       }
       return { show };
     }
-    const tooltips = wireTooltips(shadow, htipEl, window, WHO);
+    const tooltips = wireTooltips(shadow, htipEl, window, cardAt);
 
     // Outbound image drag from feed columns / reader: hand over the clean full-res URL.
     function wireMediaDrag(scope) {

@@ -5565,7 +5565,7 @@
         }
       }).finally(() => {
         profOpening--;
-        if (!prof && !profOpening && !profStack && !profClosing && holds.has('profile')) settleAfterProfile(null);
+        scheduleProfileSettle(120);
       });
     }
 
@@ -5803,7 +5803,7 @@
     // left open covers the column’s own timeline in X Pro, which then stops
     // refreshing it, and Sweeter’s column goes stale. They close in the X Pro
     // column they opened in; a conversation Sweeter shows there stays.
-    let settleGen = 0;
+    let profClosing = 0;
     function closeProfileStack() {
       if (!profStack) return null;
       const ps = profStack;
@@ -5814,37 +5814,39 @@
       return { done, targetMap, below };
     }
 
-    // The columns map again once X Pro has closed the stacks: release promptly
-    // once unstacked (with a 900 ms ceiling so a stuck stack never holds forever).
-    let profClosing = 0;
-    function settleAfterProfile(closing) {
-      if (!closing && profClosing > 0) return;
+    // The columns map again once every profile open/close has settled (each
+    // unstack wait is capped at 900 ms so a stuck stack never holds forever).
+    function finishProfileSettle() {
       clearTimeout(settleTimer);
-      const gen = ++settleGen;
-      const finish = () => {
-        if (gen !== settleGen || prof || profOpening) return;
-        clearTimeout(settleTimer);
-        settleTimer = null;
-        holds.delete('profile');
-        // A conversation or a search still open keeps the mapping (remap); the
-        // columns map again when it closes (closeDetail).
-        if (remap(!Array.from(cols.values()).some((c) => c.detail))) for (const cc of cols.values()) renderColumn(cc, false);
-      };
-      settleTimer = setTimeout(finish, 900);
+      settleTimer = null;
+      if (prof || profOpening > 0 || profClosing > 0 || profStack) return;
+      holds.delete('profile');
+      // A conversation or a search still open keeps the mapping (remap); the
+      // columns map again when it closes (closeDetail).
+      if (remap(!Array.from(cols.values()).some((c) => c.detail))) for (const cc of cols.values()) renderColumn(cc, false);
+    }
+    function scheduleProfileSettle(ms) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
+      if (prof || profOpening > 0 || profClosing > 0 || profStack) return;
+      settleTimer = setTimeout(finishProfileSettle, ms);
+    }
+    function settleAfterProfile(closing) {
       if (closing) {
         profClosing++;
-        closing.done
-          .then(() => (!closing.below && closing.targetMap ? xpro.unstacked(closing.targetMap) : null))
-          .catch(() => {})
-          .finally(() => {
-            profClosing--;
-            if (gen !== settleGen || prof || profOpening) return;
-            clearTimeout(settleTimer);
-            settleTimer = setTimeout(finish, 120);
-          });
-      } else if (!profOpening) {
         clearTimeout(settleTimer);
-        settleTimer = setTimeout(finish, 120);
+        settleTimer = null;
+        Promise.race([
+          closing.done
+            .then(() => (!closing.below && closing.targetMap ? xpro.unstacked(closing.targetMap) : null))
+            .catch(() => {}),
+          new Promise((r) => setTimeout(r, 900)),
+        ]).finally(() => {
+          profClosing--;
+          scheduleProfileSettle(120);
+        });
+      } else {
+        scheduleProfileSettle(120);
       }
     }
 

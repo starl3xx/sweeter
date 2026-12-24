@@ -10906,6 +10906,7 @@
         macCmp = true;
         cmpBack.hidden = true;
         native.composeShow(macSnapshot(c));
+        warmComposer();
         return;
       }
       // A draft the Mac window can't hold yet: the web window, and the Mac
@@ -11183,7 +11184,7 @@
       sendPost(c, async () => {
         const t = target(c.key, c.id);
         const r = await xpro.openComposer(c.kind, c.id, t.m, c.id ? hintFor(c.id, t.key) : null);
-        if (native && r.ms != null && (r.ms > 2000 || !openedOnce)) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open' + (openedOnce ? '' : ', the first time'));
+        if (native && r.ms != null && (r.ms > 2000 || !openedOnce)) native.log('compose: X Pro’s composer took ' + r.ms + ' ms to open' + (openedOnce ? '' : ', the first time' + (warmed ? ' (opened once before)' : '')));
         if (r.ok) openedOnce = true;
         return r.ok ? xpro.fillAndPost(text, what) : r;
       });
@@ -11210,7 +11211,27 @@
       });
     }
 
-    let openedOnce = false; // a post has opened X Pro's composer
+    // X Pro downloads its composer the first time one opens in a page, which
+    // the first post would wait for. So the first time the Mac window opens,
+    // X Pro's opens too, empty and out of sight, and closes again (once a
+    // page). Not for the compose sheet, or while a field of Sweeter's has
+    // the cursor: X Pro's text box, opening, would move it.
+    let warmed = false;
+    let openedOnce = false; // a post has opened it
+    let warmSoon = 0;
+    function warmComposer() {
+      if (warmed || openedOnce) return;
+      clearTimeout(warmSoon);
+      warmSoon = setTimeout(() => {
+        xStep(async () => {
+          const at = shadow.activeElement;
+          if (warmed || openedOnce || posting || passthrough || !settings.visible || !macCmp || (at && at.matches('input, textarea, [contenteditable]'))) return;
+          const r = await xpro.warmComposer(() => posting || passthrough || !settings.visible);
+          warmed = r.ok;
+          if (native && r.ms) native.log('compose: X Pro’s composer, opened ahead of the first post, took ' + r.ms + ' ms' + (r.ok ? '' : ' and didn’t load'));
+        });
+      }, 600);
+    }
 
     // View, in the “Posted” toast: the new post (a thread's first) in a
     // column that has it already, or on X. X's answer names its id.

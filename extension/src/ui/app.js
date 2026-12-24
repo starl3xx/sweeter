@@ -1743,6 +1743,7 @@
         }
       });
       c.sb = overlayBar(c.scroll, el, 'var(--chh)', c.list);
+      watchFolds(c.list, window);
       c.findEl.addEventListener('input', () => setFind(c, c.findEl.value));
       // Leaving the field saves Sweeter’s own title; a title in X Pro (on
       // every device) is sent only with Return.
@@ -2656,6 +2657,79 @@
       }
     }
 
+    // Folded text (a long post, a quoted post) is cut after six rows. When
+    // the sixth is a blank line, the cut moves up to the last row with words:
+    // otherwise the “…” stood alone on a row of its own. Where rows break
+    // depends on the column's width, so they are measured: text drawn since
+    // the last call or, with again, all of it. Reads come before writes.
+    const HAS_WORDS = /[^\s\u200b-\u200f\u2060\u2800\ufeff]/;
+    function blankRows(el) {
+      const out = [];
+      if (!el.querySelector('br')) return out;
+      const walk = el.ownerDocument.createTreeWalker(el, 5 /* elements and text */);
+      let words = true;
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (n.nodeName === 'BR') {
+          if (!words) out.push(n);
+          words = false;
+        } else if (n.nodeName === 'IMG' || (n.nodeType === 3 && HAS_WORDS.test(n.data))) words = true;
+      }
+      return out;
+    }
+    function fitFolds(root, again) {
+      const todo = [];
+      for (const el of root.querySelectorAll('.tx.long:not(.open), .quote .tx')) {
+        if (el.__fitted && !again) continue;
+        const blanks = blankRows(el);
+        if (!blanks.length) {
+          el.__fitted = true;
+          continue;
+        }
+        el.style.removeProperty('--fold');
+        todo.push([el, blanks]);
+      }
+      const cuts = [];
+      for (const [el, blanks] of todo) {
+        const box = el.getBoundingClientRect();
+        el.__fitted = !!box.height; // hidden: measured when it shows (watchFolds)
+        if (!box.height) continue;
+        let rows = 6;
+        let end = box.bottom;
+        for (let i = blanks.length - 1; i >= 0; i--) {
+          const r = blanks[i].getBoundingClientRect();
+          if (r.top >= end - 1) continue; // below the cut
+          if (r.bottom < end - r.height / 2) break; // words come after it
+          rows--;
+          end = r.top;
+        }
+        if (rows < 6 && rows > 0) cuts.push([el, rows]);
+      }
+      for (const [el, rows] of cuts) el.style.setProperty('--fold', rows);
+    }
+    // A list that changes width or text size, or shows again, is measured
+    // anew once it settles. win: the window it is in.
+    function watchFolds(list, win) {
+      if (!win.ResizeObserver) return;
+      let look = '';
+      let timer = 0;
+      new win.ResizeObserver(() => {
+        if (!list.clientWidth) look = '';
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (!list.isConnected || !list.clientWidth) return;
+          const cs = win.getComputedStyle(list);
+          const now = list.clientWidth + '|' + cs.fontSize + '|' + cs.fontFamily;
+          if (now === look) return;
+          look = now;
+          const places = readingPlaces();
+          fitFolds(list, true);
+          places();
+        }, 80);
+      }).observe(list);
+    }
+    watchFolds(profList, window);
+    watchFolds(rdPage, window);
+
     function dropNode(node) {
       for (const v of node.querySelectorAll('video')) {
         if (io && v.dataset.obs) io.unobserve(v);
@@ -2870,6 +2944,7 @@
         }
       }
       if (restoreRows.length) for (const [el, at] of restoreRows) rowsTo(el, at);
+      if (!frozen) fitFolds(c.list);
       c.full = false;
 
       if (!pinned && boundary && boundary !== c.list.firstChild) {
@@ -3803,6 +3878,7 @@
           const fresh = t.content.firstElementChild;
           if (!fresh) continue;
           el.replaceWith(fresh);
+          if (fresh.parentElement) fitFolds(fresh.parentElement);
           if (had) fresh.querySelector('[data-act="tr"]').focus({ preventScroll: true });
         }
         // The post in a notification, and a photo grid's titles: words alone.
@@ -4722,6 +4798,7 @@
       c.dscroll = el.querySelector('.dscroll');
       c.dscroll.addEventListener('scroll', () => onDetailScroll(c), { passive: true });
       c.dsb = overlayBar(c.dscroll, el, '28px', c.dlist);
+      watchFolds(c.dlist, window);
     }
 
     // ---------- reply shield ----------
@@ -4831,6 +4908,7 @@
       const at = rowsAt(c.dlist);
       c.dlist.innerHTML = blocks.map((b) => R.block(b, ctx, b.kind === 'thread' ? b.posts : null)).join('');
       rowsTo(c.dlist, at);
+      fitFolds(c.dlist);
       watchTickers(c.dlist);
       c.dpane.querySelector('.dthread').hidden = true;
       c.dpane.querySelector('.dcol').disabled = !!d.failed;
@@ -5018,6 +5096,7 @@
       const at = rowsAt(c.dlist);
       c.dlist.innerHTML = html;
       rowsTo(c.dlist, at);
+      fitFolds(c.dlist);
       watchTickers(c.dlist);
       c.dfoot.dataset.reason = d.failed || '';
       // An author's run of replies to themselves reads as one page.
@@ -6083,6 +6162,7 @@
       fresh.innerHTML = R.articlePage(rd.post, ctx, { state: rd.state, find: rd.find || embedded });
       keepMedia(rdPage, fresh);
       rdPage.replaceChildren(...fresh.childNodes);
+      fitFolds(rdPage);
       if (first) rdScroll.scrollTop = 0;
       renderReaderBar();
     }
@@ -6333,6 +6413,7 @@
         const at = rowsAt(profList);
         profList.innerHTML = l.html;
         rowsTo(profList, at);
+        fitFolds(profList);
         profList.dataset.sig = p.tab + '|' + l.html.length + '|' + (pr ? pr.id : '');
       }
       profFoot.textContent = l.foot;
@@ -13575,6 +13656,7 @@
               else expanded.delete(id);
               const tx = act.previousElementSibling;
               if (tx) tx.classList.toggle('open', open);
+              if (!open) fitFolds(cell);
               act.textContent = open ? 'Show less' : 'Show more';
               break;
             }
@@ -14314,6 +14396,7 @@
       wireUrlBar(root, root.querySelector('.urlbar'), w);
       wireTooltips(root, root.querySelector('.htip'), w);
       wireMediaDrag(root);
+      watchFolds(rec.list, w);
       popouts.set(c.vid, rec);
       root.addEventListener('scroll', onRowScroll, { capture: true, passive: true });
       root.addEventListener('click', (e) => popClick(rec, e));
@@ -14474,6 +14557,7 @@
         }
       }
       rec.full = false;
+      fitFolds(rec.list);
       // Rebuilt cells start with empty bars: fill the one under the pointer.
       fillActs(rec.list.querySelector('.cell[data-id]:hover'));
       rec.root.querySelector('.foot').textContent = vis.length ? '' : 'No posts here yet.';

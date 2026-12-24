@@ -291,8 +291,8 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .trl button:hover{text-decoration:underline}
 .trl+.tx{margin-top:1px}
 .rd-title+.trl{margin:0 0 14px;font-size:14px}
-/* long posts fold to a few lines until opened */
-.tx.long:not(.open){display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+/* long posts fold to a few lines until opened (--fold: app.js fitFolds) */
+.tx.long:not(.open){display:-webkit-box;-webkit-line-clamp:var(--fold,6);-webkit-box-orient:vertical;overflow:hidden}
 .more{display:block;justify-self:start;text-align:left;border:0;background:none;padding:3px 0 0;color:var(--accent);font:inherit;font-size:.9em;font-weight:600;cursor:pointer}
 .u .ld,.u .lf{display:none}
 .app[data-links="domain"] .u .ls,.app[data-links="full"] .u .ls{display:none}
@@ -346,7 +346,7 @@ a.tm::after{content:"";position:absolute;inset:-6px -6px -3px -4px}
 .rlim svg{width:14px;height:14px;flex:0 0 auto;margin-top:2px;color:var(--accent)}
 .rlim.no svg{color:var(--t3)}
 .rlim b{color:var(--t1);font-weight:600}
-.quote .tx{-webkit-line-clamp:6;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.quote .tx{-webkit-line-clamp:var(--fold,6);display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
 .quote .qm{float:right;width:calc(var(--fs) * 3.6);height:calc(var(--fs) * 3.6);object-fit:cover;border-radius:4px;margin:3px 0 4px 8px;background:var(--sub)}
 .quote span.qm{position:relative;overflow:hidden;display:grid;grid-template:100%/100%;place-items:center;color:#fff}
 .quote span.qm img{width:100%;height:100%;object-fit:cover;grid-area:1/1}

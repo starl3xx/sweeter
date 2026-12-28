@@ -1285,8 +1285,9 @@
     return r ? r.querySelectorAll('[data-testid="attachments"] [role="group"]').length : 0;
   }
   // What Sweeter put in X Pro's composer, taken out again after a failure:
-  // the panel keeps its media when it closes, and the next post would send
-  // them too. Only after an attach of Sweeter's own (given), in that post.
+  // the panel keeps its media and its labels when it closes, and the next
+  // post would send them too (seen 2026-12-28). Only what came from Sweeter
+  // (given), in that post.
   let given = false;
   async function takeBack() {
     if (!given) return;
@@ -1295,10 +1296,11 @@
       const ed = editor();
       const box = ed && (screenOf(ed) || ed.closest('[data-testid="drawerAnimatedDiv"]') || document);
       const b = box && box.querySelector('[data-testid="attachments"] [aria-label="Remove media"]');
-      if (!b) return;
+      if (!b) break;
       b.click();
       await waitFor(() => !b.isConnected, 500);
     }
+    await switchLabels(LABELS.filter(labelShown).map((name) => [name, false]));
   }
   async function attach(files) {
     if (!files || !files.length) return { ok: true };
@@ -1451,7 +1453,7 @@
     // A failed step closes the editor with nothing kept.
     const fail = async () => {
       const d = save() && save().closest('[role="dialog"]');
-      const x = d && d.querySelector('[data-testid="app-bar-close"]');
+      const x = d && d.querySelector('[data-testid="app-bar-close"], [data-testid="app-bar-back"]');
       if (x) x.click();
       await waitFor(() => !input(), 1500);
       return { ok: false, reason: 'noalt' };
@@ -1533,15 +1535,31 @@
   // one to has no such switch. X Pro puts “Made with AI” on by itself for a
   // file that says so (known: one of the post's does, unchanged), and shows
   // both in its composer: what is there already isn't set again.
-  async function setLabels(m, known) {
-    const has = (name) => {
-      const r = composerRoot();
-      // Not the same words typed in the post.
-      return !!r && leaves(r, (t) => t === name).some((e) => !e.closest('[contenteditable="true"]'));
-    };
-    if (m.ai && known) await waitFor(() => has('Made with AI'), 6000);
-    const want = ['Made with AI', 'Paid partnership'].filter((name, i) => (i ? m.paid : m.ai) && !has(name)).map((name) => new RegExp('^' + name));
-    if (!want.length) return { ok: true };
+  // On a new post (fresh) without it, a “Paid partnership” already there is
+  // left over, and is switched off. “Made with AI” may be X Pro's own, and
+  // stays. An edited post keeps what it has.
+  const LABELS = ['Made with AI', 'Paid partnership'];
+  function labelShown(name) {
+    const root = composerRoot();
+    return !!root && leaves(root, (t) => t === name).some((e) => {
+      // Not the same words typed in the post, nor a quoted post's label.
+      if (e.closest('[contenteditable="true"]')) return false;
+      for (let p = e; p && p !== root && !p.contains(editor()); p = p.parentElement) if (p.querySelector('[data-testid="User-Name"]')) return false;
+      return true;
+    });
+  }
+  async function setLabels(m, known, fresh) {
+    if (m.ai && known) await waitFor(() => labelShown('Made with AI'), 6000);
+    const set = [];
+    if (m.ai && !labelShown('Made with AI')) set.push(['Made with AI', true]);
+    const paid = labelShown('Paid partnership');
+    if (m.paid ? !paid : fresh && paid) set.push(['Paid partnership', !!m.paid]);
+    return switchLabels(set);
+  }
+  // set: [name, on] for each switch to change.
+  async function switchLabels(set) {
+    if (!set.length) return { ok: true };
+    given = true;
     const root = composerRoot();
     if (isOff(root && root.querySelector('[data-testid="contentDisclosureButton"]'))) return { ok: false, reason: 'nolabel' };
     const path = '/compose/post/content_disclosure';
@@ -1555,7 +1573,7 @@
     }
     const scr = screenOf(at);
     let ok = true;
-    for (const re of want) ok = ok && (await tick(() => checkBy(scr, (t) => re.test(t)), true));
+    for (const [name, on] of set) ok = (await tick(() => checkBy(scr, (t) => t.startsWith(name)), on)) && ok;
     return (await leaveScreen(scr, true)) && ok ? { ok: true } : { ok: false, reason: 'nolabel' };
   }
 
@@ -1578,9 +1596,23 @@
       sure.click();
       await wait(150);
     }
-    link().click();
+    // The videos' editor opens on Captions. A tab pressed there is a step of
+    // its own to go back over (the images' tabs aren't; 495606), so its Done
+    // and its back button only return to Captions, and one more leaves.
+    const step = !!video && tab !== 'Captions';
+    if (!video || step) link().click();
     // Looked up each time: it may be drawn anew.
-    return { ok: true, scr: () => screenOf(link()) || document.createElement('div') };
+    const scr = () => screenOf(link()) || document.createElement('div');
+    // here(): the tab is still the one shown.
+    const leave = async (done, here) => {
+      if (!step) return leaveScreen(scr(), done);
+      const b = done ? doneIn(scr()) : scr().querySelector('[data-testid="app-bar-back"], [data-testid="app-bar-close"]');
+      if (isOff(b)) return false;
+      b.click();
+      if (!(await waitFor(() => !here(), 3000))) return false;
+      return link() ? leaveScreen(scr(), false) : !!(await waitFor(composerRoot, 3000));
+    };
+    return { ok: true, scr, leave };
   }
 
   // A content warning, on every photo and video of the post: three
@@ -1605,7 +1637,7 @@
       return g || null;
     };
     const fail = async () => {
-      await leaveScreen(ed.scr(), false);
+      await ed.leave(false, three);
       return { ok: false, reason: 'nowarn' };
     };
     for (let i = 0; i < n; i++) {
@@ -1619,13 +1651,13 @@
       if (!(await waitFor(three, 3000))) return fail();
       for (let k = 0; k < 3; k++) if (!(await tick(() => (three() || [])[k], warn.includes(WARN_ORDER[k])))) return fail();
     }
-    return (await leaveScreen(ed.scr(), true)) ? { ok: true } : { ok: false, reason: 'nowarn' };
+    return (await ed.leave(true, three)) ? { ok: true } : { ok: false, reason: 'nowarn' };
   }
 
   // Each video's captions: an .srt file, through the media editor's Captions
   // tab, whose button becomes “Remove captions” once X has the file. X keeps
-  // it at once, so past the first video the editor is left by its back
-  // button: Done would trim that video to the first one's length.
+  // it at once, so the editor is left by its back button: Done would trim
+  // a later video to the first one's length.
   async function setCaptions(videos) {
     const srts = videos.map((f) => (f.__srt instanceof File ? f.__srt : null));
     const last = srts.map(Boolean).lastIndexOf(true);
@@ -1655,7 +1687,7 @@
       input.dispatchEvent(new Event('change', { bubbles: true }));
       ok = !!(await waitFor(() => !field(), 20000));
     }
-    return (await leaveScreen(ed.scr(), ok && last === 0)) && ok ? { ok: true } : { ok: false, reason: 'nocaptions' };
+    return (await ed.leave(false)) && ok ? { ok: true } : { ok: false, reason: 'nocaptions' };
   }
 
   // The people tagged in the photos: X Pro's people search (searchPeople),
@@ -1772,16 +1804,15 @@
   }
 
   // The parts of one post, after its media and descriptions.
-  async function carry(p) {
+  async function carry(p, fresh) {
     const files = p.files || [];
     const c = await setCaptions(files.filter(isVideo));
     if (!c.ok) return c;
-    const m = p.marks;
-    if (!m) return { ok: true };
+    const m = p.marks || {};
     const w = await setWarnings(p.gif ? [] : files, m.warn);
     if (!w.ok) return w;
     const t = await setTags(m.tags);
-    return t.ok ? setLabels(m, files.some((f) => f.__ai && !f.__made)) : t;
+    return t.ok ? setLabels(m, files.some((f) => f.__ai && !f.__made), fresh) : t;
   }
 
   // ---------- a scheduled post ----------
@@ -1938,7 +1969,7 @@
       clearEditor();
       return alt;
     }
-    const carried = await carry(o);
+    const carried = await carry(o, !o.edit);
     if (!carried.ok) {
       clearEditor();
       return carried;

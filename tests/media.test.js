@@ -113,22 +113,21 @@ function editor(names) {
   };
   return x;
 }
-const captions = (videos, ed) => new Function('File', 'DataTransfer', 'Event', 'openMediaEditor', 'leaveScreen', 'waitFor', 'wait', 'norm', 'isOff', cutOut(xpro, 'setCaptions', '  ') + 'return setCaptions;')(
+const captions = (videos, ed) => new Function('File', 'DataTransfer', 'Event', 'openMediaEditor', 'waitFor', 'wait', 'norm', 'isOff', cutOut(xpro, 'setCaptions', '  ') + 'return setCaptions;')(
   File,
   class { constructor() { this.files = []; this.items = { add: (f) => this.files.push(f) }; } },
   class {},
-  (tab, reason, video) => (ok(video), { ok: true, scr: () => ed.scr }),
-  (s, done) => ((ed.left = done ? 'done' : 'back'), true),
+  (tab, reason, video) => (ok(video), { ok: true, scr: () => ed.scr, leave: (done) => ((ed.left = done ? 'done' : 'back'), true) }),
   (f) => f(),
   () => {},
   (t) => t,
   (b) => b.disabled,
 )(videos);
 
-test('each video gets its own captions, and only the first is left with Done', () => {
+test('each video gets its own captions, and the editor is left by its back button', () => {
   let ed = editor(['a.mp4']);
-  eq([captions([V('a.mp4', new File('a.srt'))], ed), ed.got, ed.left], [{ ok: true }, { 0: 'a.srt' }, 'done']);
-  // Done on a later one would trim it to the first one's length.
+  eq([captions([V('a.mp4', new File('a.srt'))], ed), ed.got, ed.left], [{ ok: true }, { 0: 'a.srt' }, 'back']);
+  // Done would trim a later one to the first one's length.
   ed = editor(['a.mp4', 'b.mp4', 'c.mp4']);
   eq([captions([V('a.mp4'), V('b.mp4', new File('b.srt')), V('c.mp4', new File('c.srt'))], ed), ed.got, ed.left], [{ ok: true }, { 1: 'b.srt', 2: 'c.srt' }, 'back']);
   eq(captions([V('a.mp4'), V('b.mp4')], null), { ok: true });
@@ -163,4 +162,67 @@ test('X Pro taking only some of the files stops the post', () => {
     item,
   )([P(), P(), V('a')]);
   for (const item of [0, 1]) eq([run(3, true, item).ok, run(3, false, item).reason, run(0, true, item).reason], [true, 'upload', 'mediacount']);
+});
+
+// X Pro's media editor: a tab pressed in the videos' one is a step of its own.
+function screens(video) {
+  const x = { steps: ['composer', 'Captions'], pressed: [] };
+  const at = () => x.steps[x.steps.length - 1];
+  const go = (what) => ({ click() { x.pressed.push(what); if (what === 'tab') { if (video) x.steps.push('Content warning'); } else x.steps.pop(); } });
+  const scr = { querySelector: () => go('back') };
+  x.open = (tab) => new Function('waitFor', 'composerRoot', 'document', 'screenOf', 'wait', 'doneIn', 'isOff', 'leaveScreen', cutOut(xpro, 'openMediaEditor', '  ') + 'return openMediaEditor;')(
+    (f) => f(),
+    () => ({ querySelector: () => ({ click() {} }) }),
+    { querySelectorAll: () => (at() === 'composer' ? [] : [go('tab')]), querySelector: () => null, createElement: () => null },
+    () => scr,
+    () => {},
+    () => go('done'),
+    (b) => !b,
+    (s, done) => (go(done ? 'done' : 'back').click(), at() === 'composer'),
+  )(tab, 'no', video);
+  x.here = () => at() === 'Content warning';
+  return x;
+}
+test('the media editor is left for good, whichever tab was used', () => {
+  const run = (video, tab, done) => {
+    const x = screens(video);
+    const left = x.open(tab).leave(done, x.here);
+    return [left, x.steps, x.pressed];
+  };
+  eq(run(true, 'Captions', false), [true, ['composer'], ['back']]);
+  eq(run(true, 'Content warning', true), [true, ['composer'], ['tab', 'done', 'back']]);
+  eq(run(false, 'Content warning', true), [true, ['composer'], ['tab', 'done']]);
+});
+
+test('labels are set where they are missing, and a left-over paid one goes', () => {
+  const run = (shown, m, fresh) => {
+    let set = null;
+    new Function('LABELS', 'waitFor', 'labelShown', 'switchLabels', cutOut(xpro, 'setLabels', '  ') + 'return setLabels;')([], (f) => f(), (n) => shown.includes(n), (s) => (set = s))(m, false, fresh);
+    return set;
+  };
+  const AI = 'Made with AI';
+  const PAID = 'Paid partnership';
+  eq(run([], { ai: true, paid: true }, true), [[AI, true], [PAID, true]]);
+  eq(run([AI, PAID], { ai: true, paid: true }, true), []);
+  // X Pro's own AI label stays; an edited post keeps its paid one.
+  eq(run([AI, PAID], {}, true), [[PAID, false]]);
+  eq(run([AI, PAID], {}, false), []);
+});
+
+test('a label counts only when it is the post\'s own', () => {
+  const leaf = (inEditor, inQuote) => ({ closest: () => inEditor, contains: () => false, querySelector: () => inQuote, parentElement: null });
+  const run = (e) => new Function('composerRoot', 'leaves', 'editor', cutOut(xpro, 'labelShown', '  ') + 'return labelShown;')(() => ({}), () => (e ? [e] : []), () => null)('Made with AI');
+  eq([run(leaf(false, false)), run(leaf(true, false)), run(leaf(false, true)), run(null)], [true, false, false, false]);
+});
+
+test('what Sweeter put in X Pro is taken out again, labels too', () => {
+  const run = (given) => {
+    const log = [];
+    let left = 2;
+    const box = { querySelector: () => (left ? { click() { left--; log.push('media'); } } : null) };
+    new Function('editor', 'screenOf', 'document', 'waitFor', 'LABELS', 'labelShown', 'switchLabels', 'let given = ' + given + ';' + cutOut(xpro, 'takeBack', '  ') + 'return takeBack;')(() => ({}), () => box, {}, () => {}, ['a', 'b'], (n) => n === 'b', (s) => log.push(s))();
+    return log;
+  };
+  eq(run(true), ['media', 'media', [['b', false]]]);
+  eq(run(false), []);
 });

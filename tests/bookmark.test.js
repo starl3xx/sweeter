@@ -69,19 +69,30 @@ test('bookmark: no folders when it is removed, or refused', () => {
 });
 
 // setBookmarked (xpro.js) on a column with `open` levels of X Pro's stack.
+// `drawn`: how many looks until X Pro has drawn those levels; `late`: until it
+// draws the button of the one the bookmark opens; `plain`: that one has no
+// bookmark button Sweeter knows.
 const press = /\n  async function setBookmarked\([\s\S]*?\n  \}\n/.exec(fs.readFileSync(path.join(__dirname, '../extension/src/content/xpro.js'), 'utf8'))[0];
-function levels(open, { comes = true, focal = false } = {}) {
+function levels(open, { comes = true, focal = false, drawn = 0, late = 0, plain = false } = {}) {
   let n = open;
+  let tick = 0;
+  let asked = 0; // when the bookmark's own level was opened
   let marked = false;
   const col = { isConnected: true };
-  const art = {};
+  const seen = () => (tick < drawn ? 0 : n > open && tick < asked + late ? open : n);
   const env = {
-    scopeOf: () => col, stackState: () => ['', 'close'][n] || (n > 1 ? 'back' : ''),
-    focalArticle: () => (focal || n > open ? art : null), openDetail: () => (comes && n++, { ok: true }),
-    waitFor: (fn) => fn() || null, button: (a, k) => ((k === 'removeBookmark') === marked ? { click: () => (marked = true) } : null),
-    closeDetail: () => (n = 0), popStack: () => n--,
+    scopeOf: () => col, stackState: () => ['', 'close'][seen()] || (seen() > 1 ? 'back' : ''),
+    focalArticle: () => (tick >= drawn && (focal || (n > open && !plain)) ? {} : null),
+    openDetail: () => ((asked = tick), comes && n++, { ok: true }),
+    waitFor: (fn) => {
+      for (let i = 0; i < 9; i++, tick++) if (fn()) return fn();
+      return null;
+    },
+    button: (a, k) => ((k === 'removeBookmark') === marked ? { click: () => (marked = true) } : null),
+    closeDetail: () => seen() && (n = 0), popStack: () => seen() && n--,
   };
-  const r = new Function(...Object.keys(env), press.replace('async function', 'function').replace(/await /g, '') + 'return setBookmarked;')(...Object.values(env))('7', {}, true, null);
+  const o = { over: open > 0, focal, loaded: () => n > open };
+  const r = new Function(...Object.keys(env), press.replace('async function', 'function').replace(/await /g, '') + 'return setBookmarked;')(...Object.values(env))('7', {}, true, null, o);
   return [r.ok, n];
 }
 
@@ -90,5 +101,12 @@ test('bookmark: X Pro closes the conversation it opened, and nothing under it', 
   eq(levels(1), [true, 1], 'a reply, from a conversation');
   eq(levels(2), [true, 2], 'from a conversation over another');
   eq(levels(1, { focal: true }), [true, 1], 'the opened post itself');
-  eq(levels(1, { comes: false }), [false, 1], 'X Pro never opened it');
+  for (const n of [1, 2]) eq(levels(n, { comes: false }), [false, n], 'X Pro never opened it');
+});
+
+test('bookmark: what X Pro draws late is waited for', () => {
+  eq(levels(1, { focal: true, drawn: 4 }), [true, 1], 'the opened post, not drawn yet');
+  eq(levels(1, { drawn: 4 }), [true, 1], 'the conversation under a reply');
+  for (const n of [0, 1, 2]) eq(levels(n, { late: 4 }), [true, n], 'the button of the one it opened');
+  for (const n of [0, 1, 2]) eq(levels(n, { plain: true }), [false, n], 'one without a bookmark button closes too');
 });

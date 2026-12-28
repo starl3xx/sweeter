@@ -9278,7 +9278,11 @@
       const open = t.col && t.col.detail; // the conversation it was in, if any
       bookmarking++;
       try {
-        r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key));
+        // One X Pro is still opening or closing comes first.
+        await Promise.all([open && open.asked, t.col && t.col.leaving]).catch(() => {});
+        const t0 = Date.now();
+        const loaded = () => (store.detail(id) || { updated: 0 }).updated > t0;
+        r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key), { over: !!open && !open.failed, focal: !!open && open.id === id, loaded });
       } finally {
         bookmarking--;
         setTimeout(() => holds.delete('bookmark'), 900);

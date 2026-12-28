@@ -2342,14 +2342,17 @@
     return Array.from((scope || document).querySelectorAll('article')).find((a) => a.querySelector('a[href*="/status/' + id + '"]') && a.querySelector('[data-testid="bookmark"], [data-testid="removeBookmark"]') && (scope || allowed(a))) || null;
   }
 
-  async function setBookmarked(id, mapping, want, hint) {
+  // `o`: `over`, Sweeter shows a conversation or a list over the column;
+  // `focal`, it is this post's own; `loaded()`, X Pro has asked for this
+  // post's conversation since the press.
+  async function setBookmarked(id, mapping, want, hint, o = {}) {
     const scope = scopeOf(mapping);
     if (scope === false) return { ok: false, reason: 'delegated' };
     const here = () => focalArticle(id, scope && scope.isConnected ? scope : scopeOf(mapping) || null);
-    // What the column has open already: a conversation or a list the reader is
-    // in, which stays.
-    const under = stackState(scope);
-    let art = here();
+    const stack = () => stackState(scopeOf(mapping) || null);
+    // What the column has open already stays. X Pro may still be drawing it.
+    const under = o.over && scope ? await waitFor(stack, 3000) : stack();
+    let art = o.focal && under ? await waitFor(here, 5000) : here();
     let opened = false;
     if (!art) {
       const r = await openDetail({ id, mapping, hint });
@@ -2370,11 +2373,13 @@
     } finally {
       // Closed before the answer, so what presses in this column next (Add to
       // Folder) finds its posts, not a conversation on its way out. Only the
-      // one opened here; if it never came, nothing goes.
+      // one opened here: with another under it, X Pro shows Go back, and over
+      // two or more the post or its answer says that it came.
       if (opened && !under) {
+        if (scope) await waitFor(stack, 1500);
         closeDetail(mapping);
-        await waitFor(() => !stackState(scopeOf(mapping) || null), 1500);
-      } else if (opened && (art || stackState(scopeOf(mapping) || null) !== under)) await popStack(mapping);
+        await waitFor(() => !stack(), 1500);
+      } else if (opened && (await waitFor(() => stack() === 'back', 1500)) && (under !== 'back' || art || (o.loaded && o.loaded()))) await popStack(mapping, 1);
     }
   }
 

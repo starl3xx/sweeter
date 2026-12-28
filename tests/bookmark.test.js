@@ -35,7 +35,7 @@ test('bookmark: its message offers X Pro’s folders', () => {
   eq(pressed.length, 0, 'nothing pressed before a click');
   said[0].act.run();
   const [post, key, menu, item, rule] = pressed[0];
-  eq([post.id, key, menu, item, rule[1]], ['7', 'k', 'share', 'Bookmark to Folder', 'xpro'], 'the item in X Pro’s Share menu, finished in X Pro');
+  eq([post.id, key, menu, item, rule[1]], ['7', 'k', 'share', 'Bookmark to Folder', 'folders'], 'the item in X Pro’s Share menu, in Sweeter’s menu');
 });
 
 test('bookmark: the folders wait for a bookmark X Pro is still working on', () => {
@@ -138,4 +138,84 @@ test('bookmark: Sweeter counts what it opened in X Pro', () => {
   const sorting = { id: '7', asked: ok };
   Object.defineProperty(sorting, 'turned', { get: () => (sorting.over = 1) });
   eq(count(sorting), [2, true], 'a sort X Pro is still working on is waited for');
+});
+
+// showFolders (app.js): X Pro's folders in Sweeter's menu. `reads` are the
+// answers of openFolders, one a time; `choice` is what the reader picks;
+// `name`, what they type.
+const sync = (src) => src.replace(/async function/g, 'function').replace(/async \(/g, '(').replace(/await /g, '');
+const folderMenu = sync(/\n    const FOLDERS_BUSY = [\s\S]*?\n    async function showFolders\([\s\S]*?\n    \}\n/.exec(app)[0]);
+function folders(reads, choice, name) {
+  const did = [];
+  let menu = null;
+  const read = (r) => (r.ok === false ? r : { ok: true, items: r, close: () => did.push('close'), pick: (i) => (did.push('pick ' + r[i].name), { ok: !r[i].stuck }), create: (n) => (did.push('create ' + n), { ok: true }) });
+  const env = {
+    toastEl: { hidden: true, textContent: '' }, toast: (msg, kind) => did.push(msg + (kind === 'warn' ? ' (warn)' : '')), toastFor: () => {}, target: () => ({ m: {}, key: 'k' }), hintFor: () => null, store: { folders: () => null }, XPOST_FAIL: {}, tidy: (x) => x.filter(Boolean),
+    xpro: { openFolders: () => read(reads.shift()) }, xproHandoff: () => did.push('X Pro'), askText: (q, v, done) => done(name), pop: {}, placePop: () => {}, app: {}, icon: () => '', h: (x) => x,
+    native: { menu: ({ items }) => ((menu = items.map((it) => (it.separator ? '-' : (it.checked ? '✓ ' : '') + it.title))), { then: (run) => run(choice) }) },
+  };
+  new Function(...Object.keys(env), folderMenu + 'showFolders({ id: "7" }, "k");')(...Object.values(env));
+  return { menu, did: did.filter((x) => x !== 'Getting your folders…') };
+}
+
+test('folders: X Pro’s list in Sweeter’s menu, and the one picked', () => {
+  const list = () => [{ name: 'Best of', on: false }, { name: 'Memes', on: true }];
+  const add = folders([list()], 'f0');
+  eq(add.menu, ['Best of', '✓ Memes', '-', 'New Folder…']);
+  eq(add.did, ['pick Best of', 'Saved to Best of']);
+  eq(folders([list()], 'f1').did, ['pick Memes', 'Removed from Memes'], 'one it is in');
+  eq(folders([list()], null).did, ['close'], 'nothing picked');
+  eq(folders([[{ name: 'Best of', stuck: true }]], 'f0').did, ['pick Best of', 'X Pro didn’t confirm that. Look in your bookmarks. (warn)']);
+});
+
+test('folders: a new one is asked for with X Pro’s window closed', () => {
+  const list = () => [{ name: 'Best of', on: false }];
+  eq(folders([list(), list()], 'new', '  To  read ').did, ['close', 'create To read', 'Saved to To read']);
+  eq(folders([list()], 'new', 'best of').did, ['close', 'You already have a folder named best of. (warn)']);
+  eq(folders([list(), list()], 'new', 'a'.repeat(30)).did[1], 'create ' + 'a'.repeat(25), 'X’s limit');
+});
+
+test('folders: a list Sweeter can’t read shows in X Pro', () => {
+  eq(folders([{ ok: false, open: true }]).did, ['X Pro']);
+  eq(folders([{ ok: false }]).did, ['X Pro didn’t show your folders. Try again. (warn)']);
+});
+
+// openFolders (xpro.js) on X Pro's dialog: `drawn` its rows, `sent` X's
+// answer for this post (the same, unless said).
+const openFolders = /\n  async function openFolders\([\s\S]*?\n  \}\n/.exec(fs.readFileSync(path.join(__dirname, '../extension/src/content/xpro.js'), 'utf8'))[0];
+function dialog(drawn, sent = { items: drawn.slice(), more: false }) {
+  let open = false;
+  let toast = '';
+  const location = { pathname: '/i/decks/1' };
+  const shut = () => ((open = false), (location.pathname = '/i/decks/1'));
+  const button = (f) => ({ textContent: f.name, children: [{ tagName: 'DIV' }].concat(f.on ? [{ tagName: 'svg' }] : []), click: () => ((toast = (f.on ? 'Removed from ' : 'Saved to ') + f.name), shut()) });
+  const box = { querySelectorAll: () => drawn.map(button), querySelector: () => ({ click: shut }) };
+  const env = {
+    location, dialogOpen: () => open, document: { querySelector: () => (open ? box : null), querySelectorAll: () => (toast ? [{ textContent: toast }] : []) },
+    postAction: () => ((open = true), (location.pathname = '/i/bookmarks/add'), { ok: true }), waitFor: (fn) => fn() || null, norm: (t) => t.trim(), named: () => null, setField: () => {}, sent: () => sent,
+  };
+  const f = new Function(...Object.keys(env), sync(openFolders) + 'return openFolders("7", {}, null, sent);')(...Object.values(env));
+  return { f, open: () => open };
+}
+
+test('folders: X Pro’s dialog, read and pressed', () => {
+  const two = () => [{ name: 'Best of', on: false }, { name: 'Memes', on: true }];
+  const d = dialog(two());
+  eq([d.f.items, d.f.more], [two(), false]);
+  eq([d.f.pick(1), d.open()], [{ ok: true, reason: '' }, false]);
+  const rows = two();
+  const moved = dialog(rows);
+  rows.reverse();
+  eq([moved.f.pick(0).ok, moved.open()], [false, false], 'another folder in that place now: not pressed');
+  eq(dialog([]).f.items, [], 'no folders yet');
+});
+
+test('folders: only rows that agree with X’s answer for this post are read', () => {
+  const on = (name, yes) => ({ name, on: yes });
+  const read = (d) => [d.f.ok, !!d.f.open];
+  eq(read(dialog([on('Memes', true)], { items: [on('Memes', false)], more: false })), [false, true], 'checked for the post before: X Pro shows it');
+  eq(read(dialog([on('Memes', false)], null)), [false, true], 'no answer');
+  eq(read(dialog([], { items: [on('Memes', false)], more: false })), [false, true], 'nothing drawn');
+  eq(dialog([on('Memes', false)], { items: [on('Memes', false), on('Later', false)], more: false }).f.more, true, 'one not drawn');
+  eq(dialog([on('Memes', false)], { items: [on('Memes', false)], more: true }).f.more, true, 'X has another page');
 });

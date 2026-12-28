@@ -553,3 +553,19 @@ test('what X says about an account is kept by handle', () => {
   s.ingest({ op: 'AboutAccountQuery', vars: { screenName: 'Amy' }, body: { data: { user_result_by_screen_name: { result: { core: {}, about_profile: { account_based_in: 'Canada' } } } } } });
   eq(s.about('amy').rows, [['Account based in', 'Canada']]);
 });
+
+test('folders: X’s answer to Add to Folder, for the post and the press it was asked for', () => {
+  const s = createStore();
+  const send = (seq, vars, items, next) => s.ingest({ op: 'BookmarkFoldersSlice', seq, vars, body: { data: { viewer: { user_results: { result: { bookmark_collections_slice: { items, slice_info: next ? { next_cursor: next } : {} } } } } } } });
+  send(100, { tweet_id: '7' }, [{ id: '1', name: 'Best of', contains_requested_tweet: false }, { id: '2', name: 'Memes', contains_requested_tweet: true }]);
+  eq(s.folders('7', 100), { id: '7', at: 100, items: [{ name: 'Best of', on: false }, { name: 'Memes', on: true }], more: false });
+  eq(s.folders('8', 100), null, 'another post');
+  eq(s.folders('7', 101), null, 'asked before this press, however late it came');
+  const was = s.folders('7', 100);
+  send(110, { tweet_id: '7', cursor: 'b' }, []);
+  send(110, {}, []);
+  send(90, { tweet_id: '7' }, []);
+  ok(s.folders('7', 100) === was, 'a later page, the list alone, or an older request changes nothing');
+  send(120, { tweet_id: '7' }, [], 'b');
+  eq(s.folders('7', 101), { id: '7', at: 120, items: [], more: true });
+});

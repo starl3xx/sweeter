@@ -123,3 +123,21 @@ test('responseType json strips noise for Sweeter without mutating live XHR respo
   eq(liveEntries.length, 2, 'live XHR response entries untouched');
   eq(liveEntries[1].content.clientEventInfo.component, 'tweet', 'live XHR response clientEventInfo untouched');
 });
+
+test('a request is numbered with the time it was sent, never the same twice', () => {
+  const { posted, XMLHttpRequest } = page(true);
+  const from = Date.now();
+  const ask = () => {
+    const xhr = new XMLHttpRequest();
+    Object.assign(xhr, { responseType: 'json', status: 200, response: { data: {} } });
+    xhr.open('GET', 'https://pro.x.com/i/api/graphql/abc123/BookmarkFoldersSlice?variables=' + encodeURIComponent('{"tweet_id":"7"}'));
+    xhr.send();
+    return xhr;
+  };
+  const [a, b] = [ask(), ask()];
+  b._fire('load');
+  a._fire('load');
+  const [second, first] = posted.map((p) => p.msg);
+  ok(first.seq >= from && first.seq <= Date.now() + 1 && second.seq > first.seq, 'by sending, not by answer');
+  eq(first.vars, { tweet_id: '7' });
+});

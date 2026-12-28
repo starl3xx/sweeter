@@ -16,6 +16,7 @@
         "src/lib/text.js",
         "src/lib/chain.js",
         "src/lib/carousel.js",
+        "src/lib/aimark.js",
         "src/lib/markdown.js",
         "src/lib/normalize.js",
         "src/lib/mutes.js",

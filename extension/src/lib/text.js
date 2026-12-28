@@ -625,6 +625,7 @@
   // { ai, paid, warn, tags }: “Made with AI”, “Paid partnership”, content
   // warnings for its media (X's own three), and the people tagged in its
   // photos (up to 10, as X takes). null when it carries none of them.
+  // aiOff: the person turned off a “Made with AI” its media ask for.
   const WARNINGS = [['adult_content', 'Nudity'], ['graphic_violence', 'Violence'], ['other', 'Sensitive']];
   const TAGS_MAX = 10;
   function marksOf(m) {
@@ -639,18 +640,29 @@
         .filter((t) => /^\w{1,15}$/.test(t.handle) && !had.has(t.handle.toLowerCase()) && had.add(t.handle.toLowerCase()))
         .slice(0, TAGS_MAX),
     };
-    return out.ai || out.paid || out.warn.length || out.tags.length ? out : null;
+    if (!out.ai && m.aiOff === true) out.aiOff = true;
+    return out.ai || out.aiOff || out.paid || out.warn.length || out.tags.length ? out : null;
   }
   // What goes with the post as it is now: a warning needs a photo or
   // video (X Pro has none for a GIF from its search), a tag a photo, and X tags nobody in a scheduled post.
+  // o.ai: a photo or video of it says it was made with AI (lib/aimark.js).
   function marksFor(m, o) {
-    const x = marksOf(m);
-    if (!x) return null;
+    const x = marksOf(m) || marksOf({ ai: true });
+    x.ai = !!(m && m.ai === true) || (!!o.ai && !x.aiOff);
+    delete x.aiOff;
     if (!o.media) x.warn = [];
     if (!o.photo || o.when) x.tags = [];
     return marksOf(x);
   }
 
-  Sweeter.text = { marksOf, marksFor, WARNINGS, TAGS_MAX, weight, splitThread, richText, plainText, editableText, draftLinks, normRanges, rangesCover, toggleRange, textEdit, shiftRanges, pollLength, pollChoices, pollProblem, POLL_CHOICE_MAX, whenDate, whenOf, whenLabel, scheduleProblem, searchParse, searchBuild, SEARCH_FIELDS };
+  // “3 photos”, “1 video”, “2 photos, 1 GIF”: media by their types (MIME, or
+  // X's own names).
+  function mediaWords(types) {
+    const n = { photo: 0, video: 0, GIF: 0 };
+    for (const t of types) n[/gif/.test(t) ? 'GIF' : /^video/.test(t) ? 'video' : 'photo']++;
+    return Object.keys(n).filter((k) => n[k]).map((k) => n[k] + ' ' + k + (n[k] === 1 ? '' : 's')).join(', ');
+  }
+
+  Sweeter.text = { mediaWords, marksOf, marksFor, WARNINGS, TAGS_MAX, weight, splitThread, richText, plainText, editableText, draftLinks, normRanges, rangesCover, toggleRange, textEdit, shiftRanges, pollLength, pollChoices, pollProblem, POLL_CHOICE_MAX, whenDate, whenOf, whenLabel, scheduleProblem, searchParse, searchBuild, SEARCH_FIELDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sweeter.text;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

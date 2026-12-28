@@ -38,6 +38,11 @@ final class ComposeMedia {
     /// screenshot's); nil if not, or not known. Computed off-main-thread when
     /// the downsampled thumbnail loads.
     private(set) var edge: CGColor?
+    /// Its Content Credentials say it was made with AI (AIMark), or those of
+    /// the file it was made from do. Read as the thumbnail loads.
+    var toldAI: Bool { told || from?.toldAI == true }
+    private var told = false
+    var onToldAI: (() -> Void)?
     /// Kept while it works: a generator let go of never calls back.
     private var generator: AVAssetImageGenerator?
     private var loadingThumb = false
@@ -92,6 +97,15 @@ final class ComposeMedia {
     var file: URL? { isVideo ? url : nil }
     /// A photo Fit and Split can work with (a GIF would stop moving).
     var isStill: Bool { isPhoto && type != "image/gif" }
+    /// “Photo”, “GIF”, or “Video”.
+    var kindName: String { isStill ? "Photo" : isVideo ? "Video" : "GIF" }
+    /// “3 photos”, “1 video”, “2 photos, 1 GIF” (text.js mediaWords).
+    static func words(_ list: [ComposeMedia]) -> String {
+        [("Photo", "photo"), ("Video", "video"), ("GIF", "GIF")].compactMap { kind, word in
+            let n = list.count { $0.kindName == kind }
+            return n == 0 ? nil : "\(n) \(word)\(n == 1 ? "" : "s")"
+        }.joined(separator: ", ")
+    }
     var badge: String? { type == "image/gif" ? "GIF" : type.hasPrefix("video/") ? "VIDEO" : nil }
 
     /// The bytes, read when the post goes (a video is mapped, not copied).
@@ -115,6 +129,14 @@ final class ComposeMedia {
         thumbWaiters.append(done)
         guard !loadingThumb else { return }
         loadingThumb = true
+        if from == nil {
+            let source = byteSource, video = isVideo, size = size
+            Task { [weak self] in
+                guard await Task.detached(priority: .userInitiated, operation: { AIMark.told(source, video: video, size: size) }).value, let self else { return }
+                self.told = true
+                self.onToldAI?()
+            }
+        }
         let finish: (NSImage?, CGColor?) -> Void = { [weak self] img, edgeColor in
             guard let self else { return }
             self.loadingThumb = false
@@ -402,6 +424,9 @@ struct ComposeRowLayout: Decodable {
     /// into (shares of its width), when they can help.
     var fits: [Double?] = []
     var splits: [[ComposePicture.Part]?] = []
+    /// Every photo X would crop, fitted at once: the shape for each, nil
+    /// where it stays; nil when fewer than two can be.
+    var all: [Double?]?
 }
 
 /// Fit and Split's work on a photo's bytes, off the main thread. The numbers
@@ -598,7 +623,7 @@ final class ComposeMediaRow: NSView {
             t.showsWhole = new.count == 1
             t.setAccessibilityElement(true)
             t.setAccessibilityRole(.group)
-            t.setAccessibilityLabel(new.count > 1 ? "Photo \(i + 1) of \(new.count). Shift and the arrow keys move it." : "Attached media")
+            t.setAccessibilityLabel(new.count > 1 ? "\(t.media?.kindName ?? "GIF") \(i + 1) of \(new.count). Shift and the arrow keys move it." : "Attached media")
             if new.count > 1, t.toolTip == nil { t.toolTip = "Drag to change the order" }
             addSubview(t)
         }

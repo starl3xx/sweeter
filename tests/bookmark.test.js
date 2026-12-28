@@ -17,12 +17,12 @@ function bookmark(bookmarked, answer, col = {}, list = ['7'], talk = {}) {
   const env = {
     refuseDelegated: () => false, findPost: () => p, flipPost: (id, act, flip) => flip(p), updatePost: (id, flip) => flip(p), playSound: () => {},
     holds: new Set(), target: () => ({ m: {}, key: 'k', col }), hintFor: () => null, setTimeout: () => {}, FAIL: {},
-    store: { get: () => ({ sorted: blocks(list) }), detail: (id) => talk[id] && { blocks: blocks(talk[id]) } },
-    xpro: { setBookmarked: () => answer }, toast: (msg, kind, act) => said.push({ msg, kind, act }), runPostX: (...a) => pressed.push(a),
+    detailMap: () => null, store: { get: () => ({ sorted: blocks(list) }), detail: (id) => talk[id] && { blocks: blocks(talk[id]) } },
+    cols: new Map(), xpro: { setBookmarked: () => answer }, toast: (msg, kind, act) => said.push({ msg, kind, act }), runPostX: (...a) => pressed.push(a),
     // The wait for another bookmark: it is done after this many looks.
     pause: () => env.busy(-1), busy: null,
   };
-  const now = has + source.replace(/async function/g, 'function').replace(/await new Promise\(.*100\)\);/, 'pause();').replace(/await /g, '');
+  const now = has + source.replace(/async function/g, 'function').replace(/await new Promise\(.*100\)\);/, 'pause();').replace(/await Promise\.resolve\(([\w.]+)\)\.catch\(.*?\);/g, '$1;').replace(/await /g, '');
   const api = new Function(...Object.keys(env).filter((k) => k !== 'busy'), 'let waits = 0;' + rules + now + 'return { doBookmark, more: (n) => { bookmarking += n; waits++; return waits; } };')(...Object.entries(env).filter(([k]) => k !== 'busy').map(([, v]) => v));
   env.busy = api.more;
   api.doBookmark('7', 'k');
@@ -69,9 +69,9 @@ test('bookmark: no folders when it is removed, or refused', () => {
 });
 
 // setBookmarked (xpro.js) on a column with `open` levels of X Pro's stack.
-// `drawn`: how many looks until X Pro has drawn those levels; `late`: until it
-// draws the button of the one the bookmark opens; `plain`: that one has no
-// bookmark button Sweeter knows.
+// `drawn`: looks between one of those levels and the next, as X Pro draws
+// them; `late`: looks until it draws the button of the one the bookmark opens;
+// `plain`: that one has no bookmark button Sweeter knows.
 const press = /\n  async function setBookmarked\([\s\S]*?\n  \}\n/.exec(fs.readFileSync(path.join(__dirname, '../extension/src/content/xpro.js'), 'utf8'))[0];
 function levels(open, { comes = true, focal = false, drawn = 0, late = 0, plain = false } = {}) {
   let n = open;
@@ -79,10 +79,11 @@ function levels(open, { comes = true, focal = false, drawn = 0, late = 0, plain 
   let asked = 0; // when the bookmark's own level was opened
   let marked = false;
   const col = { isConnected: true };
-  const seen = () => (tick < drawn ? 0 : n > open && tick < asked + late ? open : n);
+  const shown = () => (drawn ? Math.min(open, Math.floor(tick / drawn)) : open);
+  const seen = () => (n > open && tick >= asked + late ? n : Math.min(n, shown()));
   const env = {
-    scopeOf: () => col, stackState: () => ['', 'close'][seen()] || (seen() > 1 ? 'back' : ''),
-    focalArticle: () => (tick >= drawn && (focal || (n > open && !plain)) ? {} : null),
+    scopeOf: () => col, stackState: () => ['', 'close'][seen()] || (seen() > 1 ? 'back' : ''), stackButton: () => seen(),
+    focalArticle: () => (focal ? shown() === open && {} : n > open && !plain && {}) || null,
     openDetail: () => ((asked = tick), comes && n++, { ok: true }),
     waitFor: (fn) => {
       for (let i = 0; i < 9; i++, tick++) if (fn()) return fn();
@@ -91,22 +92,45 @@ function levels(open, { comes = true, focal = false, drawn = 0, late = 0, plain 
     button: (a, k) => ((k === 'removeBookmark') === marked ? { click: () => (marked = true) } : null),
     closeDetail: () => seen() && (n = 0), popStack: () => seen() && n--,
   };
-  const o = { over: open > 0, focal, loaded: () => n > open };
-  const r = new Function(...Object.keys(env), press.replace('async function', 'function').replace(/await /g, '') + 'return setBookmarked;')(...Object.values(env))('7', {}, true, null, o);
-  return [r.ok, n];
+  const r = new Function(...Object.keys(env), press.replace('async function', 'function').replace(/await /g, '') + 'return setBookmarked;')(...Object.values(env))('7', {}, true, null, { levels: open, focal });
+  return [r.ok, n, r.reason];
 }
 
 test('bookmark: X Pro closes the conversation it opened, and nothing under it', () => {
-  eq(levels(0), [true, 0], 'from the column');
-  eq(levels(1), [true, 1], 'a reply, from a conversation');
-  eq(levels(2), [true, 2], 'from a conversation over another');
-  eq(levels(1, { focal: true }), [true, 1], 'the opened post itself');
-  for (const n of [1, 2]) eq(levels(n, { comes: false }), [false, n], 'X Pro never opened it');
+  for (const n of [0, 1, 2, 3]) {
+    eq(levels(n), [true, n, undefined], n + ' open');
+    eq(levels(n, { late: 4 }), [true, n, undefined], n + ' open, the new one’s button drawn late');
+    eq(levels(n, { plain: true }), [false, n, 'nobutton'], n + ' open, the new one without a bookmark button');
+    eq(levels(n, { comes: false }), [false, n, 'nobutton'], n + ' open, the new one never came');
+  }
+  eq(levels(1, { focal: true }), [true, 1, undefined], 'the opened post itself');
 });
 
-test('bookmark: what X Pro draws late is waited for', () => {
-  eq(levels(1, { focal: true, drawn: 4 }), [true, 1], 'the opened post, not drawn yet');
-  eq(levels(1, { drawn: 4 }), [true, 1], 'the conversation under a reply');
-  for (const n of [0, 1, 2]) eq(levels(n, { late: 4 }), [true, n], 'the button of the one it opened');
-  for (const n of [0, 1, 2]) eq(levels(n, { plain: true }), [false, n], 'one without a bookmark button closes too');
+test('bookmark: what is open is drawn first, or nothing is pressed', () => {
+  for (const n of [1, 2]) {
+    eq(levels(n, { drawn: 3 }), [true, n, undefined], n + ' drawn in time');
+    eq(levels(n, { drawn: 3, comes: false }), [false, n, 'nobutton'], n + ' drawn in time, and no new one');
+    eq(levels(n, { drawn: 3, focal: true }), [true, n, undefined], n + ' drawn in time, the post itself');
+    eq(levels(n, { drawn: 40 }), [false, n, 'behind'], n + ' not drawn');
+  }
+});
+
+// stackUnder (app.js): what X Pro has open for what Sweeter shows.
+const under = /\n    async function stackUnder\([\s\S]*?\n    \}\n/.exec(app)[0];
+test('bookmark: Sweeter counts what it opened in X Pro', () => {
+  const count = (detail, sibling) => {
+    const col = { id: 'a', detail };
+    const cols = new Map([['a', col], ['b', { id: 'b', detail: sibling }]]);
+    // Its waits, on answers that are here already.
+    const now = under.replace('async function', 'function').replace(/await Promise\.resolve\(([\w.]+)\)\.catch\(.*?\);/g, '$1;');
+    const r = new Function('cols', 'detailMap', now + 'return stackUnder;')(cols, () => ({ id: 'x1' }))({ col, m: { id: 'x1' } }, '7');
+    return [r.levels, r.focal];
+  };
+  const ok = { ok: true };
+  eq(count(null), [0, false], 'nothing open');
+  eq(count({ id: '7', asked: ok }), [1, true], 'its own conversation');
+  eq(count({ id: '9', asked: ok, back: { id: '7', asked: ok } }), [2, false], 'one over it');
+  eq(count({ id: '7', asked: { ok: false } }), [0, false], 'one X Pro never opened');
+  eq(count({ id: '9', asked: { ok: true, levels: 2 }, over: 1 }), [3, false], 'one that took more levels');
+  eq(count(null, { id: '7', asked: ok }), [1, true], 'open in a view on the same column');
 });

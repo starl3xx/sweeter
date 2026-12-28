@@ -9191,6 +9191,7 @@
       notfound: 'X Pro doesn’t have this post loaded, so nothing changed.',
       nobutton: 'X Pro shows no button for that on this post.',
       nomenu: 'X Pro’s repost menu didn’t open. Nothing changed.',
+      behind: 'X Pro doesn’t show this conversation, so nothing changed. Close it and try again.',
       delegated: 'That column acts as another account in X Pro, so nothing changed.',
     };
 
@@ -9259,6 +9260,26 @@
       return runPostX(p, key, 'share', item, xRule(item));
     }
 
+    // What X Pro has open in the post's column for what Sweeter shows there (a
+    // view and its column share one), once it has finished opening and closing:
+    // how many levels, and whether the top one is this post's conversation.
+    async function stackUnder(t, id) {
+      const c = Array.from(cols.values()).find((x) => x.detail && t.m && t.m.id && (detailMap(x) || {}).id === t.m.id) || t.col;
+      if (!c) return {};
+      const top = c.detail;
+      let levels = 0;
+      let focal = false;
+      await Promise.resolve(c.leaving).catch(() => {});
+      for (let d = top; d; d = d.back) {
+        const r = await Promise.resolve(d.asked).catch(() => null);
+        if (!r || !(r.ok || r.pushed)) continue;
+        levels += (r.levels || 1) + (d.over || 0);
+        if (d === top) focal = d.id === id;
+      }
+      // Opened or closed while this waited: once more.
+      return c.detail === top ? { levels, focal } : stackUnder(t, id);
+    }
+
     // X Pro bookmarks only from an opened conversation, so this takes a
     // second: the icon fills at once and goes back if X Pro says no.
     async function doBookmark(id, key) {
@@ -9278,11 +9299,7 @@
       const open = t.col && t.col.detail; // the conversation it was in, if any
       bookmarking++;
       try {
-        // One X Pro is still opening or closing comes first.
-        await Promise.all([open && open.asked, t.col && t.col.leaving]).catch(() => {});
-        const t0 = Date.now();
-        const loaded = () => (store.detail(id) || { updated: 0 }).updated > t0;
-        r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key), { over: !!open && !open.failed, focal: !!open && open.id === id, loaded });
+        r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key), await stackUnder(t, id));
       } finally {
         bookmarking--;
         setTimeout(() => holds.delete('bookmark'), 900);

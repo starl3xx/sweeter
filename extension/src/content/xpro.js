@@ -2342,22 +2342,25 @@
     return Array.from((scope || document).querySelectorAll('article')).find((a) => a.querySelector('a[href*="/status/' + id + '"]') && a.querySelector('[data-testid="bookmark"], [data-testid="removeBookmark"]') && (scope || allowed(a))) || null;
   }
 
-  // `o`: `over`, Sweeter shows a conversation or a list over the column;
-  // `focal`, it is this post's own; `loaded()`, X Pro has asked for this
-  // post's conversation since the press.
+  // `o.levels`: how many levels X Pro has open here for what Sweeter shows
+  // over the column; `o.focal`: the top one is this post's own.
   async function setBookmarked(id, mapping, want, hint, o = {}) {
     const scope = scopeOf(mapping);
     if (scope === false) return { ok: false, reason: 'delegated' };
     const here = () => focalArticle(id, scope && scope.isConnected ? scope : scopeOf(mapping) || null);
     const stack = () => stackState(scopeOf(mapping) || null);
-    // What the column has open already stays. X Pro may still be drawing it.
-    const under = o.over && scope ? await waitFor(stack, 3000) : stack();
-    let art = o.focal && under ? await waitFor(here, 5000) : here();
-    let opened = false;
-    if (!art) {
+    const top = () => stackButton(scopeOf(mapping) || null);
+    // What the column has open already stays, so all of it is drawn before
+    // anything opens over it. If it never is, nothing is pressed.
+    const deep = () => ['', 'close', 'back'].indexOf(stack()) >= Math.min(o.levels || 0, 2);
+    if (scope && !(await waitFor(deep, 4000))) return { ok: false, reason: 'behind' };
+    const under = stack();
+    const before = top();
+    let art = o.focal ? await waitFor(here, 5000) : here();
+    const opened = !art && !o.focal;
+    if (opened) {
       const r = await openDetail({ id, mapping, hint });
       if (!r.ok) return r;
-      opened = true;
       art = await waitFor(here, 5000);
     }
     try {
@@ -2373,13 +2376,13 @@
     } finally {
       // Closed before the answer, so what presses in this column next (Add to
       // Folder) finds its posts, not a conversation on its way out. Only the
-      // one opened here: with another under it, X Pro shows Go back, and over
-      // two or more the post or its answer says that it came.
+      // one opened here, and only once seen: over one level X Pro's button
+      // turns to Go back; over more, the post is there or the button is new.
       if (opened && !under) {
         if (scope) await waitFor(stack, 1500);
         closeDetail(mapping);
         await waitFor(() => !stack(), 1500);
-      } else if (opened && (await waitFor(() => stack() === 'back', 1500)) && (under !== 'back' || art || (o.loaded && o.loaded()))) await popStack(mapping, 1);
+      } else if (opened && (await waitFor(() => stack() === 'back' && (under === 'close' || art || top() !== before), 1500))) await popStack(mapping, 1);
     }
   }
 

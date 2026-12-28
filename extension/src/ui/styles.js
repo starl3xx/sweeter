@@ -949,8 +949,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cmp-tools .tb-add span{font-size:25px;line-height:1;font-weight:300;margin-top:-3px}
 .cmp-tools .tb-add[disabled]{opacity:.4;cursor:default}
 .cm{position:relative;height:96px;border-radius:10px;overflow:hidden;background:var(--sub);border:1px solid var(--div)}
-.cmp-media > .cm:only-child{height:auto;max-width:100%}
-.cmp-media > .cm:only-child :is(img,video){width:auto;height:auto;max-width:100%;max-height:min(260px,34vh);min-width:96px;min-height:72px;object-fit:contain}
+.cmp-media > .cm{height:auto;max-width:100%}
+.cmp-media > .cm > :is(img,video){width:auto;height:auto;max-width:100%;max-height:min(260px,34vh);min-width:96px;min-height:72px;object-fit:contain}
 /* The row X will make of several photos (lib/carousel.js), up to 320 px high
    and in X's proportions: narrower, not shorter, when it would be taller. */
 .cm-view{width:min(100%,calc(min(320px,40vh) / var(--k)))}
@@ -963,6 +963,11 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
 .cm-row.moving > .cm{cursor:grabbing;transition:transform .16s ease}
 .cm-row.moving > .cm.lifted{z-index:2;transition:none;opacity:.92;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 @media (prefers-reduced-motion:reduce){.cm-row.moving > .cm{transition:none}}
+.cm-foot{flex:0 0 100%;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t3)}
+.cm-foot[hidden]{display:none}
+.cm-all{flex:none;height:24px;padding:0 10px;border:1px solid var(--div);border-radius:12px;background:none;color:var(--t1);font:inherit;font-weight:600;cursor:pointer}
+.cm-all:hover{background:var(--tint)}
+.cm-all:focus-visible{outline:2px solid var(--accent-hl);outline-offset:1px}
 .cm-do{position:absolute;right:6px;bottom:6px;display:flex;gap:4px;align-items:center}
 .cm .cm-act{position:static;width:auto;height:20px;border-radius:5px;padding:0 7px;font:inherit;font-size:10.5px;font-weight:700;background:rgba(255,255,255,.94);color:#0f1419;box-shadow:0 0 0 1px rgba(0,0,0,.14)}
 .cm .cm-act:hover{background:#fff}

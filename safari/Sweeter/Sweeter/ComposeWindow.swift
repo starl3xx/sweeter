@@ -155,8 +155,7 @@ final class ComposePost {
 
     /// What it carries, for its row.
     var carries: String {
-        if media.contains(where: { $0.type.hasPrefix("video/") }) { return "Video" }
-        if !media.isEmpty { return media.count == 1 ? "1 photo" : "\(media.count) photos" }
+        if !media.isEmpty { return ComposeMedia.words(media) }
         return gif != nil ? "GIF" : poll != nil ? "Poll" : ""
     }
 }
@@ -421,7 +420,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private var uploading = false
     /// The page is deciding on new media.
     private var adding = false
-    private static let mostPhotos = 4
+    /// X Pro's own limits (carousel.js mediaMost, which decides): 20 photos,
+    /// or 4 with a video or a GIF among them.
+    private static func most(_ list: [ComposeMedia]) -> Int { list.allSatisfy(\.isStill) ? 20 : 4 }
+    private static let mostWords = "A post can have up to 20 photos, or up to 4 photos, videos, and GIFs together."
     /// A photo is being fitted or split: what sends or saves the photos
     /// waits for it. A failed change stops what would send them.
     private var changing = false
@@ -521,6 +523,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     private let moreMenu = NSMenu()
     /// Split into a Thread: shown while the page says a lone long post can split.
     private let splitItem = NSMenuItem(title: "Split into a Thread", action: nil, keyEquivalent: "")
+    private let fitAllItem = NSMenuItem(title: "Fit All Photos", action: nil, keyEquivalent: "")
     private let tagItem = NSMenuItem(title: "Tag People…", action: nil, keyEquivalent: "")
     private let warnItem = NSMenuItem(title: "Content Warning", action: nil, keyEquivalent: "")
     private let aiItem = NSMenuItem(title: "Made with AI", action: nil, keyEquivalent: "")
@@ -853,6 +856,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         splitItem.action = #selector(splitPressed)
         splitItem.isHidden = true
         moreMenu.addItem(splitItem)
+        fitAllItem.target = self
+        fitAllItem.action = #selector(fitAllPressed)
+        fitAllItem.toolTip = "Show every photo whole in the feed, with plain bands above and below"
+        moreMenu.addItem(fitAllItem)
         moreMenu.autoenablesItems = false
         moreMenu.delegate = self
         for m in [tagItem, warnItem, aiItem, paidItem, communityItem] { moreMenu.addItem(m) }
@@ -1755,7 +1762,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     private static func dict(_ m: ComposeMedia) -> [String: Any] {
-        ["id": m.id, "name": m.name, "type": m.type, "size": m.size, "alt": m.alt, "srt": m.captions != nil]
+        ["id": m.id, "name": m.name, "type": m.type, "size": m.size, "alt": m.alt, "srt": m.captions != nil, "ai": m.toldAI, "made": m.from != nil]
     }
 
     private static func dict(_ p: ComposePost) -> [String: Any] {
@@ -1922,7 +1929,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             guard let self, self.uploadRun == run else { return }
             self.uploading = false
             guard self.isOpen, self.key == key else { return }
-            guard let problem else { return self.send(op, d) }
+            guard let problem else {
+                // As it is now: whether its media say “Made with AI” may have
+                // been read only since (upload).
+                var now = d.merging(self.draft()) { $1 }
+                now["note"] = d["note"]
+                return self.send(op, now)
+            }
             self.busy = false
             self.sending = false
             self.postButton.isEnabled = true
@@ -1974,6 +1987,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         let chunkSize = Self.partSize
         Task { [weak self] in
+            for m in items { await m.readAI() }
             var loaded: [(id: String, name: String, type: String, data: Data)] = []
             for s in specs {
                 let data: Data? = await Task.detached(priority: .userInitiated) {
@@ -2015,7 +2029,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = ComposeMedia.types
-        panel.message = "Up to four photos, or one video or GIF."
+        panel.message = "Up to 20 photos, or up to 4 photos, videos, and GIFs together."
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK else { return }
             self?.add(urls: panel.urls, png: nil)
@@ -2047,7 +2061,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             guard self.thread.contains(where: { $0 === post }) else { return }
             // A split may have finished since the page counted.
             let new = take.filter(items.indices.contains).map { items[$0] }
-            let room = max(0, Self.mostPhotos - post.media.count)
+            let room = max(0, Self.most(post.media + new) - post.media.count)
             post.media += new.prefix(room)
             self.media = self.thread[self.at].media
             self.mediaByKey[key] = self.thread.flatMap(\.media)
@@ -2057,7 +2071,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             self.sync()
             if new.count > room {
                 let n = new.count - room
-                self.say("A post can have up to four photos, so " + (n == 1 ? "one wasn’t added." : "\(n) weren’t added."))
+                self.say(Self.mostWords + (n == 1 ? " One wasn’t added." : " \(n) weren’t added."))
             }
         }
     }
@@ -2084,6 +2098,12 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
                 }.show(from: anchor)
             }
             tile.onChange = { [weak self, weak tile] fit in tile.map { self?.change($0, fit: fit) } }
+            m.onToldAI = { [weak self] in
+                guard let self else { return }
+                self.showMarks()
+                // A post on its way says so itself (withMedia).
+                if !self.busy { self.sync() }
+            }
             tile.onUndo = { [weak self] in self?.undoChange(m) }
             tile.onCrop = { [weak self] in self?.crop(m) }
             tile.onTrim = { [weak self] in self?.trim(m) }
@@ -2118,7 +2138,9 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         fitSoon()
         let tiles = mediaRow.tiles
         guard tiles.count > 1 || (tiles.first?.aspect ?? 0) > 2, !mediaRow.dragging else { return }
-        let shapes: [Any] = tiles.map { $0.aspect.map { Double($0) as Any } ?? NSNull() }
+        let shapes: [[String: Any]] = tiles.map {
+            ["shape": $0.aspect.map { Double($0) as Any } ?? NSNull(), "type": $0.media?.type ?? "image/gif", "fixed": $0.media.map { !$0.isStill || $0.piece != nil } ?? true]
+        }
         deck?.composeOp("row", shapes) { [weak self] reply in
             guard let self, !self.mediaRow.dragging, self.mediaRow.tiles.elementsEqual(tiles, by: ===),
                   let text = reply as? String, let data = text.data(using: .utf8),
@@ -2152,21 +2174,39 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         guard isOpen, !busy, !uploading, !adding, !changing, let m = tile.media, let i = mediaRow.tiles.firstIndex(where: { $0 === tile }), let x = mediaRow.layoutOfX else { return }
         let shape = fit && x.fits.indices.contains(i) ? x.fits[i] : nil
         let parts = !fit && x.splits.indices.contains(i) ? x.splits[i] : nil
-        guard shape != nil || parts != nil else { return }
-        // One fitted before, and cut by X again in a new order: from the
-        // original, or from the part of it the person kept.
-        let source = m.crop != nil ? m : m.from ?? m
-        let png = source.type == "image/png", webp = source.type == "image/webp"
+        if let shape { change([(m, shape, nil)]) } else if let parts { change([(m, nil, parts)]) }
+    }
+
+    /// Every photo X would crop, fitted in one step.
+    @objc private func fitAllPressed() {
+        guard isOpen, !busy, !uploading, !adding, !changing, let all = mediaRow.layoutOfX?.all, all.count == media.count else { return }
+        change(zip(media, all).compactMap { m, shape in shape.map { (m, $0, nil) } })
+    }
+
+    private func change(_ list: [(m: ComposeMedia, shape: Double?, parts: [ComposePicture.Part]?)]) {
         let dark = window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let key = self.key
-        let src = source.byteSource
+        // One fitted before, and cut by X again in a new order: from the
+        // original, or from the part of it the person kept.
+        let sources = list.map { $0.m.crop != nil ? $0.m : $0.m.from ?? $0.m }
         changing = true
         Task { [weak self] in
-            let made = await Task.detached(priority: .userInitiated) { () -> [ComposePicture.Made]? in
-                guard let data = try? ComposeMedia.readBytes(data: src.data, url: src.url) else { return nil }
-                if let shape { return ComposePicture.fitted(data, png: png, shape: shape, dark: dark).map { [$0] } }
-                return ComposePicture.pieces(data, png: png, webp: webp, parts: parts ?? [])
-            }.value
+            var all: [[ComposePicture.Made]]? = []
+            // One after another: each can be large.
+            for (one, source) in zip(list, sources) {
+                let png = source.type == "image/png", webp = source.type == "image/webp"
+                let src = source.byteSource, shape = one.shape, parts = one.parts
+                let made = await Task.detached(priority: .userInitiated) { () -> [ComposePicture.Made]? in
+                    guard let data = try? ComposeMedia.readBytes(data: src.data, url: src.url) else { return nil }
+                    if let shape { return ComposePicture.fitted(data, png: png, shape: shape, dark: dark).map { [$0] } }
+                    return ComposePicture.pieces(data, png: png, webp: webp, parts: parts ?? [])
+                }.value
+                guard let made else {
+                    all = nil
+                    break
+                }
+                all?.append(made)
+            }
             guard let self else { return }
             self.changing = false
             let after = self.afterChange
@@ -2181,25 +2221,33 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             // The photo's draft isn't open now. What waited is the open one's
             // (endUpload), and goes on in its order.
             guard self.isOpen, self.key == key else { return go(true) }
-            guard let made else {
+            guard let all else {
                 self.say("Sweeter couldn’t change this photo." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
                 return go(false)
             }
-            // In its own post of the thread, which need not be the open one
-            // by now; unless it was removed.
+            // In their own post of the thread, which need not be the open one
+            // by now; unless one was removed.
             self.stash()
-            if !self.busy, let post = self.thread.first(where: { $0.media.contains { $0 === m } }), let at = post.media.firstIndex(where: { $0 === m }) {
-                let new = made.enumerated().map { k, one in
-                    let c = fit ? ComposeMedia(made: one, from: source, tag: "fit") : ComposeMedia(made: one, from: source, tag: "\(k + 1)of\(made.count)", piece: (k + 1, made.count))
-                    if !m.alt.isEmpty { c.alt = fit ? m.alt : ComposePicture.partAlt(m.alt, k + 1, of: made.count) }
-                    return c
+            if !self.busy, let post = self.thread.first(where: { p in list.allSatisfy { one in p.media.contains { $0 === one.m } } }) {
+                var new: [ComposeMedia] = []
+                for m in post.media {
+                    guard let i = list.firstIndex(where: { $0.m === m }) else {
+                        new.append(m)
+                        continue
+                    }
+                    let made = all[i], fit = list[i].shape != nil
+                    for (k, one) in made.enumerated() {
+                        let c = fit ? ComposeMedia(made: one, from: sources[i], tag: "fit") : ComposeMedia(made: one, from: sources[i], tag: "\(k + 1)of\(made.count)", piece: (k + 1, made.count))
+                        if !m.alt.isEmpty { c.alt = fit ? m.alt : ComposePicture.partAlt(m.alt, k + 1, of: made.count) }
+                        new.append(c)
+                    }
                 }
                 // Photos were added meanwhile.
-                if post.media.count - 1 + new.count > Self.mostPhotos {
-                    self.say("A post can have up to four photos, so this one wasn’t split." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
+                if new.count > Self.most(new) {
+                    self.say(Self.mostWords + " This one wasn’t split." + (after.contains { $0.sends } ? " Nothing was sent." : ""))
                     return go(false)
                 } else {
-                    post.media.replaceSubrange(at ... at, with: new)
+                    post.media = new
                     self.media = self.thread[self.at].media
                     self.rebuildRows()
                     self.mediaChanged()
@@ -2296,7 +2344,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     private func chooseGif(from view: NSView) {
-        guard media.isEmpty else { return say("A post can have photos or a video, or one GIF.") }
+        guard media.isEmpty else { return say("A GIF from the search goes alone. Remove the photos and videos first.") }
         guard poll == nil else { return say("A post can have a poll or media, not both.") }
         let picker = ComposeGifPicker()
         let key = self.key
@@ -2580,12 +2628,15 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     /// X tags people in photos, not in a GIF.
     private var hasPhoto: Bool { media.contains(where: \.isStill) }
+    /// A photo or video of the post says it was made with AI.
+    private var toldAI: Bool { media.contains(where: \.toldAI) }
 
     /// The line under the media, and who can reply or where it goes above.
     private func showMarks() {
         // X Pro's Edit keeps the post's own labels, and changes none.
-        marksLabel.stringValue = kind == "edit" ? "" : marks.line(media: !media.isEmpty, photo: hasPhoto, scheduled: when != nil)
+        marksLabel.stringValue = kind == "edit" ? "" : marks.line(media: !media.isEmpty, photo: hasPhoto, scheduled: when != nil, told: toldAI, reply: kind != "new")
         marksLabel.isHidden = marksLabel.stringValue.isEmpty
+        marksLabel.toolTip = toldAI && marks.saysAI(told: true) ? "The media say so (their Content Credentials), and X labels the post for it." : nil
         fitSoon()
     }
 
@@ -2598,8 +2649,20 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         guard menu === moreMenu else { return }
         for i in menu.items { i.isEnabled = true }
         for i in [tagItem, warnItem, aiItem, paidItem] { i.isHidden = kind == "edit" }
-        aiItem.state = marks.ai ? .on : .off
-        paidItem.state = marks.paid ? .on : .off
+        aiItem.state = marks.saysAI(told: toldAI) ? .on : .off
+        aiItem.toolTip = toldAI ? "This post’s media say they were made with AI. X can add the label even when it is off here." : nil
+        // X Pro has these for a new post; for a reply or a quote, only the
+        // first, with its media (text.js marksFor).
+        let fresh = kind == "new"
+        if !fresh, media.isEmpty {
+            aiItem.isEnabled = false
+            aiItem.state = .off
+            aiItem.toolTip = "Add a photo or video first."
+        }
+        paidItem.isEnabled = fresh
+        paidItem.toolTip = fresh ? nil : "X Pro has this only for a new post, not for a reply or a quote."
+        fitAllItem.isHidden = mediaRow.layoutOfX?.all == nil || kind == "edit"
+        paidItem.state = fresh && marks.paid ? .on : .off
         tagItem.isEnabled = hasPhoto && when == nil
         tagItem.toolTip = tagItem.isEnabled ? nil : when != nil ? "X doesn’t tag people in a scheduled post." : "Add a photo first."
         tagItem.state = tagItem.isEnabled && !marks.tags.isEmpty ? .on : .off
@@ -2613,7 +2676,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     @objc private func labelPressed(_ sender: NSMenuItem) {
         guard isOpen, !busy else { return }
-        if sender === aiItem { marks.ai.toggle() } else { marks.paid.toggle() }
+        if sender === aiItem {
+            let on = !marks.saysAI(told: toldAI)
+            marks.ai = on
+            marks.aiOff = !on && toldAI ? true : nil
+        } else {
+            marks.paid.toggle()
+        }
         marksChanged()
     }
 

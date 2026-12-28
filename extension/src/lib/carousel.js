@@ -168,18 +168,47 @@
     return null;
   }
 
-  // The row, and what can be done for each photo: fits (a shape, or null)
-  // and splits (its pieces, or null).
-  function photoRow(list, most) {
+  // Every photo X would crop, fitted at once: the shape to pad each to, null
+  // where it stays, or null when fewer than two can be. One photo's new
+  // shape can change the row, so they are gone over until none is cut.
+  function fitAll(list, still) {
+    if (list.length < 2 || list.some((a) => !(a > 0))) return null;
+    const now = list.slice();
+    const done = list.map(() => null);
+    for (let turn = 0, more = true; more && turn < 12; turn++) {
+      more = false;
+      list.forEach((a, i) => {
+        if (!still(i) || carousel(now).cuts[i] < (done[i] == null ? SEEN : 0.002)) return;
+        now[i] = done[i] = fitShape(now, i);
+        more = true;
+      });
+    }
+    return done.filter((a) => a != null).length > 1 ? done : null;
+  }
+
+  // The row, and what can be done for each photo: fits (a shape, or null),
+  // splits (its pieces, or null), and all (fitAll). still(i): whether photo i
+  // can be changed (not a video or a GIF).
+  function photoRow(list, most, still) {
     const row = carousel(list);
     const many = list.length > 1;
-    row.fits = list.map((a, i) => (many && row.cuts[i] >= SEEN ? fitShape(list, i) : null));
-    row.splits = list.map((a, i) => splitPhoto(list, i, most));
+    const can = still || (() => true);
+    row.fits = list.map((a, i) => (many && can(i) && row.cuts[i] >= SEEN ? fitShape(list, i) : null));
+    row.splits = list.map((a, i) => (can(i) ? splitPhoto(list, i, most) : null));
+    row.all = fitAll(list, can);
     return row;
   }
 
+  // How many photos, videos, and GIFs one post takes, by their types: X Pro's
+  // own two limits (composer_max_media_count and rweb_mixed_media_uploads_cap,
+  // read 2026-12-28).
+  const plainPhoto = (type) => /^image\/(?!gif)/.test(type || '');
+  const mediaMost = (types) => (types.every(plainPhoto) ? 20 : 4);
+
   Sweeter.carousel = carousel;
   Sweeter.photoRow = photoRow;
+  Sweeter.mediaMost = mediaMost;
+  Sweeter.plainPhoto = plainPhoto;
 
   // The one color of these pixels (RGBA bytes: a photo's top and bottom
   // edges), or '' when they are not one flat color. The middle value, not

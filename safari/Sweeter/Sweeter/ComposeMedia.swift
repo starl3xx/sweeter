@@ -38,6 +38,12 @@ final class ComposeMedia {
     /// screenshot's); nil if not, or not known. Computed off-main-thread when
     /// the downsampled thumbnail loads.
     private(set) var edge: CGColor?
+    /// Its Content Credentials say it was made with AI (AIMark), or those of
+    /// the file it was made from do. Read as the thumbnail loads.
+    var toldAI: Bool { told || from?.toldAI == true }
+    private var told = false
+    private var reading: Task<Bool, Never>?
+    var onToldAI: (() -> Void)?
     /// Kept while it works: a generator let go of never calls back.
     private var generator: AVAssetImageGenerator?
     private var loadingThumb = false
@@ -92,6 +98,15 @@ final class ComposeMedia {
     var file: URL? { isVideo ? url : nil }
     /// A photo Fit and Split can work with (a GIF would stop moving).
     var isStill: Bool { isPhoto && type != "image/gif" }
+    /// “Photo”, “GIF”, or “Video”.
+    var kindName: String { isStill ? "Photo" : isVideo ? "Video" : "GIF" }
+    /// “3 photos”, “1 video”, “2 photos, 1 GIF” (text.js mediaWords).
+    static func words(_ list: [ComposeMedia]) -> String {
+        [("Photo", "photo"), ("Video", "video"), ("GIF", "GIF")].compactMap { kind, word in
+            let n = list.count { $0.kindName == kind }
+            return n == 0 ? nil : "\(n) \(word)\(n == 1 ? "" : "s")"
+        }.joined(separator: ", ")
+    }
     var badge: String? { type == "image/gif" ? "GIF" : type.hasPrefix("video/") ? "VIDEO" : nil }
 
     /// The bytes, read when the post goes (a video is mapped, not copied).
@@ -108,6 +123,18 @@ final class ComposeMedia {
     /// Snapshot of backing storage so off-main-thread tasks can read bytes safely.
     var byteSource: (data: Data?, url: URL?) { (data, url) }
 
+    /// Returns once `toldAI` is known: read once, from the file it was all
+    /// made from. A post waits for it, so a changed photo can't go without.
+    func readAI() async {
+        if let from { return await from.readAI() }
+        let source = byteSource, video = isVideo, size = size
+        let read = reading ?? Task.detached(priority: .userInitiated) { AIMark.told(source, video: video, size: size) }
+        reading = read
+        guard await read.value, !told else { return }
+        told = true
+        onToldAI?()
+    }
+
     /// A downsampled thumbnail (max 640 px) decoded off the main thread, or a
     /// video's first frame.
     func loadThumb(_ done: @escaping (NSImage?) -> Void) {
@@ -115,6 +142,7 @@ final class ComposeMedia {
         thumbWaiters.append(done)
         guard !loadingThumb else { return }
         loadingThumb = true
+        Task { await readAI() }
         let finish: (NSImage?, CGColor?) -> Void = { [weak self] img, edgeColor in
             guard let self else { return }
             self.loadingThumb = false
@@ -402,6 +430,9 @@ struct ComposeRowLayout: Decodable {
     /// into (shares of its width), when they can help.
     var fits: [Double?] = []
     var splits: [[ComposePicture.Part]?] = []
+    /// Every photo X would crop, fitted at once: the shape for each, nil
+    /// where it stays; nil when fewer than two can be.
+    var all: [Double?]?
 }
 
 /// Fit and Split's work on a photo's bytes, off the main thread. The numbers
@@ -598,7 +629,7 @@ final class ComposeMediaRow: NSView {
             t.showsWhole = new.count == 1
             t.setAccessibilityElement(true)
             t.setAccessibilityRole(.group)
-            t.setAccessibilityLabel(new.count > 1 ? "Photo \(i + 1) of \(new.count). Shift and the arrow keys move it." : "Attached media")
+            t.setAccessibilityLabel(new.count > 1 ? "\(t.media?.kindName ?? "GIF") \(i + 1) of \(new.count). Shift and the arrow keys move it." : "Attached media")
             if new.count > 1, t.toolTip == nil { t.toolTip = "Drag to change the order" }
             addSubview(t)
         }

@@ -9482,7 +9482,7 @@
       if (d.reply) parts.push('Reply to ' + (d.replyTo ? '@' + d.replyTo : 'a post'));
       else if (d.quote) parts.push('Quote');
       if (d.more.length) parts.push('Thread of ' + (1 + d.more.length));
-      else if (d.media.length) parts.push(d.media.length === 1 ? '1 ' + (d.media[0].type === 'photo' ? 'photo' : d.media[0].type) : d.media.length + ' photos');
+      else if (d.media.length) parts.push(Sweeter.text.mediaWords(d.media.map((m) => m.type)));
       return parts.join(' · ');
     }
     // How xpro.js finds a draft in the column: its place in X's list.
@@ -9761,7 +9761,7 @@
       if (n > 1) parts.push('Thread of ' + n);
       else if (d.poll) parts.push('Poll');
       else if (d.gif) parts.push('GIF');
-      else if (d.files && d.files.length) parts.push(d.files.length === 1 ? '1 photo' : d.files.length + ' photos');
+      else if (d.files && d.files.length) parts.push(Sweeter.text.mediaWords(d.files.map((f) => f.type)));
       const due = Sweeter.text.whenDate(d.when);
       if (due && due.getTime() > Date.now()) parts.push('Sends ' + due.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }));
       return parts.join(' · ');
@@ -9902,8 +9902,7 @@
       if (cmpWin && !cmpWin.closed) cmpWin.document.title = cmpTitle.textContent;
       postLabel();
       const carries = (p) => {
-        const n = p.files.length;
-        return n ? (p.files.some((f) => /^video\//.test(f.type)) ? 'Video' : n + (n === 1 ? ' photo' : ' photos')) : p.gif ? 'GIF' : p.poll ? 'Poll' : '';
+        return p.files.length ? Sweeter.text.mediaWords(p.files.map((f) => f.type)) : p.gif ? 'GIF' : p.poll ? 'Poll' : '';
       };
       const row = (p, i) => {
         const text = String(p.text || '').replace(/\s+/g, ' ').trim();
@@ -10232,30 +10231,39 @@
       if (r.msg) toast(r.msg, r.info ? 'info' : 'warn');
       if (!r.take.length) return;
       const good = r.take.map((i) => incoming[i]);
-      for (const f of good) f.__url = URL.createObjectURL(f);
+      for (const f of good) {
+        f.__url = URL.createObjectURL(f);
+        // Said under the media as soon as it is known (aiLine).
+        f.__aiRead = f.__aiRead || Sweeter.aiMarkOf(f).then((ai) => {
+          f.__ai = ai;
+          if (ai && compose && compose.files.includes(f)) showAi();
+        });
+      }
       compose.files = compose.files.concat(good);
       renderMedia();
       updateCount();
     }
     // Which of the incoming files ({ type }) the open post can take, as X
-    // allows: up to four photos, or one video or GIF, and no media with a
-    // poll, a GIF from search, or in an edit. take: their indexes; msg:
+    // allows: up to 20 photos, or 4 with a video or a GIF among them, and no
+    // media with a poll, a GIF from search, or in an edit. take: their indexes; msg:
     // what to say about the rest. The Mac window asks it too.
     function mediaCheck(have, incoming) {
       const c = compose;
       if (c.kind === 'edit') return { take: [], msg: 'An edit keeps the post’s media as it is.', info: true };
       if (c.poll) return { take: [], msg: 'A post can have a poll or media, not both.' };
-      if (c.gif) return { take: [], msg: 'A post can have photos or a video, or one GIF.' };
+      if (c.gif) return { take: [], msg: 'A GIF from the search goes alone. Remove it to add photos or videos.' };
       const good = [];
       incoming.forEach((f, i) => {
         if (f && ACCEPT.includes(f.type)) good.push(i);
       });
       const all = have.concat(good.map((i) => incoming[i]));
-      const motion = all.filter((f) => /^video\//.test(f.type) || f.type === 'image/gif');
-      if (motion.length > 1 || (motion.length && all.length > 1)) return { take: [], msg: 'A post can have one video or GIF, or up to four photos.' };
-      if (all.length > 4) return { take: [], msg: 'A post can have up to four photos.' };
+      if (all.length > Sweeter.mediaMost(all.map((f) => f.type))) return { take: [], msg: MEDIA_MOST };
       return { take: good, msg: good.length < incoming.length ? 'X takes JPEG, PNG, WebP, GIF, MP4 or MOV.' : '' };
     }
+
+    const MEDIA_MOST = 'A post can have up to 20 photos, or up to 4 photos, videos, and GIFs together.';
+    // How X will lay these files out, and what can be done about it.
+    const planOf = (files) => Sweeter.photoRow(files.map((f) => f.__shape || null), Sweeter.mediaMost(files.map((f) => f.type)), (i) => canFit(files[i]));
 
     // One photo shows whole. Several show as the row X will make of them
     // (lib/carousel.js), smaller, in their order: a drag, or ⇧← and ⇧→ on a
@@ -10263,7 +10271,7 @@
     function renderMedia() {
       const g = compose && compose.gif;
       const files = compose ? compose.files : [];
-      const plan = files.length ? Sweeter.photoRow(files.map((f) => f.__shape || null), 4) : null;
+      const plan = files.length ? planOf(files) : null;
       const row = files.length > 1 ? plan : null;
       const some = heldHere();
       const was = cmpMedia.querySelector('.cm-row');
@@ -10276,17 +10284,18 @@
         const preview = video ? '<video src="' + h(f.__url) + '" muted playsinline></video><span class="kind">VIDEO</span>' : '<img draggable="false" src="' + h(f.__url) + '" alt="' + h(f.__alt || '') + '">' + (f.type === 'image/gif' ? '<span class="kind">GIF</span>' : '');
         const alt = /^image\//.test(f.type) ? '<button class="cm-alt' + (f.__alt ? ' on' : '') + '" type="button" data-cmd="cmp-desc" data-i="' + i + '" title="' + h(f.__alt || 'Add a description') + '" aria-label="' + (f.__alt ? 'Edit the description' : 'Add a description') + '">' + (f.__alt ? '✓ ALT' : 'ALT') + '</button>' : '';
         const cut = row ? Math.round(row.cuts[i] * 100) : 0;
-        const label = cut >= 1 ? '<span class="cm-cut" title="In the feed, X shows the middle of this photo and leaves ' + cut + '% of its width out. Opened, it shows whole.">' + cut + '% cropped</span>' : f.__made === 'split' ? '<span class="cm-cut">' + f.__part + ' of ' + f.__parts + '</span>' : '';
+        const label = cut >= 1 ? '<span class="cm-cut" title="In the feed, X shows the middle of this and leaves ' + cut + '% of its width out. Opened, it shows whole.">' + cut + '% cropped</span>' : f.__made === 'split' ? '<span class="cm-cut">' + f.__part + ' of ' + f.__parts + '</span>' : '';
         const act = (cmd, name, tip) => '<button class="cm-act" type="button" data-cmd="' + cmd + '" data-i="' + i + '" title="' + tip + '" aria-label="' + name + ' photo ' + (i + 1) + '. ' + tip + '">' + name + '</button>';
         const acts =
           (!some && canFit(f) && plan.fits[i] ? act('cmp-fit', 'Fit', 'Show all of it in the feed, with a plain band above and below') : '') +
           (!some && canSplit(f) && plan.splits[i] ? act('cmp-slice', 'Split', 'Cut it into ' + plan.splits[i].length + ' photos to swipe through') : '') +
           (f.__from ? act('cmp-unmake', 'Undo', 'Bring the original photo back') : '');
         const crop = label || acts ? '<div class="cm-do">' + label + acts + '</div>' : '';
-        const place = row ? ' data-i="' + i + '" tabindex="0" role="group" aria-label="Photo ' + (i + 1) + ' of ' + files.length + '. Shift and the arrow keys move it." title="Drag to change the order" style="--r:' + row.shapes[i].toFixed(4) + '"' : '';
+        const place = row ? ' data-i="' + i + '" tabindex="0" role="group" aria-label="' + (video ? 'Video ' : f.type === 'image/gif' ? 'GIF ' : 'Photo ') + (i + 1) + ' of ' + files.length + '. Shift and the arrow keys move it." title="Drag to change the order" style="--r:' + row.shapes[i].toFixed(4) + '"' : '';
         return '<div class="cm"' + place + '>' + preview + alt + crop + '<button type="button" data-cmd="cmp-unfile" data-i="' + i + '" title="Remove" aria-label="Remove">' + icon('x') + '</button></div>';
       }).join('');
       cmpMedia.innerHTML = (row ? '<div class="cm-view" style="--k:' + row.k.toFixed(4) + '"><div class="cm-box" style="padding-bottom:' + row.height + '"><div class="cm-row">' + tiles + '</div></div></div>' : tiles) +
+        (files.length ? '<div class="cm-foot">' + (row && row.all && !some ? '<button type="button" class="cm-all" data-cmd="cmp-fit-all" title="Show every photo whole in the feed, with plain bands above and below">Fit all photos</button>' : '') + '<span class="cm-ai" hidden></span></div>' : '') +
         (g ? '<div class="cm" title="' + h(g.alt) + '"><img src="' + h(g.url) + '" alt="' + h(g.alt) + '"><span class="kind">GIF</span><button type="button" data-cmd="cmp-ungif" title="Remove" aria-label="Remove the GIF">' + icon('x') + '</button></div>' : '');
       const now = cmpMedia.querySelector('.cm-row');
       if (now) now.scrollLeft = at;
@@ -10299,24 +10308,50 @@
         const to = same && ((cmd && same.querySelector('[data-cmd="' + cmd + '"]')) || (now && same));
         (to || cmpText).focus({ preventScroll: true });
       }
+      showAi();
       files.forEach(measure);
+    }
+    // What the media make the post say (postMarks), before it is sent.
+    function showAi() {
+      const el = cmpMedia.querySelector('.cm-ai');
+      const p = compose && compose.thread[compose.at];
+      if (!el || !p) return;
+      const marks = postMarks({ files: compose.files, marks: p.marks }, compose);
+      el.hidden = !(marks && marks.ai);
+      el.textContent = el.hidden ? '' : compose.files.some((f) => f.__ai) ? 'X will label this post “Made with AI”: its media say so.' : 'Labeled “Made with AI”.';
+      cmpMedia.querySelector('.cm-foot').hidden = el.hidden && !cmpMedia.querySelector('.cm-all');
     }
     // A photo's shape, once: the row waits for none (an unknown one is
     // square until then, as X's own is).
     function measure(f) {
-      if (f.__shape || f.__measured || !f.__url || !/^image\//.test(f.type)) return;
+      if (f.__shape || f.__measured || !f.__url) return;
       f.__measured = true;
-      const img = new Image();
-      img.onload = () => {
-        if (!img.naturalWidth || !img.naturalHeight) return;
-        f.__shape = img.naturalWidth / img.naturalHeight;
-        f.__edge = edgeColor(img);
+      const known = (w, h) => {
+        if (!w || !h) return;
+        f.__shape = w / h;
         // One alone needs no row, but a panorama can be split.
-        if (!compose || !compose.files.includes(f) || (compose.files.length < 2 && !Sweeter.photoRow([f.__shape], 4).splits[0])) return;
+        if (!compose || !compose.files.includes(f) || (compose.files.length < 2 && !planOf([f]).splits[0])) return;
         // Not under a drag: it draws again when it ends.
         if (cmDrag) cmDrag.late = true;
         else renderMedia();
         fitCompose();
+      };
+      if (/^video\//.test(f.type)) {
+        const v = document.createElement('video');
+        v.preload = 'metadata';
+        v.muted = true;
+        v.onloadedmetadata = () => {
+          known(v.videoWidth, v.videoHeight);
+          v.removeAttribute('src');
+          v.load();
+        };
+        v.src = f.__url;
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        f.__edge = edgeColor(img);
+        known(img.naturalWidth, img.naturalHeight);
       };
       img.src = f.__url;
     }
@@ -10336,7 +10371,6 @@
     // Each makes new files here, on this Mac, and keeps the original with
     // them (f.__from) for Undo. After Post Preview for X.
     const STILL = ['image/jpeg', 'image/png', 'image/webp'];
-    const MOST = 4; // photos in a post
     const LONGEST = 4096; // px: X keeps no more of a photo
     const HEAVIEST = 5 * 1024 * 1024; // bytes, X's limit for a photo
     // What would send or save the photos waits for it: true once it is done,
@@ -10344,7 +10378,7 @@
     let photoWork = null;
     let saveWaits = null; // a Save of the close question that waits for it
     const PHOTO_FAIL = 'Sweeter couldn’t change this photo.';
-    const PHOTO_FULL = 'A post can have up to four photos, so this one wasn’t split.';
+    const PHOTO_FULL = MEDIA_MOST + ' This one wasn’t split.';
     // Photos of this post that stay in the Mac window: X's row has them too,
     // in shapes unknown here, so there is no telling what it would crop.
     const heldHere = () => !!(compose && compose.thread[compose.at] && (compose.thread[compose.at].held || []).length);
@@ -10426,32 +10460,38 @@
       made.__shape = c.width / c.height;
       made.__edge = f.__edge;
       made.__measured = true;
+      // The new file has no Content Credentials; what they said still holds.
+      await f.__aiRead;
+      made.__ai = !!f.__ai;
       return made;
     }
-    // Photo f becomes what `make` returns, in its own post of the thread,
-    // which need not be the open one by then.
-    function changePhoto(f, make) {
+    // Photos `was` each become what `make` returns for them, all at once, in
+    // their own post of the thread, which need not be the open one by then.
+    function changePhotos(was, make) {
       const c = compose;
-      if (!c || posting || photoWork || cmDrag || !f) return;
+      if (!c || posting || photoWork || cmDrag || !was.length) return;
       photoWork = (async () => {
-        let made = [];
+        const by = new Map();
+        const made = () => Array.from(by.values()).flat();
         try {
-          made = await make();
+          // One after another: each can be large.
+          for (const f of was) by.set(f, await make(f));
           if (compose === c) stashPost();
-          const p = compose === c && !posting ? c.thread.find((x) => x.files && x.files.includes(f)) : null;
+          const p = compose === c && !posting ? c.thread.find((x) => x.files && was.every((f) => x.files.includes(f))) : null;
           // Gone, or the window is closed: nothing changes.
-          if (!p) return dropFiles(made), true;
+          if (!p) return dropFiles(made()), true;
+          const files = p.files.flatMap((f) => by.get(f) || [f]);
           // Photos were added meanwhile.
-          if (p.files.length + (p.held || []).length - 1 + made.length > MOST) {
-            dropFiles(made);
+          const all = files.concat(p.held || []);
+          if (all.length > Sweeter.mediaMost(all.map((f) => f.type))) {
+            dropFiles(made());
             toast(PHOTO_FULL, 'warn');
             return PHOTO_FULL;
           }
-          if (f === descFile) closeDesc(false);
-          const i = p.files.indexOf(f);
-          p.files = p.files.slice(0, i).concat(made, p.files.slice(i + 1));
-          dropFiles([f]);
-          f.__url = '';
+          if (was.includes(descFile)) closeDesc(false);
+          p.files = files;
+          dropFiles(was);
+          for (const f of was) f.__url = '';
           if (p === c.thread[c.at]) c.files = p.files;
           else renderThread();
           renderMedia();
@@ -10459,7 +10499,7 @@
           updateCount();
           return true;
         } catch (e) {
-          dropFiles(made);
+          dropFiles(made());
           toast(PHOTO_FAIL, 'warn');
           return false;
         } finally {
@@ -10469,23 +10509,30 @@
     }
     function fitPhoto(i) {
       const f = compose && compose.files[i];
-      const shape = f && canFit(f) && !heldHere() && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).fits[i];
-      if (!shape) return;
-      // One fitted before, and cropped again in a new order: from the original.
-      const from = f.__from || f;
+      const shape = f && !heldHere() && planOf(compose.files).fits[i];
+      if (shape) fitTo(new Map([[f, shape]]));
+    }
+    // Every photo X would crop, in one step.
+    function fitAllPhotos() {
+      const all = compose && !heldHere() && compose.files.length && planOf(compose.files).all;
+      if (all) fitTo(new Map(compose.files.map((f, i) => [f, all[i]]).filter(([, shape]) => shape)));
+    }
+    function fitTo(shapes) {
       const dark = macLook().dark;
-      changePhoto(f, async () => {
+      changePhotos(Array.from(shapes.keys()), async (f) => {
+        // One fitted before, and cropped again in a new order: from the original.
+        const from = f.__from || f;
         const img = await photoImage(from);
         const [w, h] = [img.naturalWidth, img.naturalHeight];
-        const made = await photoFile(from, img, { x: 0, w, h }, w, Math.ceil(w / shape), from.__edge || (dark ? '#000' : '#fff'), 'fit');
+        const made = await photoFile(from, img, { x: 0, w, h }, w, Math.ceil(w / shapes.get(f)), from.__edge || (dark ? '#000' : '#fff'), 'fit');
         return [Object.assign(made, { __from: from, __made: 'fit', __alt: f.__alt || '' })];
       });
     }
     function splitPhoto(i) {
       const f = compose && compose.files[i];
-      const parts = f && canSplit(f) && !heldHere() && Sweeter.photoRow(compose.files.map((x) => x.__shape || null), MOST).splits[i];
+      const parts = f && canSplit(f) && !heldHere() && planOf(compose.files).splits[i];
       if (!parts) return;
-      changePhoto(f, async () => {
+      changePhotos([f], async () => {
         const img = await photoImage(f);
         const [w, h] = [img.naturalWidth, img.naturalHeight];
         const made = [];
@@ -11172,7 +11219,9 @@
       badtime: 'X Pro’s schedule didn’t take that date and time. Nothing was scheduled.',
       noedit: 'X Pro doesn’t offer Edit for this post now. Nothing changed; your text is still here.',
       expired: 'The time to edit this post is over. Nothing changed.',
-      nolabel: 'X Pro didn’t take the “Made with AI” or “Paid partnership” label. X may not offer it to this account. Nothing was posted; your text is still here.',
+      nolabel: 'X Pro didn’t take the “Made with AI” or “Paid partnership” label. Turn it off to post without it. Nothing was posted; your text is still here.',
+      mediacount: 'X Pro didn’t take every photo and video of this post. Nothing was posted; your text is still here.',
+      heldmedia: 'X Pro’s own composer still holds photos or a video from another post. Open X Pro (⌥X), remove them there, and post again. Nothing was posted.',
       nowarn: 'X Pro didn’t take the content warning. Nothing was posted; your text is still here.',
       notag: 'X Pro didn’t tag everyone you chose. Nothing was posted; your text is still here.',
       norecipients: 'X Pro’s list of who this reply goes to didn’t open or didn’t take your choices. Nothing was posted; your text is still here.',
@@ -11182,7 +11231,7 @@
     };
 
     // What a post carries, as far as X takes it with this media and time.
-    const postMarks = (p, when) => Sweeter.text.marksFor(p.marks, { media: !!(p.files && p.files.length), photo: (p.files || []).some((f) => /^image\/(?!gif)/.test(f.type)), when: !!when });
+    const postMarks = (p, c) => Sweeter.text.marksFor(p.marks, { reply: !!c && c.kind !== 'new', media: !!(p.files && p.files.length), photo: (p.files || []).some((f) => Sweeter.plainPhoto(f.type)), when: !!(c && c.when), ai: (p.files || []).some((f) => f.__ai) });
 
     async function submitCompose() {
       if (!compose || posting) return;
@@ -11211,7 +11260,7 @@
       let where = c.at;
       for (let k = 0; k < posts.length && !problem; k++) {
         const p = posts[k];
-        const why = Sweeter.text.pollProblem(p.text, p.poll, { quote: c.kind === 'quote' && at[k] === 0, media: !!(p.files.length || p.gif) }) || (weighted(p.text) > 25000 ? 'This post is over 25,000 characters.' : null);
+        const why = Sweeter.text.pollProblem(p.text, p.poll, { quote: c.kind === 'quote' && at[k] === 0, media: !!(p.files.length || p.gif) }) || (weighted(p.text) > 25000 ? 'This post is over 25,000 characters.' : null) || ((postMarks(p, c.when) || { warn: [] }).warn.length && p.files.filter((f) => /^video\//.test(f.type)).length > 1 ? 'X Pro can put a content warning on only one video in a post.' : null);
         if (why) {
           problem = many ? 'Post ' + (at[k] + 1) + ': ' + why : why;
           where = at[k];
@@ -11241,7 +11290,7 @@
       updateCount();
       closeGifs(false);
       const first = posts[0];
-      const marks = (p) => postMarks(p, c.when);
+      const marks = (p) => postMarks(p, c);
       c.threadNote = many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : '';
       postingNote(c, many ? c.threadNote : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
       const { text } = first;
@@ -11708,11 +11757,15 @@
       const files = Array.isArray(p.files)
         ? p.files
             .filter((m) => m && typeof m.id === 'string')
-            .slice(0, 4)
+            .slice(0, 20)
             .map((m) => {
               const f = macFiles.get(m.id) || was.get(m.id) || { name: String(m.name || ''), type: String(m.type || ''), size: m.size | 0 };
               f.__mac = m.id;
               f.__alt = String(m.alt || '').slice(0, 1000);
+              // It says it was made with AI (AIMark.swift), and whether Fit,
+              // Split, Crop or Trim made it from another file.
+              f.__ai = m.ai === true;
+              f.__made = m.made === true ? 'mac' : '';
               // Its captions come as a file of their own at Post (macFile).
               f.__srt = m.srt ? macFiles.get(m.id + '.srt') || 'waiting' : null;
               return f;
@@ -11824,8 +11877,12 @@
         return reply();
       }
       if (op === 'file') return macFile(arg);
-      // How X will lay the open post's photos out: their shapes in.
-      if (op === 'row') return JSON.stringify(Sweeter.photoRow((Array.isArray(arg) ? arg : []).slice(0, 4).map((a) => Number(a) || null), 4));
+      // How X will lay the open post's media out: { shape, type, fixed } in
+      // (fixed: Fit can't change it).
+      if (op === 'row') {
+        const list = (Array.isArray(arg) ? arg : []).filter((m) => m && typeof m === 'object').slice(0, 20);
+        return JSON.stringify(Sweeter.photoRow(list.map((m) => Number(m.shape) || null), Sweeter.mediaMost(list.map((m) => String(m.type || ''))), (i) => !list[i].fixed));
+      }
       if (op === 'people') return macPeople(arg);
       if (op === 'tagged') return macTagged(String((arg && arg.q) || ''));
       if (op === 'communities') return macCommunities();
@@ -12871,7 +12928,7 @@
     }
     function openGifs() {
       if (!compose) return;
-      if (compose.files.length) return toast('A post can have photos or a video, or one GIF.', 'warn');
+      if (compose.files.length) return toast('A GIF from the search goes alone. Remove the photos and videos first.', 'warn');
       closeEmoji(false);
       gifQ.value = '';
       gifEl.hidden = false;
@@ -13364,8 +13421,8 @@
           const files = p0.files.slice();
           const gif = p0.gif;
           const poll = usable(p0);
-          const more = posts.slice(1).map((p) => ({ text: p.text, files: p.files.slice(), gif: p.gif, poll: usable(p), styles: styled(p), marks: postMarks(p, c && c.when) }));
-          const extra = c ? { marks: postMarks(p0, c.when), leaveOut: c.leaveOut, community: c.community } : null;
+          const more = posts.slice(1).map((p) => ({ text: p.text, files: p.files.slice(), gif: p.gif, poll: usable(p), styles: styled(p), marks: postMarks(p, c) }));
+          const extra = c ? { marks: postMarks(p0, c), leaveOut: c.leaveOut, community: c.community } : null;
           closeGifs(false);
           if (c) {
             drafts.delete(draftKey(c));
@@ -13449,6 +13506,9 @@
           break;
         case 'cmp-fit':
           fitPhoto(Number(el.dataset.i));
+          break;
+        case 'cmp-fit-all':
+          fitAllPhotos();
           break;
         case 'cmp-slice':
           splitPhoto(Number(el.dataset.i));

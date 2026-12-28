@@ -12,6 +12,8 @@ struct ComposeMarks: Decodable, Equatable {
     }
 
     var ai = false
+    /// The person turned off a “Made with AI” that the media ask for.
+    var aiOff: Bool?
     var paid = false
     var warn: [String] = []
     var tags: [Person] = []
@@ -20,17 +22,21 @@ struct ComposeMarks: Decodable, Equatable {
     /// X's own three, as its media editor names them.
     static let warnings = [("adult_content", "Nudity"), ("graphic_violence", "Violence"), ("other", "Sensitive")]
 
-    var isEmpty: Bool { !ai && !paid && warn.isEmpty && tags.isEmpty }
+    var isEmpty: Bool { !ai && aiOff != true && !paid && warn.isEmpty && tags.isEmpty }
 
     var dict: [String: Any] {
-        ["ai": ai, "paid": paid, "warn": warn, "tags": tags.map { ["handle": $0.handle, "name": $0.name] }]
+        ["ai": ai, "aiOff": aiOff == true, "paid": paid, "warn": warn, "tags": tags.map { ["handle": $0.handle, "name": $0.name] }]
     }
 
+    /// Whether the post says “Made with AI”: as the person chose, or else as
+    /// its media say (`told`: AIMark).
+    func saysAI(told: Bool) -> Bool { ai || (told && aiOff != true) }
+
     /// The line under the post: only what goes with it as it is now.
-    func line(media: Bool, photo: Bool, scheduled: Bool) -> String {
+    func line(media: Bool, photo: Bool, scheduled: Bool, told: Bool, reply: Bool) -> String {
         var parts: [String] = []
-        if ai { parts.append("Made with AI") }
-        if paid { parts.append("Paid partnership") }
+        if saysAI(told: told), media || !reply { parts.append("Made with AI") }
+        if paid, !reply { parts.append("Paid partnership") }
         if media, !warn.isEmpty {
             let names = Self.warnings.filter { warn.contains($0.0) }.map(\.1)
             parts.append("Content warning: " + names.map { $0.lowercased() }.formatted(.list(type: .and)))

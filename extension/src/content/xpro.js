@@ -1536,7 +1536,8 @@
   async function setLabels(m, known) {
     const has = (name) => {
       const r = composerRoot();
-      return !!r && leaves(r, (t) => t === name).length > 0;
+      // Not the same words typed in the post.
+      return !!r && leaves(r, (t) => t === name).some((e) => !e.closest('[contenteditable="true"]'));
     };
     if (m.ai && known) await waitFor(() => has('Made with AI'), 6000);
     const want = ['Made with AI', 'Paid partnership'].filter((name, i) => (i ? m.paid : m.ai) && !has(name)).map((name) => new RegExp('^' + name));

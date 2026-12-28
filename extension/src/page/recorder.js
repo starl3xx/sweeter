@@ -359,7 +359,9 @@
 
   // Requests are numbered as X Pro sends them: two writes to one column can
   // come back in the other order, and the later request is the one X keeps.
+  // The number is the time it was sent (ms), never the same twice.
   let sent = 0;
+  const next = () => (sent = Math.max(sent + 1, Date.now()));
 
   function emit(op, vars, body, seq, status, owned) {
     body = trim(op, body, status, owned);
@@ -408,7 +410,7 @@
       const op = this.__sweeterOp;
       if (op && OPS.has(op)) {
         const url = this.__sweeterUrl;
-        const seq = ++sent;
+        const seq = next();
         this.addEventListener('load', function () {
           // A post's answer counts even when X refuses it (403 with errors).
           const posting = POSTING.has(op);
@@ -443,7 +445,7 @@
       const op = opOf(url);
       const p = nativeFetch.apply(this, arguments);
       if (op && OPS.has(op)) {
-        const seq = ++sent;
+        const seq = next();
         p.then((r) => {
           const posting = POSTING.has(op);
           if (r.status !== 200 && !posting) {

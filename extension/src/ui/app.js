@@ -137,6 +137,9 @@
     ['Trending', '/explore/tabs/trending', 'flame', 'trends hashtags topics'],
     ['Chat', '/i/chat', 'chat', 'messages dm direct message inbox'],
     ['Grok', '/i/grok', 'spark', 'ai ask'],
+    // Its list of drafts, with a Write button: ?action=create would leave an
+    // empty draft on X each time (X's code, read 2026-12-28).
+    ['Write an Article', '/compose/articles', 'doc', 'articles long post drafts publish'],
     ['Find Lists', '/i/lists/suggested', 'list', 'discover new lists'],
     ['Find Communities', '/i/communities/suggested', 'people', 'discover join community'],
     ['Who to Follow', '/i/connect_people', 'follow', 'suggested people accounts connect'],
@@ -5130,7 +5133,7 @@
       c.dscroll.scrollTop = 0;
       await d.asked;
       if (c.detail !== d || d.id !== tab.id) return;
-      const ok = await xpro.listTab(d.colMap || mapOf(c), tab.x, 0, d.list.search);
+      const ok = await (d.turned = xpro.listTab(d.colMap || mapOf(c), tab.x, 0, d.list.search));
       if (c.detail !== d || d.id !== tab.id) return;
       if (!ok) return listFailed(c, d, 'notab');
       listWaits(c, d);
@@ -5284,7 +5287,7 @@
       renderDetail(c, false);
       await d.asked;
       if (c.detail !== d) return;
-      const r = await xpro.sortReplies(d.id, d.colMap || mapOf(c), (SORTS.find((x) => x[0] === want) || SORTS[0])[1]);
+      const r = await (d.turned = xpro.sortReplies(d.id, d.colMap || mapOf(c), (SORTS.find((x) => x[0] === want) || SORTS[0])[1]));
       if (r.pushed) d.over = (d.over || 0) + 1;
       d.sorting = false;
       if (c.detail !== d) return;
@@ -9188,6 +9191,7 @@
       notfound: 'X Pro doesn’t have this post loaded, so nothing changed.',
       nobutton: 'X Pro shows no button for that on this post.',
       nomenu: 'X Pro’s repost menu didn’t open. Nothing changed.',
+      behind: 'X Pro doesn’t show this conversation, so nothing changed. Close it and try again.',
       delegated: 'That column acts as another account in X Pro, so nothing changed.',
     };
 
@@ -9240,6 +9244,43 @@
       return r.ok;
     }
 
+    // How many bookmarks X Pro is working on: each opens and closes a
+    // conversation in its column, so what presses there next waits for them.
+    let bookmarking = 0;
+    async function addToFolder(p, key, open) {
+      while (bookmarking) await new Promise((done) => setTimeout(done, 100));
+      // A reply is only in its conversation: with that closed, X Pro has no
+      // such post to press.
+      const t = target(key, p.id);
+      const now = t.col && t.col.detail;
+      const has = (blocks) => (blocks || []).some((b) => blockHas(b, p.id));
+      const here = (now && (now.id === p.id || has((store.detail(now.id) || {}).blocks))) || has((store.get(t.key) || {}).sorted);
+      if (open && !here) return toast('Open the conversation again to add this post to a folder.', 'info');
+      const item = 'Bookmark to Folder';
+      return runPostX(p, key, 'share', item, xRule(item));
+    }
+
+    // What X Pro has open in the post's column for what Sweeter shows there (a
+    // view and its column share one), once it has finished opening and closing:
+    // how many levels, and whether the top one is this post's conversation.
+    async function stackUnder(t, id) {
+      const c = Array.from(cols.values()).find((x) => x.detail && t.m && t.m.id && (detailMap(x) || {}).id === t.m.id) || t.col;
+      if (!c) return {};
+      const top = c.detail;
+      let levels = 0;
+      let focal = false;
+      await Promise.resolve(c.leaving).catch(() => {});
+      for (let d = top; d; d = d.back) {
+        const r = await Promise.resolve(d.asked).catch(() => null);
+        await Promise.resolve(d.turned).catch(() => {}); // sorted, or another tab
+        if (!r || !(r.ok || r.pushed)) continue;
+        levels += (r.levels || 1) + (d.over || 0);
+        if (d === top) focal = d.id === id;
+      }
+      // Opened or closed while this waited: once more.
+      return c.detail === top ? { levels, focal } : stackUnder(t, id);
+    }
+
     // X Pro bookmarks only from an opened conversation, so this takes a
     // second: the icon fills at once and goes back if X Pro says no.
     async function doBookmark(id, key) {
@@ -9256,15 +9297,22 @@
       holds.add('bookmark');
       let r;
       const t = target(key, id);
+      const open = t.col && t.col.detail; // the conversation it was in, if any
+      bookmarking++;
       try {
-        r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key));
+        r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key), await stackUnder(t, id));
       } finally {
+        bookmarking--;
         setTimeout(() => holds.delete('bookmark'), 900);
       }
       if (!r.ok) {
         updatePost(id, flip(!want));
         toast(FAIL[r.reason] || 'X Pro didn’t confirm that. Try again.', 'warn');
-      } else toast(want ? 'Bookmarked' : 'Bookmark removed', 'bookmark');
+      } else if (want) {
+        // X's own message has this button too. Its menu offers the folders for
+        // a post already bookmarked (X Pro's module 617250, read 2026-12-28).
+        toast('Bookmarked', 'bookmark', { label: 'Add to Folder', title: 'Choose a folder in X Pro', run: () => addToFolder(p, key, open) });
+      } else toast('Bookmark removed', 'bookmark');
     }
 
     async function doRepost(id, key) {

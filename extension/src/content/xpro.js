@@ -2342,16 +2342,23 @@
     return Array.from((scope || document).querySelectorAll('article')).find((a) => a.querySelector('a[href*="/status/' + id + '"]') && a.querySelector('[data-testid="bookmark"], [data-testid="removeBookmark"]') && (scope || allowed(a))) || null;
   }
 
-  async function setBookmarked(id, mapping, want, hint) {
+  // `o.levels`: how many levels X Pro has open here for what Sweeter shows
+  // over the column; `o.focal`: the top one is this post's own.
+  async function setBookmarked(id, mapping, want, hint, o = {}) {
     const scope = scopeOf(mapping);
     if (scope === false) return { ok: false, reason: 'delegated' };
     const here = () => focalArticle(id, scope && scope.isConnected ? scope : scopeOf(mapping) || null);
-    let art = here();
-    let opened = false;
-    if (!art) {
+    const stack = () => stackState(scopeOf(mapping) || null);
+    // What the column has open already stays, so all of it is drawn before
+    // anything opens over it. If it never is, nothing is pressed.
+    const deep = () => ['', 'close', 'back'].indexOf(stack()) >= Math.min(o.levels || 0, 2);
+    if (scope && !(await waitFor(deep, 4000))) return { ok: false, reason: 'behind' };
+    const under = stack();
+    let art = o.focal ? await waitFor(here, 5000) : here();
+    const opened = !art && !o.focal;
+    if (opened) {
       const r = await openDetail({ id, mapping, hint });
       if (!r.ok) return r;
-      opened = true;
       art = await waitFor(here, 5000);
     }
     try {
@@ -2365,7 +2372,16 @@
       }, 3000);
       return { ok: !!done };
     } finally {
-      if (opened) closeDetail(mapping);
+      // Closed before the answer, so what presses in this column next (Add to
+      // Folder) finds its posts, not a conversation on its way out. Over what
+      // the reader has open, only the opened post itself says that X Pro
+      // opened it: without that, nothing closes. A level too many goes with
+      // the rest; one too few takes away what the reader is in.
+      if (opened && !under) {
+        if (scope) await waitFor(stack, 1500);
+        closeDetail(mapping);
+        await waitFor(() => !stack(), 1500);
+      } else if (opened && art && (await waitFor(() => stack() === 'back', 1500))) await popStack(mapping, 1);
     }
   }
 

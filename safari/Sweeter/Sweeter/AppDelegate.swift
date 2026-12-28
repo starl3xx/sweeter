@@ -588,6 +588,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         ("Trending", "/explore/tabs/trending", "flame"),
         ("Chat", "/i/chat", "bubble.left.and.bubble.right"),
         ("Grok", "/i/grok", "sparkles"),
+        ("Write an Article", "/compose/articles", "doc.text"),
         ("Find Lists", "/i/lists/suggested", "list.bullet"),
         ("Find Communities", "/i/communities/suggested", "person.3"),
         ("Who to Follow", "/i/connect_people", "person.badge.plus"),

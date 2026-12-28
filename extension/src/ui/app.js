@@ -5133,7 +5133,7 @@
       c.dscroll.scrollTop = 0;
       await d.asked;
       if (c.detail !== d || d.id !== tab.id) return;
-      const ok = await xpro.listTab(d.colMap || mapOf(c), tab.x, 0, d.list.search);
+      const ok = await (d.turned = xpro.listTab(d.colMap || mapOf(c), tab.x, 0, d.list.search));
       if (c.detail !== d || d.id !== tab.id) return;
       if (!ok) return listFailed(c, d, 'notab');
       listWaits(c, d);
@@ -5287,7 +5287,7 @@
       renderDetail(c, false);
       await d.asked;
       if (c.detail !== d) return;
-      const r = await xpro.sortReplies(d.id, d.colMap || mapOf(c), (SORTS.find((x) => x[0] === want) || SORTS[0])[1]);
+      const r = await (d.turned = xpro.sortReplies(d.id, d.colMap || mapOf(c), (SORTS.find((x) => x[0] === want) || SORTS[0])[1]));
       if (r.pushed) d.over = (d.over || 0) + 1;
       d.sorting = false;
       if (c.detail !== d) return;
@@ -9272,6 +9272,7 @@
       await Promise.resolve(c.leaving).catch(() => {});
       for (let d = top; d; d = d.back) {
         const r = await Promise.resolve(d.asked).catch(() => null);
+        await Promise.resolve(d.turned).catch(() => {}); // sorted, or another tab
         if (!r || !(r.ok || r.pushed)) continue;
         levels += (r.levels || 1) + (d.over || 0);
         if (d === top) focal = d.id === id;

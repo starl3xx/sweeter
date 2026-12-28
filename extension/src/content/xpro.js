@@ -2349,13 +2349,11 @@
     if (scope === false) return { ok: false, reason: 'delegated' };
     const here = () => focalArticle(id, scope && scope.isConnected ? scope : scopeOf(mapping) || null);
     const stack = () => stackState(scopeOf(mapping) || null);
-    const top = () => stackButton(scopeOf(mapping) || null);
     // What the column has open already stays, so all of it is drawn before
     // anything opens over it. If it never is, nothing is pressed.
     const deep = () => ['', 'close', 'back'].indexOf(stack()) >= Math.min(o.levels || 0, 2);
     if (scope && !(await waitFor(deep, 4000))) return { ok: false, reason: 'behind' };
     const under = stack();
-    const before = top();
     let art = o.focal ? await waitFor(here, 5000) : here();
     const opened = !art && !o.focal;
     if (opened) {
@@ -2375,14 +2373,15 @@
       return { ok: !!done };
     } finally {
       // Closed before the answer, so what presses in this column next (Add to
-      // Folder) finds its posts, not a conversation on its way out. Only the
-      // one opened here, and only once seen: over one level X Pro's button
-      // turns to Go back; over more, the post is there or the button is new.
+      // Folder) finds its posts, not a conversation on its way out. Over what
+      // the reader has open, only the opened post itself says that X Pro
+      // opened it: without that, nothing closes. A level too many goes with
+      // the rest; one too few takes away what the reader is in.
       if (opened && !under) {
         if (scope) await waitFor(stack, 1500);
         closeDetail(mapping);
         await waitFor(() => !stack(), 1500);
-      } else if (opened && (await waitFor(() => stack() === 'back' && (under === 'close' || art || top() !== before), 1500))) await popStack(mapping, 1);
+      } else if (opened && art && (await waitFor(() => stack() === 'back', 1500))) await popStack(mapping, 1);
     }
   }
 

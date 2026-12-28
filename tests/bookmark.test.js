@@ -82,7 +82,7 @@ function levels(open, { comes = true, focal = false, drawn = 0, late = 0, plain 
   const shown = () => (drawn ? Math.min(open, Math.floor(tick / drawn)) : open);
   const seen = () => (n > open && tick >= asked + late ? n : Math.min(n, shown()));
   const env = {
-    scopeOf: () => col, stackState: () => ['', 'close'][seen()] || (seen() > 1 ? 'back' : ''), stackButton: () => seen(),
+    scopeOf: () => col, stackState: () => ['', 'close'][seen()] || (seen() > 1 ? 'back' : ''),
     focalArticle: () => (focal ? shown() === open && {} : n > open && !plain && {}) || null,
     openDetail: () => ((asked = tick), comes && n++, { ok: true }),
     waitFor: (fn) => {
@@ -100,10 +100,12 @@ test('bookmark: X Pro closes the conversation it opened, and nothing under it', 
   for (const n of [0, 1, 2, 3]) {
     eq(levels(n), [true, n, undefined], n + ' open');
     eq(levels(n, { late: 4 }), [true, n, undefined], n + ' open, the new one’s button drawn late');
-    eq(levels(n, { plain: true }), [false, n, 'nobutton'], n + ' open, the new one without a bookmark button');
     eq(levels(n, { comes: false }), [false, n, 'nobutton'], n + ' open, the new one never came');
   }
   eq(levels(1, { focal: true }), [true, 1, undefined], 'the opened post itself');
+  // Without its post on screen: closed over the column alone. Over another it
+  // stays, since it can't be told from one the reader has open.
+  eq([0, 1, 2].map((n) => levels(n, { plain: true })[1]), [0, 2, 3], 'one without a bookmark button');
 });
 
 test('bookmark: what is open is drawn first, or nothing is pressed', () => {
@@ -133,4 +135,7 @@ test('bookmark: Sweeter counts what it opened in X Pro', () => {
   eq(count({ id: '7', asked: { ok: false } }), [0, false], 'one X Pro never opened');
   eq(count({ id: '9', asked: { ok: true, levels: 2 }, over: 1 }), [3, false], 'one that took more levels');
   eq(count(null, { id: '7', asked: ok }), [1, true], 'open in a view on the same column');
+  const sorting = { id: '7', asked: ok };
+  Object.defineProperty(sorting, 'turned', { get: () => (sorting.over = 1) });
+  eq(count(sorting), [2, true], 'a sort X Pro is still working on is waited for');
 });

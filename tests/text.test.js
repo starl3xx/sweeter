@@ -249,5 +249,8 @@ test('what a post carries: labels, warnings, and tagged people', () => {
   eq(T.marksFor(m, { media: false }), { ai: true, paid: false, warn: [], tags: [] });
   eq(T.marksFor(m, { media: true, photo: true, when: true }).tags, []);
   eq(T.marksFor({ warn: ['other'] }, { media: false }), null);
+  // A reply or a quote: no paid label, and the AI one only with media.
+  eq(T.marksFor({ ai: true, paid: true }, { media: true, photo: true, reply: true }), { ai: true, paid: false, warn: [], tags: [] });
+  eq(T.marksFor({ ai: true, paid: true }, { media: false, reply: true }), null);
   eq(T.marksFor(m, { media: true, photo: true }), m);
 });

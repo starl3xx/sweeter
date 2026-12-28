@@ -2625,7 +2625,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// The line under the media, and who can reply or where it goes above.
     private func showMarks() {
         // X Pro's Edit keeps the post's own labels, and changes none.
-        marksLabel.stringValue = kind == "edit" ? "" : marks.line(media: !media.isEmpty, photo: hasPhoto, scheduled: when != nil, told: toldAI)
+        marksLabel.stringValue = kind == "edit" ? "" : marks.line(media: !media.isEmpty, photo: hasPhoto, scheduled: when != nil, told: toldAI, reply: kind != "new")
         marksLabel.isHidden = marksLabel.stringValue.isEmpty
         marksLabel.toolTip = toldAI && marks.saysAI(told: true) ? "The media say so (their Content Credentials), and X labels the post for it." : nil
         fitSoon()
@@ -2642,8 +2642,18 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         for i in [tagItem, warnItem, aiItem, paidItem] { i.isHidden = kind == "edit" }
         aiItem.state = marks.saysAI(told: toldAI) ? .on : .off
         aiItem.toolTip = toldAI ? "This post’s media say they were made with AI. X can add the label even when it is off here." : nil
+        // X Pro has these for a new post; for a reply or a quote, only the
+        // first, with its media (text.js marksFor).
+        let fresh = kind == "new"
+        if !fresh, media.isEmpty {
+            aiItem.isEnabled = false
+            aiItem.state = .off
+            aiItem.toolTip = "Add a photo or video first."
+        }
+        paidItem.isEnabled = fresh
+        paidItem.toolTip = fresh ? nil : "X Pro has this only for a new post, not for a reply or a quote."
         fitAllItem.isHidden = mediaRow.layoutOfX?.all == nil || kind == "edit"
-        paidItem.state = marks.paid ? .on : .off
+        paidItem.state = fresh && marks.paid ? .on : .off
         tagItem.isEnabled = hasPhoto && when == nil
         tagItem.toolTip = tagItem.isEnabled ? nil : when != nil ? "X doesn’t tag people in a scheduled post." : "Add a photo first."
         tagItem.state = tagItem.isEnabled && !marks.tags.isEmpty ? .on : .off

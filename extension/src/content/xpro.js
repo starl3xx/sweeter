@@ -1300,7 +1300,8 @@
       b.click();
       await waitFor(() => !b.isConnected, 500);
     }
-    await switchLabels(LABELS.filter(labelShown).map((name) => [name, false]));
+    // A dialog's go with it: closing it discards the post (discardSheet).
+    if (editor() && !screenOf(editor())) await switchLabels(LABELS.filter(labelShown).map((name) => [name, false]));
   }
   async function attach(files) {
     if (!files || !files.length) return { ok: true };
@@ -1531,9 +1532,9 @@
   // “Made with AI” and “Paid partnership”: two switches on a screen of the
   // composer. Its Content disclosure button isn't pressed: X Pro's list of
   // its own screens lacks this one, so the press opens x.com in a browser
-  // window (seen 2026-12-28). Its address shows it in X Pro. An account X doesn't offer
-  // one to has no such switch. X Pro puts “Made with AI” on by itself for a
-  // file that says so (known: one of the post's does, unchanged), and shows
+  // window (seen 2026-12-28). Its address shows it in X Pro. An account X
+  // doesn't offer one to has no such switch. X Pro puts “Made with AI” on by
+  // itself for a file that says so (one Sweeter hasn't changed), and shows
   // both in its composer: what is there already isn't set again.
   // On a new post (fresh) without it, a “Paid partnership” already there is
   // left over, and is switched off. “Made with AI” may be X Pro's own, and
@@ -1548,13 +1549,24 @@
       return true;
     });
   }
-  async function setLabels(m, known, fresh) {
-    if (m.ai && known) await waitFor(() => labelShown('Made with AI'), 6000);
+  async function setLabels(m, files, fresh) {
+    if (m.ai && files.some((f) => f.__ai && !f.__made)) await waitFor(() => labelShown('Made with AI'), 6000);
     const set = [];
-    if (m.ai && !labelShown('Made with AI')) set.push(['Made with AI', true]);
+    if (m.ai && !labelShown('Made with AI') && !(files.length && (await markAi(files.every(isVideo))))) set.push(['Made with AI', true]);
     const paid = labelShown('Paid partnership');
     if (m.paid ? !paid : fresh && paid) set.push(['Paid partnership', !!m.paid]);
     return switchLabels(set);
+  }
+  // The AI label is also a checkbox on the media editor's Content warning
+  // tab (“Generated with AI”), a screen X Pro opens for a reply and a quote
+  // too (495606).
+  async function markAi(video) {
+    const ed = await openMediaEditor('Content warning', 'nolabel', video);
+    if (!ed.ok) return false;
+    given = true;
+    const box = () => checkBy(ed.scr(), (t) => /^(Generated|Made) with AI/.test(t));
+    const ok = !!(await waitFor(box, 3000)) && (await tick(box, true));
+    return (await ed.leave(ok, box)) && ok && !!(await waitFor(() => labelShown('Made with AI'), 2000));
   }
   // set: [name, on] for each switch to change.
   async function switchLabels(set) {
@@ -1812,7 +1824,7 @@
     const w = await setWarnings(p.gif ? [] : files, m.warn);
     if (!w.ok) return w;
     const t = await setTags(m.tags);
-    return t.ok ? setLabels(m, files.some((f) => f.__ai && !f.__made), fresh) : t;
+    return t.ok ? setLabels(m, files, fresh) : t;
   }
 
   // ---------- a scheduled post ----------

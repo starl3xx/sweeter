@@ -33,10 +33,10 @@ struct ComposeMarks: Decodable, Equatable {
     func saysAI(told: Bool) -> Bool { ai || (told && aiOff != true) }
 
     /// The line under the post: only what goes with it as it is now.
-    func line(media: Bool, photo: Bool, scheduled: Bool, told: Bool) -> String {
+    func line(media: Bool, photo: Bool, scheduled: Bool, told: Bool, reply: Bool) -> String {
         var parts: [String] = []
-        if saysAI(told: told) { parts.append("Made with AI") }
-        if paid { parts.append("Paid partnership") }
+        if saysAI(told: told), media || !reply { parts.append("Made with AI") }
+        if paid, !reply { parts.append("Paid partnership") }
         if media, !warn.isEmpty {
             let names = Self.warnings.filter { warn.contains($0.0) }.map(\.1)
             parts.append("Content warning: " + names.map { $0.lowercased() }.formatted(.list(type: .and)))

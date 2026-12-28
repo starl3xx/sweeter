@@ -195,15 +195,20 @@ test('the media editor is left for good, whichever tab was used', () => {
 });
 
 test('labels are set where they are missing, and a left-over paid one goes', () => {
-  const run = (shown, m, fresh) => {
+  const run = (shown, m, fresh, files, marked) => {
     let set = null;
-    new Function('LABELS', 'waitFor', 'labelShown', 'switchLabels', cutOut(xpro, 'setLabels', '  ') + 'return setLabels;')([], (f) => f(), (n) => shown.includes(n), (s) => (set = s))(m, false, fresh);
+    new Function('isVideo', 'waitFor', 'labelShown', 'switchLabels', 'markAi', cutOut(xpro, 'setLabels', '  ') + 'return setLabels;')((f) => /^video/.test(f.type), (f) => f(), (n) => shown.includes(n), (s) => (set = s), (video) => marked === video)(m, files || [], fresh);
     return set;
   };
   const AI = 'Made with AI';
   const PAID = 'Paid partnership';
   eq(run([], { ai: true, paid: true }, true), [[AI, true], [PAID, true]]);
   eq(run([AI, PAID], { ai: true, paid: true }, true), []);
+  // With media, the AI label is set in X Pro's media editor: the videos' one
+  // when the post has only videos. If that fails, by its switch.
+  eq(run([], { ai: true }, true, [P(), V('a')], false), []);
+  eq(run([], { ai: true }, true, [V('a')], true), []);
+  eq(run([], { ai: true }, true, [P()], 'no'), [[AI, true]]);
   // X Pro's own AI label stays; an edited post keeps its paid one.
   eq(run([AI, PAID], {}, true), [[PAID, false]]);
   eq(run([AI, PAID], {}, false), []);
@@ -216,13 +221,14 @@ test('a label counts only when it is the post\'s own', () => {
 });
 
 test('what Sweeter put in X Pro is taken out again, labels too', () => {
-  const run = (given) => {
+  const run = (given, dialog) => {
     const log = [];
     let left = 2;
     const box = { querySelector: () => (left ? { click() { left--; log.push('media'); } } : null) };
-    new Function('editor', 'screenOf', 'document', 'waitFor', 'LABELS', 'labelShown', 'switchLabels', 'let given = ' + given + ';' + cutOut(xpro, 'takeBack', '  ') + 'return takeBack;')(() => ({}), () => box, {}, () => {}, ['a', 'b'], (n) => n === 'b', (s) => log.push(s))();
+    new Function('editor', 'screenOf', 'document', 'waitFor', 'LABELS', 'labelShown', 'switchLabels', 'let given = ' + given + ';' + cutOut(xpro, 'takeBack', '  ') + 'return takeBack;')(() => ({ closest: () => box }), () => (dialog ? box : null), box, () => {}, ['a', 'b'], (n) => n === 'b', (s) => log.push(s))();
     return log;
   };
   eq(run(true), ['media', 'media', [['b', false]]]);
+  eq(run(true, true), ['media', 'media']);
   eq(run(false), []);
 });

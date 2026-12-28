@@ -646,10 +646,14 @@
   // What goes with the post as it is now: a warning needs a photo or
   // video (X Pro has none for a GIF from its search), a tag a photo, and X tags nobody in a scheduled post.
   // o.ai: a photo or video of it says it was made with AI (lib/aimark.js).
+  // o.reply: a reply or a quote, where X Pro has no screen for “Paid
+  // partnership”, and has “Made with AI” only with media (seen 2026-12-28).
   function marksFor(m, o) {
     const x = marksOf(m) || marksOf({ ai: true });
     x.ai = !!(m && m.ai === true) || (!!o.ai && !x.aiOff);
     delete x.aiOff;
+    if (o.reply) x.paid = false;
+    if (o.reply && !o.media) x.ai = false;
     if (!o.media) x.warn = [];
     if (!o.photo || o.when) x.tags = [];
     return marksOf(x);

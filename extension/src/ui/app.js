@@ -10316,7 +10316,7 @@
       const el = cmpMedia.querySelector('.cm-ai');
       const p = compose && compose.thread[compose.at];
       if (!el || !p) return;
-      const marks = postMarks({ files: compose.files, marks: p.marks }, compose.when);
+      const marks = postMarks({ files: compose.files, marks: p.marks }, compose);
       el.hidden = !(marks && marks.ai);
       el.textContent = el.hidden ? '' : compose.files.some((f) => f.__ai) ? 'X will label this post “Made with AI”: its media say so.' : 'Labeled “Made with AI”.';
       cmpMedia.querySelector('.cm-foot').hidden = el.hidden && !cmpMedia.querySelector('.cm-all');
@@ -11231,7 +11231,7 @@
     };
 
     // What a post carries, as far as X takes it with this media and time.
-    const postMarks = (p, when) => Sweeter.text.marksFor(p.marks, { media: !!(p.files && p.files.length), photo: (p.files || []).some((f) => Sweeter.plainPhoto(f.type)), when: !!when, ai: (p.files || []).some((f) => f.__ai) });
+    const postMarks = (p, c) => Sweeter.text.marksFor(p.marks, { reply: !!c && c.kind !== 'new', media: !!(p.files && p.files.length), photo: (p.files || []).some((f) => Sweeter.plainPhoto(f.type)), when: !!(c && c.when), ai: (p.files || []).some((f) => f.__ai) });
 
     async function submitCompose() {
       if (!compose || posting) return;
@@ -11290,7 +11290,7 @@
       updateCount();
       closeGifs(false);
       const first = posts[0];
-      const marks = (p) => postMarks(p, c.when);
+      const marks = (p) => postMarks(p, c);
       c.threadNote = many ? (c.when ? 'Scheduling ' : 'Sending ') + posts.length + ' posts through X Pro…' : '';
       postingNote(c, many ? c.threadNote : first.files.length ? 'Uploading through X Pro…' : first.gif ? 'Adding the GIF through X Pro…' : '');
       const { text } = first;
@@ -13421,8 +13421,8 @@
           const files = p0.files.slice();
           const gif = p0.gif;
           const poll = usable(p0);
-          const more = posts.slice(1).map((p) => ({ text: p.text, files: p.files.slice(), gif: p.gif, poll: usable(p), styles: styled(p), marks: postMarks(p, c && c.when) }));
-          const extra = c ? { marks: postMarks(p0, c.when), leaveOut: c.leaveOut, community: c.community } : null;
+          const more = posts.slice(1).map((p) => ({ text: p.text, files: p.files.slice(), gif: p.gif, poll: usable(p), styles: styled(p), marks: postMarks(p, c) }));
+          const extra = c ? { marks: postMarks(p0, c), leaveOut: c.leaveOut, community: c.community } : null;
           closeGifs(false);
           if (c) {
             drafts.delete(draftKey(c));

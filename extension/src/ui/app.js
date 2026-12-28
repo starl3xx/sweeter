@@ -137,6 +137,9 @@
     ['Trending', '/explore/tabs/trending', 'flame', 'trends hashtags topics'],
     ['Chat', '/i/chat', 'chat', 'messages dm direct message inbox'],
     ['Grok', '/i/grok', 'spark', 'ai ask'],
+    // Its list of drafts, with a Write button: ?action=create would leave an
+    // empty draft on X each time (X's code, read 2026-12-28).
+    ['Write an Article', '/compose/articles', 'doc', 'articles long post drafts publish'],
     ['Find Lists', '/i/lists/suggested', 'list', 'discover new lists'],
     ['Find Communities', '/i/communities/suggested', 'people', 'discover join community'],
     ['Who to Follow', '/i/connect_people', 'follow', 'suggested people accounts connect'],
@@ -9264,7 +9267,12 @@
       if (!r.ok) {
         updatePost(id, flip(!want));
         toast(FAIL[r.reason] || 'X Pro didn’t confirm that. Try again.', 'warn');
-      } else toast(want ? 'Bookmarked' : 'Bookmark removed', 'bookmark');
+      } else if (want) {
+        // X's own message has this button too. Its menu offers the folders for
+        // a post already bookmarked (X Pro's module 617250, read 2026-12-28).
+        const folder = 'Bookmark to Folder';
+        toast('Bookmarked', 'bookmark', { label: 'Add to Folder', title: 'Choose a folder in X Pro', run: () => runPostX(p, key, 'share', folder, xRule(folder)) });
+      } else toast('Bookmark removed', 'bookmark');
     }
 
     async function doRepost(id, key) {

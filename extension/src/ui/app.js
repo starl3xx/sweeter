@@ -9311,7 +9311,7 @@
       } else if (want) {
         // X's own message has this button too. Its menu offers the folders for
         // a post already bookmarked (X Pro's module 617250, read 2026-12-28).
-        toast('Bookmarked', 'bookmark', { label: 'Add to Folder', title: 'Choose a folder in X Pro', run: () => addToFolder(p, key, open) });
+        toast('Bookmarked', 'bookmark', { label: 'Add to Folder', title: 'Choose a bookmark folder', run: () => addToFolder(p, key, open) });
       } else toast('Bookmark removed', 'bookmark');
     }
 
@@ -14350,7 +14350,7 @@
       [/^Embed post$/, 'embed', 'chevron.left.forwardslash.chevron.right'],
       [/^Report /, 'xpro', 'exclamationmark.bubble'],
       [/^Request Community Note$/, 'now', 'person.2', 'Community Note requested'],
-      [/^Bookmark to Folder$/, 'xpro', 'folder.badge.plus'],
+      [/^Bookmark to Folder$/, 'folders', 'folder.badge.plus'],
       [/^Downvote reply$/, 'down', 'arrow.down.circle'],
       [/^Undo downvote$/, 'undown', 'arrow.uturn.backward'],
       [/^Send via/, 'chat', 'bubble.left'],
@@ -14378,7 +14378,7 @@
         if (r[1] === 'skip') return;
         if (last && last !== it.menu) rows.push({ separator: true });
         last = it.menu;
-        rows.push({ id: 'x' + i, title: it.text + (['ask', 'xpro', 'edit', 'chat', 'down'].includes(r[1]) ? '…' : ''), symbol: r[2] || 'ellipsis' });
+        rows.push({ id: 'x' + i, title: it.text + (['ask', 'xpro', 'edit', 'chat', 'down', 'folders'].includes(r[1]) ? '…' : ''), symbol: r[2] || 'ellipsis' });
       });
       if (!rows.length) return toast('X Pro offers nothing more for this post.', 'info');
       const run = (choice) => {
@@ -14401,6 +14401,7 @@
       if (how === 'edit') return openCompose('edit', p.id, key);
       if (how === 'chat') return xPage('https://x.com/messages/compose?text=' + encodeURIComponent(p.url));
       if (how === 'down') return downvote(p, key);
+      if (how === 'folders') return showFolders(p, key);
       const t = target(key, p.id);
       if (how === 'hidden') return openActivity(t.col, p, 'hidden');
       if (how === 'undown') {
@@ -14445,6 +14446,52 @@
         });
       }
       showConfirm(q[0], q[2], () => go(true));
+    }
+
+    // The reader's bookmark folders, from X Pro's own dialog, in Sweeter's
+    // menu. A dialog Sweeter can't read shows in X Pro instead.
+    const FOLDERS_BUSY = 'Getting your folders…';
+    const foldersQuiet = () => toastEl.textContent === FOLDERS_BUSY && (toastEl.hidden = true);
+    async function readFolders(p, key) {
+      toast(FOLDERS_BUSY, 'info');
+      toastFor(15000);
+      const t = target(key, p.id);
+      const f = await xpro.openFolders(p.id, t.m, hintFor(p.id, t.key));
+      if (f.ok) return f;
+      foldersQuiet();
+      if (f.open) xproHandoff(async () => ({ ok: true }), () => xpro.dialogOpen());
+      else toast(XPOST_FAIL[f.reason] || 'X Pro didn’t show your folders. Try again.', 'warn');
+      return null;
+    }
+    async function showFolders(p, key) {
+      const f = await readFolders(p, key);
+      if (!f) return;
+      const say = (r, text) => toast(r.ok ? text : 'X Pro didn’t confirm that. Look in your bookmarks.', r.ok ? 'bookmark' : 'warn');
+      const items = tidy(f.items.map((it, i) => ({ id: 'f' + i, title: it.name, checked: it.on })).concat([{ separator: true }, { id: 'new', title: 'New Folder…' }, f.more ? { id: 'all', title: 'More Folders in X Pro…' } : null]));
+      const run = async (id) => {
+        const it = /^f\d+$/.test(String(id)) && f.items[Number(id.slice(1))];
+        if (it) return say(await f.pick(Number(id.slice(1))), (it.on ? 'Removed from ' : 'Saved to ') + it.name);
+        if (id === 'all') return xproHandoff(async () => ({ ok: true }), () => xpro.dialogOpen());
+        await f.close();
+        if (id !== 'new') return;
+        // X allows 25 characters, and no name twice.
+        askText('Name the new bookmark folder', '', async (text) => {
+          const name = text.replace(/\s+/g, ' ').slice(0, 25).trim();
+          if (f.items.some((x) => x.name.toLowerCase() === name.toLowerCase())) return toast('You already have a folder named ' + name + '.', 'warn');
+          const g = await readFolders(p, key);
+          if (g) say(await g.create(name), 'Saved to ' + name);
+        });
+      };
+      if (native && native.menu) {
+        foldersQuiet();
+        return native.menu({ items }).then(run);
+      }
+      pop.innerHTML = items.map((it) => (it.separator ? '<div class="psep" role="separator"></div>' : '<button type="button" role="' + (it.checked == null ? 'menuitem' : 'menuitemcheckbox" aria-checked="' + it.checked) + '" data-cmd="pop-run" data-v="' + it.id + '"><span class="ck">' + (it.checked ? icon('check') : '') + '</span><span class="pl2">' + h(it.title) + '</span></button>')).join('');
+      pop.dataset.kind = 'xpost';
+      pop.__run = run;
+      placePop(toastEl.hidden ? app : toastEl);
+      pop.__undo = f.close;
+      foldersQuiet();
     }
 
     // X Pro asks what is wrong with the reply, in a menu of its own: its

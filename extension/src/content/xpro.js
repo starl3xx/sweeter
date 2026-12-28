@@ -2790,6 +2790,86 @@
     }
   }
 
+  // ---------- bookmark folders ----------
+  // “Bookmark to Folder” opens X Pro's Add to Folder (/i/bookmarks/add; code
+  // and page read 2026-12-28): a button per folder in a list cell, with a
+  // check beside its name when the post is in it. A press adds the post or
+  // takes it out, closes the dialog, and a toast says which. Answers with the
+  // folders; `more`, X Pro has some it hasn't drawn. Not `ok` but `open`: the
+  // dialog is there, unread. pick, create and close all close it.
+  async function openFolders(id, mapping, hint) {
+    if (dialogOpen()) return { ok: false, reason: 'busy' };
+    const sheet = () => (/^\/i\/bookmarks\/(add|create_folder)$/.test(location.pathname) && document.querySelector('[role="dialog"]')) || null;
+    const cells = () => (sheet() ? Array.from(sheet().querySelectorAll('[data-testid="cellInnerDiv"]')) : []);
+    const rows = () => cells().map((c) => c.querySelector('button')).filter((b) => b && norm(b.textContent));
+    const inIt = (b) => Array.from(b.children).some((e) => e.tagName.toLowerCase() === 'svg');
+    // X Pro draws the list it had first, checked for the post before, and asks
+    // for it again each time: only what it draws after that answer counts.
+    let fresh = false;
+    const asks = new PerformanceObserver((l) => (fresh = fresh || l.getEntries().some((e) => /\/BookmarkFoldersSlice\b/.test(e.name))));
+    asks.observe({ entryTypes: ['resource'] });
+    let listed = null;
+    try {
+      const r = await postAction(id, mapping, hint, 'share', 'Bookmark to Folder');
+      if (!r.ok) return r;
+      if (await waitFor(() => fresh, 8000)) {
+        await wait(150);
+        listed = await waitFor(() => rows().length || (sheet() && sheet().querySelector('[data-testid="emptyState"]')), 3000);
+      }
+    } finally {
+      asks.disconnect();
+    }
+    if (!listed) return { ok: false, reason: 'nofolders', open: !!sheet() };
+    const items = rows().map((b) => ({ name: norm(b.textContent), on: inIt(b) }));
+    // X Pro ends its list with a cell that holds no button.
+    const last = cells().pop();
+    const close = async () => {
+      for (let i = 0; i < 2 && sheet(); i++) {
+        const at = location.pathname;
+        const b = sheet().querySelector('[data-testid="app-bar-close"], [data-testid="app-bar-back"]');
+        if (b) b.click();
+        await waitFor(() => location.pathname !== at, 1500);
+      }
+      await waitFor(() => !dialogOpen(), 1500); // drawn a moment longer
+    };
+    const said = (text) => Array.from(document.querySelectorAll('[data-testid="toast"]')).some((t) => norm(t.textContent).includes(text));
+    // `press` closes the dialog; the same words from a moment ago go first.
+    const confirm = async (press, text) => {
+      await waitFor(() => !said(text), 5000);
+      press();
+      const ok = !!(await waitFor(() => said(text), 6000));
+      await close();
+      return { ok, reason: ok ? '' : 'nochange' };
+    };
+    return {
+      ok: true, items, more: !!(last && last.querySelector('button')), close,
+      pick: async (i) => {
+        const b = rows()[i];
+        const it = items[i];
+        if (!b || norm(b.textContent) !== it.name || inIt(b) !== it.on) {
+          await close();
+          return { ok: false, reason: 'nochange' };
+        }
+        return confirm(() => b.click(), (it.on ? 'Removed from ' : 'Saved to ') + it.name);
+      },
+      create: async (name) => {
+        const make = sheet() && named('Create a new Bookmark Folder', sheet());
+        if (make) make.click();
+        const field = make && (await waitFor(() => sheet() && sheet().querySelector('input[name="name"]'), 4000));
+        if (field) setField(field, name, 'input');
+        const done = field && (await waitFor(() => {
+          const b = sheet() && named('Create', sheet());
+          return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && field.value === name ? b : null;
+        }, 2000));
+        if (!done) {
+          await close();
+          return { ok: false, reason: 'nochange' };
+        }
+        return confirm(() => done.click(), 'Saved to ' + name);
+      },
+    };
+  }
+
   // Posts, Replies, Photos or Videos: X Pro loads the tab when it is
   // chosen. Its media tab (seen 2026-10-14, linking to /media) reads
   // Photos or Videos, whichever was chosen last; pressed while selected,
@@ -3869,5 +3949,5 @@
   }
   const lifted = (fn, linger) => (...args) => awake(() => fn(...args), linger);
 
-  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openSpelling, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m, ms) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), ms || 400), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), warmComposer, composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
+  Sweeter.xpro = { sortReplies, translatePost, translateBio, openDownvote, undoDownvote, profileOffers, setBell, readAbout, canAdd, makeCopy, convertToSearch, changeBack, moveToDeck, openReportList, addBookmarks, canClear, moveColumn: lifted(moveColumn, 300), stackToColumn, conversationToColumn, profileToColumn, renameColumn: lifted(renameColumn), clearInXPro, showLatestInXPro, openSearchEditor, editSearch: lifted(editSearch), drawerOpen: (id) => drawerOpen(id), closeDrawer, switchDeck, newDeck: () => deckLink('New Deck'), editDeck: () => deckLink('Edit Deck'), manageDecks: () => deckLink('Manage Decks'), deckDialogOpen, addColumn, openListPicker, chooseList, removePicker, addSearch: lifted(addSearch), addFromTab, removeColumn, undoRemove, popStack, wrappers, columnWrap, delegated: (mapping) => scopeOf(mapping) === false, viewerHandle, linksTo, openProfile, closeProfile, readFollowing, setFollowing, readProfileMenu, profileAction, readPostMenu, postAction, openFolders, profileTab, dialogOpen, openDetail, closeDetail, loadArticle, editorPoint, order, loadOlder, moreReplies, openTag, openSpelling, openActivity, openPeople, openNotified, listTab, listToColumn, unstacked, stackedSoon: (m, ms) => waitFor(() => !!scopeOf(m) && !!stackState(scopeOf(m)), ms || 400), stacked: (m) => !!scopeOf(m) && !!stackState(scopeOf(m)), backTo, knownFollowers, viewer, domColumns, findArticle, setLiked, setReposted, setBookmarked, votePoll, openComposer: lifted(openComposer), warmComposer, composerOpen, gifSearchOnce, gifClose, fillAndPost: lifted(fillAndPost), answerAltPrompt: lifted(answerAltPrompt), prefill: lifted(prefill), clearEditor: lifted(clearEditor), closePanel, composeEnd, openXDraft: lifted(openXDraft), deleteXDrafts: lifted(deleteXDrafts), saveXDraft: lifted(saveXDraft), saveDeck: lifted(saveDeck), deleteDeck: lifted(deleteDeck), manageDeck: lifted(manageDeck, 300), openListCreate, readCommunities };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -2,6 +2,19 @@
 
 Every version, newest first. The app shows this file in **Sweeter ▸ About Sweeter ▸ Release Notes**. `scripts/release.sh` checks that it has the version being released.
 
+## 0.31.0 (2026-12-28)
+
+Put a post in a bookmark folder without leaving Sweeter, write X Articles from the Go menu, and bookmark without losing your place.
+
+### What’s new
+**Bookmark folders, right in Sweeter.** After you bookmark a post, the “Bookmarked” message has **Add to Folder** for a few seconds. It opens a menu of your folders, with a check on each one the post is in: choose one to add the post, or a checked one to take it out. **New Folder…** makes a folder and puts the post in it. **Bookmark to Folder**, in X Pro’s menu for a post, opens the same menu.
+
+**Write an Article.** The Go menu and the command palette (⇧⌘P) open your X Articles, with X’s own editor, in a Sweeter window.
+
+**Fixed.**
+- After you bookmark a reply, X Pro keeps its conversation open, so sorting its replies and loading more of them still work.
+- Resting the pointer on a name shows one popup, not two.
+
 ## 0.30.0 (2026-12-24)
 
 Your columns show their last posts as soon as Sweeter opens, older posts load before you reach the end, and the first post you write waits less for X Pro.

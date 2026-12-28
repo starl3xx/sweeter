@@ -38,6 +38,7 @@
     const PROFILES_MAX = 300;
     const SPACES_MAX = 100;
     const profiles = new Map();
+    let folders = null; // X's last answer to Add to Folder: { id (the post), items: [{ name, on }], more }
     const abouts = new Map(); // lowercase handle -> what X says about the account (N.about)
     const profileIds = new Map(); // user id -> lowercase handle
     const handleIds = new Map(); // lowercase handle -> user id (retained across profile eviction)
@@ -371,6 +372,13 @@
           for (const s of sources.values()) if (s.listId === info.id) s.title = info.name;
           emit(null);
         }
+        return null;
+      }
+      if (msg.op === 'BookmarkFoldersSlice') {
+        const v = msg.vars || {};
+        const u = (((((msg.body || {}).data || {}).viewer || {}).user_results || {}).result || {}).bookmark_collections_slice;
+        if (!v.tweet_id || v.cursor || !u || !Array.isArray(u.items)) return null;
+        folders = { id: String(v.tweet_id), items: u.items.filter((f) => f && f.name).map((f) => ({ name: String(f.name), on: f.contains_requested_tweet === true })), more: !!(u.slice_info && u.slice_info.next_cursor) };
         return null;
       }
       if (msg.op === 'AboutAccountQuery') {
@@ -899,6 +907,7 @@
         }
         return pr || null;
       },
+      folders: (id) => (folders && folders.id === String(id) ? folders : null),
       about(handle) {
         return abouts.get(String(handle).toLowerCase()) || null;
       },

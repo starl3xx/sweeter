@@ -2794,35 +2794,24 @@
   // “Bookmark to Folder” opens X Pro's Add to Folder (/i/bookmarks/add; code
   // and page read 2026-12-28): a button per folder in a list cell, with a
   // check beside its name when the post is in it. A press adds the post or
-  // takes it out, closes the dialog, and a toast says which. Answers with the
-  // folders; `more`, X Pro has some it hasn't drawn. Not `ok` but `open`: the
+  // takes it out, closes the dialog, and a toast says which. X Pro draws the
+  // list it had first, checked for the post before: `sent()` is X's answer
+  // for this one ({ items: [{ name, on }], more }), and only rows that agree
+  // with it are read. `more`: some aren't drawn. Not `ok` but `open`: the
   // dialog is there, unread. pick, create and close all close it.
-  async function openFolders(id, mapping, hint) {
-    if (dialogOpen()) return { ok: false, reason: 'busy' };
+  async function openFolders(id, mapping, hint, sent) {
+    // The last one may still be closing.
+    if (!(await waitFor(() => !dialogOpen(), 2000))) return { ok: false, reason: 'busy' };
     const sheet = () => (/^\/i\/bookmarks\/(add|create_folder)$/.test(location.pathname) && document.querySelector('[role="dialog"]')) || null;
-    const cells = () => (sheet() ? Array.from(sheet().querySelectorAll('[data-testid="cellInnerDiv"]')) : []);
-    const rows = () => cells().map((c) => c.querySelector('button')).filter((b) => b && norm(b.textContent));
+    const rows = () => (sheet() ? Array.from(sheet().querySelectorAll('[data-testid="cellInnerDiv"] button')).filter((b) => norm(b.textContent)) : []);
     const inIt = (b) => Array.from(b.children).some((e) => e.tagName.toLowerCase() === 'svg');
-    // X Pro draws the list it had first, checked for the post before, and asks
-    // for it again each time: only what it draws after that answer counts.
-    let fresh = false;
-    const asks = new PerformanceObserver((l) => (fresh = fresh || l.getEntries().some((e) => /\/BookmarkFoldersSlice\b/.test(e.name))));
-    asks.observe({ entryTypes: ['resource'] });
-    let listed = null;
-    try {
-      const r = await postAction(id, mapping, hint, 'share', 'Bookmark to Folder');
-      if (!r.ok) return r;
-      if (await waitFor(() => fresh, 8000)) {
-        await wait(150);
-        listed = await waitFor(() => rows().length || (sheet() && sheet().querySelector('[data-testid="emptyState"]')), 3000);
-      }
-    } finally {
-      asks.disconnect();
-    }
-    if (!listed) return { ok: false, reason: 'nofolders', open: !!sheet() };
+    const r = await postAction(id, mapping, hint, 'share', 'Bookmark to Folder');
+    if (!r.ok) return r;
+    const got = await waitFor(sent, 8000);
+    const agree = () => !!sheet() && rows().every((b) => got.items.some((f) => norm(f.name) === norm(b.textContent) && f.on === inIt(b)));
+    const all = () => agree() && rows().length >= got.items.length;
+    if (!got || !((await waitFor(all, 3000)) || (agree() && rows().length))) return { ok: false, reason: 'nofolders', open: !!sheet() };
     const items = rows().map((b) => ({ name: norm(b.textContent), on: inIt(b) }));
-    // X Pro ends its list with a cell that holds no button.
-    const last = cells().pop();
     const close = async () => {
       for (let i = 0; i < 2 && sheet(); i++) {
         const at = location.pathname;
@@ -2842,7 +2831,7 @@
       return { ok, reason: ok ? '' : 'nochange' };
     };
     return {
-      ok: true, items, more: !!(last && last.querySelector('button')), close,
+      ok: true, items, more: got.more || items.length < got.items.length, close,
       pick: async (i) => {
         const b = rows()[i];
         const it = items[i];

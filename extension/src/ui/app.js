@@ -14456,7 +14456,8 @@
       toast(FOLDERS_BUSY, 'info');
       toastFor(15000);
       const t = target(key, p.id);
-      const f = await xpro.openFolders(p.id, t.m, hintFor(p.id, t.key));
+      const was = store.folders(p.id);
+      const f = await xpro.openFolders(p.id, t.m, hintFor(p.id, t.key), () => store.folders(p.id) !== was && store.folders(p.id));
       if (f.ok) return f;
       foldersQuiet();
       if (f.open) xproHandoff(async () => ({ ok: true }), () => xpro.dialogOpen());

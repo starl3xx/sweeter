@@ -127,6 +127,9 @@
     'CommunityTweetsTimeline',
     'CommunitiesMainPageTimeline',
     'BookmarkFolderTimeline',
+    // The reader's bookmark folders, as Add to Folder asks for them: which
+    // hold that post (seen 2026-12-28).
+    'BookmarkFoldersSlice',
     // A person's followers or following, as a column of people.
     'Followers',
     'BlueVerifiedFollowers',

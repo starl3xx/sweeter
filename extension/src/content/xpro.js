@@ -2365,7 +2365,12 @@
       }, 3000);
       return { ok: !!done };
     } finally {
-      if (opened) closeDetail(mapping);
+      // Closed before the answer, so what presses in this column next (Add to
+      // Folder) finds its posts, not a conversation on its way out.
+      if (opened) {
+        closeDetail(mapping);
+        await waitFor(() => !stackState(scopeOf(mapping) || null), 1500);
+      }
     }
   }
 

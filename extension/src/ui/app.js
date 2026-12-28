@@ -9243,6 +9243,22 @@
       return r.ok;
     }
 
+    // How many bookmarks X Pro is working on: each opens and closes a
+    // conversation in its column, so what presses there next waits for them.
+    let bookmarking = 0;
+    async function addToFolder(p, key, open) {
+      while (bookmarking) await new Promise((done) => setTimeout(done, 100));
+      // A reply is only in its conversation: with that closed, X Pro has no
+      // such post to press.
+      const t = target(key, p.id);
+      const now = t.col && t.col.detail;
+      const has = (blocks) => (blocks || []).some((b) => blockHas(b, p.id));
+      const here = (now && (now.id === p.id || has((store.detail(now.id) || {}).blocks))) || has((store.get(t.key) || {}).sorted);
+      if (open && !here) return toast('Open the conversation again to add this post to a folder.', 'info');
+      const item = 'Bookmark to Folder';
+      return runPostX(p, key, 'share', item, xRule(item));
+    }
+
     // X Pro bookmarks only from an opened conversation, so this takes a
     // second: the icon fills at once and goes back if X Pro says no.
     async function doBookmark(id, key) {
@@ -9259,9 +9275,12 @@
       holds.add('bookmark');
       let r;
       const t = target(key, id);
+      const open = t.col && t.col.detail; // the conversation it was in, if any
+      bookmarking++;
       try {
         r = await xpro.setBookmarked(id, t.m, want, hintFor(id, t.key));
       } finally {
+        bookmarking--;
         setTimeout(() => holds.delete('bookmark'), 900);
       }
       if (!r.ok) {
@@ -9270,8 +9289,7 @@
       } else if (want) {
         // X's own message has this button too. Its menu offers the folders for
         // a post already bookmarked (X Pro's module 617250, read 2026-12-28).
-        const folder = 'Bookmark to Folder';
-        toast('Bookmarked', 'bookmark', { label: 'Add to Folder', title: 'Choose a folder in X Pro', run: () => runPostX(p, key, 'share', folder, xRule(folder)) });
+        toast('Bookmarked', 'bookmark', { label: 'Add to Folder', title: 'Choose a folder in X Pro', run: () => addToFolder(p, key, open) });
       } else toast('Bookmark removed', 'bookmark');
     }
 

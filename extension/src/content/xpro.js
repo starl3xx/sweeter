@@ -2346,6 +2346,9 @@
     const scope = scopeOf(mapping);
     if (scope === false) return { ok: false, reason: 'delegated' };
     const here = () => focalArticle(id, scope && scope.isConnected ? scope : scopeOf(mapping) || null);
+    // What the column has open already: a conversation or a list the reader is
+    // in, which stays.
+    const under = stackState(scope);
     let art = here();
     let opened = false;
     if (!art) {
@@ -2366,11 +2369,12 @@
       return { ok: !!done };
     } finally {
       // Closed before the answer, so what presses in this column next (Add to
-      // Folder) finds its posts, not a conversation on its way out.
-      if (opened) {
+      // Folder) finds its posts, not a conversation on its way out. Only the
+      // one opened here; if it never came, nothing goes.
+      if (opened && !under) {
         closeDetail(mapping);
         await waitFor(() => !stackState(scopeOf(mapping) || null), 1500);
-      }
+      } else if (opened && (art || stackState(scopeOf(mapping) || null) !== under)) await popStack(mapping);
     }
   }
 

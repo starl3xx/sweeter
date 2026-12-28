@@ -67,3 +67,28 @@ test('bookmark: no folders when it is removed, or refused', () => {
   const no = bookmark(false, { ok: false });
   eq([no.p.state.bookmarked, no.said.length, no.said[0].act], [false, 1, undefined]);
 });
+
+// setBookmarked (xpro.js) on a column with `open` levels of X Pro's stack.
+const press = /\n  async function setBookmarked\([\s\S]*?\n  \}\n/.exec(fs.readFileSync(path.join(__dirname, '../extension/src/content/xpro.js'), 'utf8'))[0];
+function levels(open, { comes = true, focal = false } = {}) {
+  let n = open;
+  let marked = false;
+  const col = { isConnected: true };
+  const art = {};
+  const env = {
+    scopeOf: () => col, stackState: () => ['', 'close'][n] || (n > 1 ? 'back' : ''),
+    focalArticle: () => (focal || n > open ? art : null), openDetail: () => (comes && n++, { ok: true }),
+    waitFor: (fn) => fn() || null, button: (a, k) => ((k === 'removeBookmark') === marked ? { click: () => (marked = true) } : null),
+    closeDetail: () => (n = 0), popStack: () => n--,
+  };
+  const r = new Function(...Object.keys(env), press.replace('async function', 'function').replace(/await /g, '') + 'return setBookmarked;')(...Object.values(env))('7', {}, true, null);
+  return [r.ok, n];
+}
+
+test('bookmark: X Pro closes the conversation it opened, and nothing under it', () => {
+  eq(levels(0), [true, 0], 'from the column');
+  eq(levels(1), [true, 1], 'a reply, from a conversation');
+  eq(levels(2), [true, 2], 'from a conversation over another');
+  eq(levels(1, { focal: true }), [true, 1], 'the opened post itself');
+  eq(levels(1, { comes: false }), [false, 1], 'X Pro never opened it');
+});

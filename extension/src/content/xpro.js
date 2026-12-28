@@ -1303,8 +1303,19 @@
     // A dialog's go with it: closing it discards the post (discardSheet).
     if (editor() && !screenOf(editor())) await switchLabels(LABELS.filter(labelShown).map((name) => [name, false]));
   }
+  // X Pro's Captions tab tells a post's videos apart only by their names, so
+  // two with one name are numbered.
+  function videoNames(videos) {
+    const names = videos.map((f) => f.name);
+    return new Set(names).size === names.length ? names : names.map((n, i) => i + 1 + '-' + n);
+  }
   async function attach(files) {
     if (!files || !files.length) return { ok: true };
+    const names = videoNames(files.filter(isVideo));
+    files = files.map((f) => {
+      const name = isVideo(f) ? names.shift() : f.name;
+      return name === f.name ? f : new File([f], name, { type: f.type, lastModified: f.lastModified });
+    });
     const root = composerRoot();
     const input = root && root.querySelector('input[data-testid="fileInput"]');
     if (!input) return { ok: false, reason: 'nofileinput' };
@@ -1677,6 +1688,9 @@
     const ed = await openMediaEditor('Captions', 'nocaptions', true);
     if (!ed.ok) return ed;
     const field = () => ed.scr().querySelector('input[type="file"]');
+    const names = videoNames(videos);
+    // Its title is the video's name, a colon, and what to do (495606).
+    const shows = (name) => Array.from(ed.scr().querySelectorAll('*')).some((e) => !e.children.length && norm(e.textContent).startsWith(norm(name) + ': '));
     let ok = true;
     for (let i = 0; ok && i <= last; i++) {
       if (i > 0) {
@@ -1684,9 +1698,7 @@
         ok = !isOff(next);
         if (!ok) break;
         next.click();
-        // The tab names the file it is for.
-        const name = videos[i].name;
-        ok = !!(await waitFor(() => norm(ed.scr().textContent).includes(norm(name)), 3000));
+        ok = !!(await waitFor(() => shows(names[i]), 3000));
         await wait(200);
       }
       if (!ok || !srts[i]) continue;

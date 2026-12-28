@@ -108,12 +108,12 @@ function editor(names) {
   const x = { at: 0, got: {}, left: null, moved: 0 };
   const input = () => (x.got[x.at] ? null : { set files(f) { this.f = f; }, dispatchEvent() { x.got[x.at] = this.f[0].name; } });
   x.scr = {
-    get textContent() { return names[x.at] + ': Upload caption file (.srt)'; },
+    querySelectorAll: () => [{ children: [], textContent: names[x.at] + ': Upload caption file (.srt)' }],
     querySelector: (q) => (/file/.test(q) ? input() : { disabled: x.at >= names.length - 1, click() { x.at++; } }),
   };
   return x;
 }
-const captions = (videos, ed) => new Function('File', 'DataTransfer', 'Event', 'openMediaEditor', 'waitFor', 'wait', 'norm', 'isOff', cutOut(xpro, 'setCaptions', '  ') + 'return setCaptions;')(
+const captions = (videos, ed) => new Function('File', 'DataTransfer', 'Event', 'openMediaEditor', 'waitFor', 'wait', 'norm', 'isOff', cutOut(xpro, 'videoNames', '  ') + cutOut(xpro, 'setCaptions', '  ') + 'return setCaptions;')(
   File,
   class { constructor() { this.files = []; this.items = { add: (f) => this.files.push(f) }; } },
   class {},
@@ -135,6 +135,13 @@ test('each video gets its own captions, and the editor is left by its back butto
   ed = editor(['a.mp4', 'a2.mp4']);
   ed.scr.querySelector = (q) => (/file/.test(q) ? { dispatchEvent() { ed.got.wrong = true; } } : { click() {} });
   eq([captions([V('a.mp4'), V('b.mp4', new File('b.srt'))], ed).reason, ed.got], ['nocaptions', {}]);
+  // Nor when its name holds the next one's, or is the same (they are numbered).
+  for (const [shown, second] of [['my-a.mp4', 'a.mp4'], ['1-a.mp4', 'my-a.mp4']]) {
+    ed = editor([shown, shown]);
+    eq([captions([V('my-a.mp4'), V(second, new File('b.srt'))], ed).reason, ed.got], ['nocaptions', {}]);
+  }
+  ed = editor(['1-a.mp4', '2-a.mp4']);
+  eq([captions([V('a.mp4'), V('a.mp4', new File('b.srt'))], ed).ok, ed.got], [true, { 1: 'b.srt' }]);
 });
 
 test('a content warning goes on the images and on one video, never on two', () => {
@@ -150,7 +157,7 @@ test('a content warning goes on the images and on one video, never on two', () =
 });
 
 test('X Pro taking only some of the files stops the post', () => {
-  const run = (took, ready, item) => new Function('Sweeter', 'composerRoot', 'DataTransfer', 'Event', 'mediaCount', 'postEnabled', 'holds', 'waitFor', 'item', 'let given;' + cutOut(xpro, 'attach', '  ') + 'return attach;')(
+  const run = (took, ready, item) => new Function('Sweeter', 'composerRoot', 'DataTransfer', 'Event', 'mediaCount', 'postEnabled', 'holds', 'waitFor', 'item', 'let given;' + /const isVideo = .*;/.exec(xpro)[0] + cutOut(xpro, 'videoNames', '  ') + cutOut(xpro, 'attach', '  ') + 'return attach;')(
     S,
     () => ({ querySelector: () => ({ dispatchEvent() {} }) }),
     class { constructor() { this.items = { add() {} }; } },

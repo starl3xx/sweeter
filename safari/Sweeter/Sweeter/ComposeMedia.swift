@@ -42,6 +42,7 @@ final class ComposeMedia {
     /// the file it was made from do. Read as the thumbnail loads.
     var toldAI: Bool { told || from?.toldAI == true }
     private var told = false
+    private var reading: Task<Bool, Never>?
     var onToldAI: (() -> Void)?
     /// Kept while it works: a generator let go of never calls back.
     private var generator: AVAssetImageGenerator?
@@ -122,6 +123,18 @@ final class ComposeMedia {
     /// Snapshot of backing storage so off-main-thread tasks can read bytes safely.
     var byteSource: (data: Data?, url: URL?) { (data, url) }
 
+    /// Returns once `toldAI` is known: read once, from the file it was all
+    /// made from. A post waits for it, so a changed photo can't go without.
+    func readAI() async {
+        if let from { return await from.readAI() }
+        let source = byteSource, video = isVideo, size = size
+        let read = reading ?? Task.detached(priority: .userInitiated) { AIMark.told(source, video: video, size: size) }
+        reading = read
+        guard await read.value, !told else { return }
+        told = true
+        onToldAI?()
+    }
+
     /// A downsampled thumbnail (max 640 px) decoded off the main thread, or a
     /// video's first frame.
     func loadThumb(_ done: @escaping (NSImage?) -> Void) {
@@ -129,14 +142,7 @@ final class ComposeMedia {
         thumbWaiters.append(done)
         guard !loadingThumb else { return }
         loadingThumb = true
-        if from == nil {
-            let source = byteSource, video = isVideo, size = size
-            Task { [weak self] in
-                guard await Task.detached(priority: .userInitiated, operation: { AIMark.told(source, video: video, size: size) }).value, let self else { return }
-                self.told = true
-                self.onToldAI?()
-            }
-        }
+        Task { await readAI() }
         let finish: (NSImage?, CGColor?) -> Void = { [weak self] img, edgeColor in
             guard let self else { return }
             self.loadingThumb = false

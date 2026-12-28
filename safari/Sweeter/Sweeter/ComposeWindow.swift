@@ -1929,7 +1929,13 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             guard let self, self.uploadRun == run else { return }
             self.uploading = false
             guard self.isOpen, self.key == key else { return }
-            guard let problem else { return self.send(op, d) }
+            guard let problem else {
+                // As it is now: whether its media say “Made with AI” may have
+                // been read only since (upload).
+                var now = d.merging(self.draft()) { $1 }
+                now["note"] = d["note"]
+                return self.send(op, now)
+            }
             self.busy = false
             self.sending = false
             self.postButton.isEnabled = true
@@ -1981,6 +1987,7 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         let chunkSize = Self.partSize
         Task { [weak self] in
+            for m in items { await m.readAI() }
             var loaded: [(id: String, name: String, type: String, data: Data)] = []
             for s in specs {
                 let data: Data? = await Task.detached(priority: .userInitiated) {
@@ -2092,8 +2099,10 @@ final class ComposeWindowController: NSWindowController, NSWindowDelegate, NSTex
             }
             tile.onChange = { [weak self, weak tile] fit in tile.map { self?.change($0, fit: fit) } }
             m.onToldAI = { [weak self] in
-                self?.showMarks()
-                self?.sync()
+                guard let self else { return }
+                self.showMarks()
+                // A post on its way says so itself (withMedia).
+                if !self.busy { self.sync() }
             }
             tile.onUndo = { [weak self] in self?.undoChange(m) }
             tile.onCrop = { [weak self] in self?.crop(m) }

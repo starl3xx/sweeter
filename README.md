@@ -1,6 +1,6 @@
 # Sweeter download stats
 
-Updated 2026-12-29 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
+Updated 2026-12-30 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
 
 ## Issues
 
@@ -59,10 +59,10 @@ Updated 2026-12-29 by `.github/workflows/stats.yml` on main. The CSV files here 
 
 ## Repo traffic, last 14 days
 
-30 views from 11 unique visitors. History: `views.csv`, `clones.csv`, `referrers.csv`.
+32 views from 13 unique visitors. History: `views.csv`, `clones.csv`, `referrers.csv`.
 
 | Referrer | Views | Unique |
 |---|---:|---:|
-| github.com | 4 | 3 |
+| github.com | 6 | 5 |
 | Google | 4 | 2 |
 | starl3xx.fun | 5 | 2 |

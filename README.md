@@ -1,6 +1,6 @@
 # Sweeter download stats
 
-Updated 2026-12-31 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
+Updated 2027-01-01 by `.github/workflows/stats.yml` on main. The CSV files here are the full daily history.
 
 ## Issues
 
@@ -8,11 +8,11 @@ Updated 2026-12-31 by `.github/workflows/stats.yml` on main. The CSV files here 
 
 ## Downloads
 
-**107** in total (every file of every release, as GitHub counts them, bots and repeats included).
+**108** in total (every file of every release, as GitHub counts them, bots and repeats included).
 
 | Release | File | Downloads |
 |---|---|---:|
-| v0.31.0 | appcast.xml | 3 |
+| v0.31.0 | appcast.xml | 4 |
 | v0.31.0 | Sweeter-0.31.0.zip | 2 |
 | v0.30.0 | appcast.xml | 6 |
 | v0.30.0 | Sweeter-0.30.0.zip | 2 |
@@ -59,10 +59,10 @@ Updated 2026-12-31 by `.github/workflows/stats.yml` on main. The CSV files here 
 
 ## Repo traffic, last 14 days
 
-32 views from 13 unique visitors. History: `views.csv`, `clones.csv`, `referrers.csv`.
+29 views from 12 unique visitors. History: `views.csv`, `clones.csv`, `referrers.csv`.
 
 | Referrer | Views | Unique |
 |---|---:|---:|
-| github.com | 6 | 5 |
+| github.com | 5 | 4 |
 | Google | 4 | 2 |
 | starl3xx.fun | 5 | 2 |
